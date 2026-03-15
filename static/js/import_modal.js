@@ -17,7 +17,10 @@
   }
 
   function getCsrfToken() {
-    const match = document.cookie.match(/csrftoken=([^;]+)/);
+    if (global.appGetCsrfToken) {
+      return global.appGetCsrfToken();
+    }
+    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
     return match ? decodeURIComponent(match[1]) : '';
   }
 
