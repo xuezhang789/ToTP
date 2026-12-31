@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
 import secrets
 
+from cryptography.fernet import InvalidToken
 from django.conf import settings
 from django.core import signing
 from django.utils import timezone
+
+from .utils import decrypt_str, encrypt_str
 
 IMPORT_PREVIEW_SESSION_KEY = "totp_import_previews_v1"
 IMPORT_PREVIEW_SIGNING_SALT = "totp.import.preview"
@@ -53,6 +57,8 @@ def store_import_preview(
     target_label: str,
     asset_id: str,
     entries: list[dict],
+    membership_id: int | None = None,
+    asset_name: str = "",
 ):
     bucket, changed = _load_bucket(request.session)
     if changed:
@@ -64,7 +70,9 @@ def store_import_preview(
         "space": space,
         "target_label": target_label,
         "asset_id": str(asset_id or ""),
-        "entries": entries,
+        "asset_name": asset_name,
+        "membership_id": membership_id,
+        "encrypted_entries": encrypt_str(json.dumps(entries, ensure_ascii=False)),
         "created_at": int(timezone.now().timestamp()),
     }
 
@@ -105,6 +113,13 @@ def load_import_preview(request, token: str) -> dict:
         raise ValueError("preview_expired")
     if preview.get("user_id") != request.user.pk:
         raise ValueError("preview_invalid")
+    # 升级前已签发的预览在原有有效期内仍可完成。
+    if "encrypted_entries" in preview:
+        try:
+            entries = json.loads(decrypt_str(preview["encrypted_entries"]))
+        except (InvalidToken, ValueError, TypeError, AttributeError) as exc:
+            raise ValueError("preview_expired") from exc
+        return {**preview, "entries": entries}
     return preview
 
 

@@ -1,60 +1,56 @@
-<div class="modal fade" id="importModal" tabindex="-1" aria-hidden="true">
+<div class="modal fade" id="importModal" tabindex="-1" aria-labelledby="importModalLabel"
+     {% if needs_reauth %}data-reauth-url="{% url 'accounts:reauth' %}" data-list-url="{% url 'totp:list' %}"{% endif %} aria-hidden="true">
     <div class="modal-dialog modal-lg modal-dialog-centered modal-fullscreen-sm-down">
         <div class="modal-content app-modal-shell border-0 shadow">
             <div class="modal-header app-modal-header">
                 <div class="app-modal-title-wrap">
-                    <div class="app-modal-kicker">批量导入</div>
-                    <h5 class="modal-title app-modal-title">批量导入</h5>
-                    <div class="app-modal-copy">支持粘贴文本或上传常见导出文件。先预览，再确认导入，更适合一次迁入多条密钥。</div>
+                    <h5 id="importModalLabel" class="modal-title app-modal-title">导入或恢复</h5>
+                    <div class="app-modal-copy">确认导入前可预览。同名密钥会自动跳过。</div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body app-modal-body">
-                <div class="mb-3">
-                    <label class="form-label" for="importSpaceSelect">导入到</label>
-                    <select class="form-select" id="importSpaceSelect">
-                        <option value="personal">个人空间</option>
-                        {% for membership in team_memberships %}
-                            {% if membership.can_manage_entries %}
-                            <option value="team:{{ membership.team_id }}">{{ membership.team.name }}（团队）</option>
-                            {% endif %}
-                        {% endfor %}
-                    </select>
-                    <div class="form-text">可选择个人空间或具备管理权限的团队空间。</div>
-                    <input type="hidden" id="teamAssetOptionsUrlForImport" value="{% url 'totp:team_asset_options' 0 %}">
-                </div>
-                <div class="mb-3 d-none" id="importAssetField">
+                {% include 'totp/_space_select.html' with field_id='importSpaceSelect' label='导入到' team_prefix='team:' %}
+                <input type="hidden" id="teamAssetOptionsUrlForImport" value="{% url 'totp:team_asset_options' 0 %}">
+                <div class="d-none" id="importAssetField">
                     <label class="form-label" for="importAssetSelect">资产（可选）</label>
                     <select class="form-select" id="importAssetSelect">
                         <option value="">未归属</option>
                     </select>
-                    <div class="form-text">仅团队空间可用，导入的密钥会直接归属到该资产。</div>
                 </div>
 
-                <div class="mb-3">
+                <div>
                     <div class="btn-group w-100" role="group" aria-label="选择导入方式">
                         <input class="btn-check" type="radio" name="importMode" id="importModeManual" value="manual" checked>
                         <label class="btn btn-outline-primary flex-fill text-center" for="importModeManual">粘贴文本</label>
                         <input class="btn-check" type="radio" name="importMode" id="importModeFile" value="file">
-                        <label class="btn btn-outline-primary flex-fill text-center" for="importModeFile">上传文件</label>
+                        <label class="btn btn-outline-primary flex-fill text-center" for="importModeFile">文件或备份</label>
                     </div>
                 </div>
 
-                <div id="importManualPanel" class="mb-3">
-                    <label class="form-label" for="importManualText">在此粘贴待导入的条目</label>
-                    <textarea id="importManualText" class="form-control" rows="8"
-                              placeholder="支持 otpauth:// 或 SECRET|名称|分组 格式" data-autofocus></textarea>
-                    <div class="form-text">
-                        示例：<code>otpauth://totp/GitHub?secret=JBSWY3DPEHPK3PXP&amp;issuer=GitHub</code> 或
-                        <code>JBSWY3DPEHPK3PXP|GitHub|工作</code>
+                <div id="importManualPanel">
+                    <label class="form-label" for="importManualText">每行一条密钥</label>
+                    <div class="access-input">
+                        <textarea data-sensitive id="importManualText" class="form-control" rows="5" autocomplete="off" spellcheck="false" autocapitalize="off"
+                                  placeholder="支持 otpauth:// 或 SECRET|名称|分组 格式" data-autofocus></textarea>
+                        {% include 'accounts/_password_toggle.html' with field_id='importManualText' toggle_label='密钥' multiple=True only %}
                     </div>
                 </div>
 
-                <div id="importFilePanel" class="mb-3 d-none">
+                <div id="importFilePanel" class="d-none">
                     <label class="form-label" for="importFileInput">选择导出文件</label>
                     <input class="form-control" type="file" id="importFileInput" accept=".csv,.json,.txt">
                     <div class="form-text">
-                        支持 1Password CSV、Bitwarden CSV、Authy JSON 等常见格式。
+                        支持本站 TXT 和加密 JSON 备份、1Password / Bitwarden CSV、Authy JSON，最大 2 MB。
+                    </div>
+                    <div id="backupPasswordField" class="mt-3 d-none">
+                        <label for="backupPassword" class="form-label">备份口令（仅本站加密备份需要）</label>
+                        <div class="access-input">
+                            <i class="bi bi-lock" aria-hidden="true"></i>
+                            <input type="password" id="backupPassword" class="form-control"
+                                   spellcheck="false" autocapitalize="off" autocomplete="off">
+                            {% include 'accounts/_password_toggle.html' with field_id='backupPassword' toggle_label='备份口令' multiple=True only %}
+                        </div>
                     </div>
                 </div>
 
@@ -63,14 +59,14 @@
                     <ul id="importWarningList" class="mb-0"></ul>
                 </div>
 
-                <div id="importPreviewWrapper" class="d-none">
+                <div id="importPreviewWrapper" hidden>
                     <div class="app-modal-section-head">
                         <div>
                             <div class="app-modal-section-title">导入预览</div>
                             <div class="app-modal-section-note" id="importPreviewSummary">预览结果如下，请确认后导入：</div>
                         </div>
                     </div>
-                    <div class="table-responsive">
+                    <div class="table-responsive" tabindex="0" aria-label="导入明细">
                         <table class="table table-sm align-middle mb-0" id="importPreviewTable">
                             <thead class="table-light">
                             <tr>
@@ -78,7 +74,6 @@
                                 <th scope="col">分组</th>
                                 <th scope="col">来源</th>
                                 <th scope="col" class="text-nowrap">状态</th>
-                                <th scope="col" class="text-nowrap">密钥</th>
                             </tr>
                             </thead>
                             <tbody id="importPreviewBody"></tbody>
@@ -89,7 +84,7 @@
             <div class="modal-footer app-modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
                 <button type="button" class="btn btn-outline-primary" id="importPreviewBtn">预览</button>
-                <button type="button" class="btn btn-primary d-none" id="importApplyBtn">确认导入</button>
+                <button type="button" class="btn btn-primary" id="importApplyBtn" hidden disabled>确认导入</button>
             </div>
         </div>
     </div>

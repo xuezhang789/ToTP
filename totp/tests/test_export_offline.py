@@ -39,7 +39,14 @@ class OfflineExportTests(TestCase):
         self.assertIn("totp-offline", disposition)
         content = response.content.decode("utf-8")
         self.assertIn("GitLab", content)
-        self.assertIn("离线验证码包", content)
+        self.assertIn("<title>离线验证码包 · totp.pro</title>", content)
+        self.assertIn('href="data:image/svg+xml,', content)
+        self.assertIn('class="app-wordmark"', content)
+        self.assertContains(
+            response,
+            '<a class="footer-home" href="http://testserver/" target="_blank" rel="noopener noreferrer">返回首页</a>',
+            html=True,
+        )
         self.assertTrue(entry.audits.filter(action="offline_exported").exists())
 
     def test_offline_export_skips_undecryptable_entries(self):

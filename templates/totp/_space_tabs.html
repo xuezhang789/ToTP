@@ -1,0 +1,8 @@
+<nav class="space-picker" aria-label="切换空间">
+    <a {% if space == 'personal' %}aria-current="page"{% else %}href="{{ personal_url }}"{% endif %}>
+        <i class="bi bi-person-fill" aria-hidden="true"></i>个人空间
+    </a>
+    <a class="team-scope" {% if space != 'personal' %}aria-current="page"{% else %}href="{{ teams_url }}"{% endif %}>
+        <i class="bi bi-people-fill" aria-hidden="true"></i>团队空间
+    </a>
+</nav>

@@ -4,8 +4,7 @@ from unittest.mock import patch
 from django.contrib.auth import get_user_model
 from django.core import signing
 from django.db import IntegrityError
-from django.test import TestCase
-from django.test import override_settings
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -56,6 +55,7 @@ class BatchImportTests(TestCase):
         self.assertEqual(len(payload["entries"]), 1)
         self.assertTrue(payload["preview_token"])
         self.assertNotIn("secret", payload["entries"][0])
+        self.assertNotIn("secret_preview", payload["entries"][0])
 
         apply_resp = self._apply_preview_token(payload["preview_token"])
         self.assertEqual(apply_resp.status_code, 200)
@@ -237,3 +237,70 @@ class BatchImportTests(TestCase):
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 400)
         self.assertEqual(second.json()["error"], "preview_expired")
+
+    def test_preview_duplicate_deleted_on_other_device_is_not_recreated(self):
+        existing = TOTPEntry.objects.create(
+            user=self.user, name="Existing", secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXP"),
+        )
+        preview = self._preview_manual("JBSWY3DPEHPK3PXQ|Existing\nJBSWY3DPEHPK3PXP|New").json()
+        self.assertEqual(preview["summary"]["new"], 1)
+        self.client.post(reverse("totp:delete", args=[existing.pk]), {"password": "password"})
+        self.assertEqual(self._apply_preview_token(preview["preview_token"]).status_code, 200)
+        self.assertEqual(list(TOTPEntry.objects.values_list("name", flat=True)), ["New"])
+        self.assertTrue(TOTPEntry.all_objects.get(pk=existing.pk).is_deleted)
+
+    def test_unknown_import_target_never_falls_back_to_personal(self):
+        response = self._preview_manual("JBSWY3DPEHPK3PXP|Login", space="teams")
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn(IMPORT_PREVIEW_SESSION_KEY, self.client.session)
+
+    def test_preview_rejects_deleted_asset_and_personal_target_with_asset(self):
+        team = Team.objects.create(owner=self.user, name="Operations")
+        TeamMembership.objects.create(team=team, user=self.user, role="owner")
+        for space in (f"team:{team.pk}", "personal"):
+            response = self._preview_manual("JBSWY3DPEHPK3PXP|Mail", space, "999")
+            self.assertEqual(response.status_code, 400)
+            self.assertNotIn("preview_token", response.json())
+            if space != "personal":
+                self.assertEqual(response.json()["error"], "invalid_asset")
+
+    def test_apply_requires_same_team_membership_and_asset_as_preview(self):
+        team = Team.objects.create(owner=self.user, name="Operations")
+        member = TeamMembership.objects.create(team=team, user=self.user, role="owner")
+        asset = TeamAsset.objects.create(team=team, name="Mail")
+
+        def preview():
+            return self._preview_manual(
+                "JBSWY3DPEHPK3PXP|Account", f"team:{team.pk}", str(asset.pk)
+            ).json()["preview_token"]
+
+        token = preview()
+        asset.name = "Other"
+        asset.save()
+        self.assertEqual(self._apply_preview_token(token).status_code, 409)
+        self.assertEqual(self._apply_preview_token(token).json()["error"], "preview_expired")
+
+        token = preview()
+        team.name = "New team name"
+        team.save()
+        self.assertEqual(self._apply_preview_token(token).status_code, 409)
+
+        token = preview()
+        member.delete()
+        member = TeamMembership.objects.create(team=team, user=self.user, role="admin")
+        self.assertEqual(self._apply_preview_token(token).status_code, 409)
+
+        token = preview()
+        member.role = "member"
+        member.save()
+        self.assertEqual(self._apply_preview_token(token).status_code, 400)
+        self.assertFalse(TOTPEntry.objects.exists())
+
+    def test_import_reports_duplicates_created_after_preview(self):
+        token = self._preview_manual("JBSWY3DPEHPK3PXP|Mail\nJBSWY3DPEHPK3PXP|Docs").json()["preview_token"]
+        existing = TOTPEntry.objects.create(
+            user=self.user, name="Mail", secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXQ")
+        )
+        result = self._apply_preview_token(token).json()
+        self.assertEqual((result["created"], result["skipped"]), (1, 1))
+        self.assertEqual(TOTPEntry.objects.get(name="Mail").secret_encrypted, existing.secret_encrypted)

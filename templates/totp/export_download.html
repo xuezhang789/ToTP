@@ -2,66 +2,11 @@
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
 <div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{{ return_url }}">返回工作台</a>
-                    <span>/</span>
-                    <span class="fw-semibold">{{ title }}</span>
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">{{ title }}</h1>
-                </div>
-                <p class="team-page-summary mb-0">安全确认已完成，浏览器将开始下载文件。若未自动开始，可手动重新触发。</p>
-            </div>
-        </div>
-
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi" data-state="safe">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">状态</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-check2-circle"></i></span>
-                </div>
-                <div class="team-page-kpi-value">已确认</div>
-                <div class="team-page-kpi-meta">当前步骤已完成确认</div>
-            </div>
-            <div class="team-page-kpi" data-state="primary">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">下一步</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-download"></i></span>
-                </div>
-                <div class="team-page-kpi-value">下载中</div>
-                <div class="team-page-kpi-meta">浏览器将开始接收下载</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">回跳</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-arrow-return-left"></i></span>
-                </div>
-                <div class="team-page-kpi-value">自动</div>
-                <div class="team-page-kpi-meta">下载后会自动返回</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">安全提醒</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-shield-lock"></i></span>
-                </div>
-                <div class="team-page-kpi-value">注意</div>
-                <div class="team-page-kpi-meta">请仅保存在可信设备</div>
-            </div>
-        </div>
-    </section>
-
     <section class="team-page-panel">
-        <div class="team-page-panel-head">
-            <div>
-                <div class="team-section-kicker">操作</div>
-                <div class="team-page-panel-title">下载操作</div>
-            </div>
-            <div class="team-page-panel-note">如果浏览器拦截了下载，可手动重新开始</div>
-        </div>
-        <div class="d-flex flex-wrap gap-2">
+        <h1 class="app-section-title">{{ title }}</h1>
+        <p>已请求下载，即将自动返回。若下载被拦截，请选择重新下载。</p>
+        <p class="alert alert-warning">此文件包含明文密钥，请仅保存在可信设备上。</p>
+        <div class="mobile-action-row d-flex flex-wrap gap-2">
             <a class="btn btn-primary" href="{{ download_url }}" data-app-no-nav="1">重新下载文件</a>
             <a class="btn btn-outline-secondary" href="{{ return_url }}">返回上一页</a>
         </div>
@@ -76,7 +21,7 @@
   if (value) {
     window.setTimeout(() => {
       window.location.replace(value);
-    }, 1200);
+    }, 5000);
   }
 })();
 </script>

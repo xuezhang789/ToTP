@@ -118,12 +118,19 @@ def _reauth_json(request):
     )
 
 
-def _get_team_membership(user, team_id, *, require_manage=False):
-    membership = (
-        TeamMembership.objects.select_related("team")
-        .filter(team_id=team_id, user=user)
-        .first()
+def _get_team_membership(user, team_id, *, require_manage=False, for_update=False):
+    try:
+        team_id = int(team_id)
+    except (ValueError, TypeError):
+        raise Http404("Team not found")
+    if not 0 < team_id < 2**63:
+        raise Http404("Team not found")
+    queryset = TeamMembership.objects.select_related("team").filter(
+        team_id=team_id, user=user, team__dissolved_at__isnull=True
     )
+    if for_update:
+        queryset = queryset.select_for_update()
+    membership = queryset.first()
     if membership is None:
         raise Http404("Team not found")
     if require_manage and membership.role not in TEAM_MANAGER_ROLES:
@@ -131,8 +138,8 @@ def _get_team_membership(user, team_id, *, require_manage=False):
     return membership
 
 
-def _resolve_import_target(user, space_value, *, require_manage=False):
-    """解析批量导入目标空间，返回 (normalized_space, team, label)。"""
+def _resolve_import_target(user, space_value, *, for_update=False):
+    """解析批量导入目标空间，返回 (normalized_space, membership, label)。"""
 
     space_raw = (space_value or "personal").strip()
     if space_raw.startswith("team:"):
@@ -142,17 +149,17 @@ def _resolve_import_target(user, space_value, *, require_manage=False):
             raise ValueError("无效的团队空间")
         try:
             membership = _get_team_membership(
-                user, team_id, require_manage=require_manage
+                user, team_id, require_manage=True, for_update=for_update
             )
         except Http404 as exc:
             raise ValueError("无法访问指定团队或缺少权限") from exc
-        if require_manage and not membership.can_manage_entries:
-            raise ValueError("只有团队管理员可以导入到该空间")
         return (
             f"team:{membership.team_id}",
-            membership.team,
+            membership,
             f"{membership.team.name} 团队",
         )
+    if space_raw != "personal":
+        raise ValueError("空间无效，请重新选择导入位置")
     return "personal", None, "个人空间"
 
 

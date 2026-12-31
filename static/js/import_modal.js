@@ -11,9 +11,9 @@
     }
     const base = `共 ${summary.total} 条，预计新增 ${summary.new} 条，跳过 ${summary.existing} 条重复。`;
     if (state.targetLabel && state.targetSpace !== 'personal') {
-      return `${base}（导入到 ${state.targetLabel}）`;
+      return `导入到 ${state.targetLabel}。团队成员可查看和复制验证码。${base}`;
     }
-    return base;
+    return `导入到个人空间。${base}`;
   }
 
   function getCsrfToken() {
@@ -69,11 +69,34 @@
       return modalEl.__totpImportModal || null;
     }
 
+    // 在选择备份和填写口令之前确认身份，避免跳转后丢失用户输入。
+    if (modalEl.dataset.reauthUrl) {
+      function confirmBeforeInput(event) {
+        event.preventDefault();
+        const next = new URLSearchParams({
+          space: config.defaultSpace || 'personal',
+          modal: event.currentTarget === modalEl ? 'import' : 'export_encrypted',
+        });
+        for (const key of ['q', 'group', 'asset', 'page']) {
+          const value = new URLSearchParams(location.search).get(key);
+          if (value) next.set(key, value);
+        }
+        const url = new URL(modalEl.dataset.reauthUrl, location.origin);
+        url.searchParams.set('next', modalEl.dataset.listUrl + '?' + next);
+        window.location.assign(url);
+      }
+      modalEl.addEventListener('show.bs.modal', confirmBeforeInput);
+      document.getElementById('exportEncryptedModal')?.addEventListener('show.bs.modal', confirmBeforeInput);
+    }
+
     const importModeRadios = modalEl.querySelectorAll('input[name="importMode"]');
     const importManualPanel = document.getElementById('importManualPanel');
     const importManualText = document.getElementById('importManualText');
     const importFilePanel = document.getElementById('importFilePanel');
     const importFileInput = document.getElementById('importFileInput');
+    const password = document.getElementById('backupPassword');
+    const passwordField = document.getElementById('backupPasswordField');
+    let previewRequest;
     const importSpaceSelect = document.getElementById('importSpaceSelect');
     const importAssetField = document.getElementById('importAssetField');
     const importAssetSelect = document.getElementById('importAssetSelect');
@@ -93,62 +116,12 @@
       targetLabel: '',
       targetAssetId: '',
     };
-    const assetCache = new Map();
     let assetRequestController = null;
 
-    function setAssetLoading(loading) {
-      if (!importAssetSelect) {
-        return;
-      }
-      importAssetSelect.disabled = loading;
-      importAssetSelect.classList.toggle('is-loading', loading);
-    }
-
-    function getAvailableSpaceValues() {
-      if (!importSpaceSelect) {
-        return [];
-      }
-      return Array.from(importSpaceSelect.options).map((option) => option.value);
-    }
-
-    function resolveDefaultSpace() {
-      const values = getAvailableSpaceValues();
-      const desired = config.defaultSpace || 'personal';
-      if (values.includes(desired)) {
-        return desired;
-      }
-      if (values.includes('personal')) {
-        return 'personal';
-      }
-      return values[0] || desired || 'personal';
-    }
-
-    function setSpaceValue(value) {
-      const fallback = resolveDefaultSpace();
-      const target = value || fallback;
-      if (!importSpaceSelect) {
-        state.targetSpace = target || 'personal';
-        return state.targetSpace;
-      }
-      const values = getAvailableSpaceValues();
-      const effective = values.includes(target) ? target : fallback;
-      importSpaceSelect.value = effective;
-      state.targetSpace = importSpaceSelect.value || effective || 'personal';
-      return state.targetSpace;
-    }
-
     function getCurrentSpace() {
-      if (!importSpaceSelect) {
-        return state.targetSpace || resolveDefaultSpace();
-      }
-      const value = importSpaceSelect.value;
-      if (value) {
-        return value;
-      }
-      return resolveDefaultSpace();
+      if (!importSpaceSelect) return config.defaultSpace;
+      return importSpaceSelect.disabled ? 'personal' : importSpaceSelect.value;
     }
-
-    setSpaceValue(config.defaultSpace || 'personal');
 
     function parseTeamId(space) {
       if (!space || typeof space !== 'string') {
@@ -185,67 +158,46 @@
       });
     }
 
-    function refreshAssetField() {
-      const currentSpace = getCurrentSpace();
-      const teamId = parseTeamId(currentSpace);
-      const isTeam = Boolean(teamId);
-      if (importAssetField) {
-        importAssetField.classList.toggle('d-none', !isTeam);
-      }
-      if (assetRequestController) {
-        assetRequestController.abort();
-        assetRequestController = null;
-      }
-      if (!isTeam) {
-        state.targetAssetId = '';
-        if (importAssetSelect) {
-          importAssetSelect.value = '';
-        }
-        setAssetLoading(false);
-        setAssetOptions([]);
-        return;
-      }
-      if (assetCache.has(teamId)) {
-        setAssetOptions(assetCache.get(teamId));
-        if (importAssetSelect && state.targetAssetId) {
-          importAssetSelect.value = state.targetAssetId;
-        }
-        setAssetLoading(false);
-        return;
-      }
-      const url = buildAssetUrl(teamId);
-      if (!url) {
-        setAssetLoading(false);
-        return;
-      }
-      assetRequestController = new AbortController();
-      setAssetLoading(true);
-      fetch(url, {
-        headers: { 'X-Requested-With': 'fetch' },
-        credentials: 'same-origin',
-        signal: assetRequestController.signal,
-      })
-        .then((resp) => resp.json())
-        .then((data) => {
-          if (!data || !data.ok) {
-            return;
-          }
-          const items = data.assets || [];
-          assetCache.set(teamId, items);
-          setAssetOptions(items);
-          if (importAssetSelect && state.targetAssetId) {
-            importAssetSelect.value = state.targetAssetId;
-          }
-        })
-        .catch((error) => {
-          if (error && error.name === 'AbortError') {
-            return;
-          }
-        })
-        .finally(() => {
-          setAssetLoading(false);
-          assetRequestController = null;
+    async function refreshAssetField(requireSelection = false) {
+      const teamId = parseTeamId(getCurrentSpace());
+      importAssetField.classList.toggle('d-none', !teamId);
+      assetRequestController?.abort();
+      assetRequestController = null;
+      setAssetOptions([]);
+      importAssetSelect.disabled = !!teamId;
+      if (!teamId) return;
+
+      const controller = new AbortController();
+      assetRequestController = controller;
+      importAssetSelect.options[0].textContent = '正在加载资产…';
+      const timeout = setTimeout(() => controller.abort(), 10000);
+      try {
+        const response = await fetch(buildAssetUrl(teamId), {
+          headers: { 'X-Requested-With': 'fetch' }, signal: controller.signal,
         });
+        const data = await response.json();
+        if (controller !== assetRequestController) return;
+        if (!response.ok || !data.ok) throw new Error();
+        setAssetOptions(data.assets);
+        if (state.targetAssetId) importAssetSelect.value = state.targetAssetId;
+        if (requireSelection || importAssetSelect.selectedIndex < 0) {
+          state.targetAssetId = '';
+          const placeholder = new Option('请重新选择资产', '', false, true);
+          placeholder.disabled = true;
+          importAssetSelect.prepend(placeholder);
+          importAssetSelect.selectedIndex = 0;
+          showImportError('资产已变更，请重新选择并预览。');
+        }
+        importAssetSelect.disabled = false;
+      } catch {
+        if (controller === assetRequestController) {
+          importAssetSelect.options[0].textContent = '资产加载失败，请重试';
+          showImportError('资产加载失败，请点击预览重试。');
+        }
+      } finally {
+        clearTimeout(timeout);
+        if (controller === assetRequestController) assetRequestController = null;
+      }
     }
 
     function currentImportMode() {
@@ -309,18 +261,24 @@
     }
 
     function clearPreviewState() {
+      previewRequest?.abort();
+      previewRequest = null;
+      importPreviewBtn.hidden = false;
+      importPreviewBody?.replaceChildren();
+      setButtonLoading(importPreviewBtn, false);
       state.previewToken = '';
-      importPreviewWrapper?.classList.add('d-none');
+      if (importPreviewWrapper) importPreviewWrapper.hidden = true;
       if (importPreviewSummary) {
         importPreviewSummary.textContent = DEFAULT_TEXTS.previewSummary;
       }
       if (importApplyBtn) {
-        importApplyBtn.classList.add('d-none');
+        importApplyBtn.hidden = true;
         importApplyBtn.disabled = true;
       }
     }
 
     function setImportMode(mode) {
+      window.appHideSensitiveFields(modalEl);
       if (mode === 'file') {
         importManualPanel?.classList.add('d-none');
         importFilePanel?.classList.remove('d-none');
@@ -345,17 +303,18 @@
         assetRequestController.abort();
         assetRequestController = null;
       }
-      setSpaceValue(config.defaultSpace || 'personal');
+      state.targetSpace = null;
       if (importAssetSelect) {
         importAssetSelect.value = '';
       }
-      setAssetLoading(false);
-      refreshAssetField();
+
       if (importManualText) {
         importManualText.value = '';
       }
       if (importFileInput) {
         importFileInput.value = '';
+        password.value = '';
+        passwordField.classList.add('d-none');
       }
       hideImportFeedback();
       importPreviewBody?.replaceChildren();
@@ -392,27 +351,20 @@
         badge.textContent = entry.exists ? '已存在' : '新建';
         statusTd.appendChild(badge);
 
-        const secretTd = document.createElement('td');
-        secretTd.className = 'text-nowrap';
-        const code = document.createElement('code');
-        code.textContent = entry.secret_preview || '';
-        secretTd.appendChild(code);
-
         tr.appendChild(nameTd);
         tr.appendChild(groupTd);
         tr.appendChild(sourceTd);
         tr.appendChild(statusTd);
-        tr.appendChild(secretTd);
         importPreviewBody.appendChild(tr);
       });
       if (importPreviewSummary) {
         importPreviewSummary.textContent = config.summaryFormatter(summary, state);
       }
-      importPreviewWrapper.classList.remove('d-none');
+      importPreviewWrapper.hidden = false;
     }
 
     function handleSpaceChange() {
-      state.targetSpace = setSpaceValue(importSpaceSelect?.value);
+      state.targetSpace = getCurrentSpace();
       state.targetLabel = '';
       state.targetAssetId = '';
       if (importAssetSelect) {
@@ -430,15 +382,31 @@
     }
 
     function submitPreview() {
+      window.appHideSensitiveFields(modalEl);
       hideImportFeedback();
       clearPreviewState();
       const mode = currentImportMode();
       const formData = new FormData();
       formData.append('mode', mode);
       const currentSpace = getCurrentSpace();
+      if (!currentSpace) {
+        showImportError('请选择要导入到的团队。');
+        importSpaceSelect.focus();
+        return;
+      }
       formData.append('space', currentSpace);
       const teamId = parseTeamId(currentSpace);
+      if (teamId && importAssetSelect.disabled) {
+        if (!assetRequestController) refreshAssetField();
+        showImportError('正在加载资产，请核对后重新预览。');
+        return;
+      }
       if (teamId && importAssetSelect) {
+        if (importAssetSelect.selectedOptions[0]?.disabled) {
+          showImportError('请先选择资产或“未归属”。');
+          importAssetSelect.focus();
+          return;
+        }
         formData.append('asset_id', (importAssetSelect.value || '').trim());
       }
       if (mode === 'file') {
@@ -449,6 +417,7 @@
           return;
         }
         formData.append('file', file);
+        if (password.value) formData.append('passphrase', password.value);
       } else {
         const value = importManualText?.value.trim() || '';
         if (!value) {
@@ -461,7 +430,11 @@
 
       setButtonLoading(importPreviewBtn, true, '解析中...');
 
+      const controller = new AbortController();
+      previewRequest = controller;
+      const timeout = setTimeout(() => controller.abort(), 30000);
       fetch(config.previewUrl, {
+        signal: controller.signal,
         method: 'POST',
         headers: {
           'X-CSRFToken': getCsrfToken(),
@@ -471,43 +444,64 @@
       })
         .then(async (resp) => {
           const data = await resp.json().catch(() => ({}));
+          if (controller !== previewRequest) return;
           if (!resp.ok || !data.ok) {
+            if (data.error === 'invalid_asset') refreshAssetField(true);
             const message = (data.errors && data.errors[0]) || data.error || DEFAULT_TEXTS.parseError;
             throw new Error(message);
           }
+          password.value = '';
           state.previewToken = data.preview_token || '';
-          state.targetSpace = setSpaceValue(data.space || currentSpace);
+          state.targetSpace = currentSpace;
           state.targetLabel = data.target_label || (state.targetSpace === 'personal' ? '个人空间' : '');
+          if (data.asset_name) state.targetLabel += ' / ' + data.asset_name;
           state.targetAssetId = (data.asset_id || '').toString();
           if (importAssetSelect) {
             importAssetSelect.value = state.targetAssetId;
           }
-          refreshAssetField();
           renderImportPreview(data.entries, data.summary);
           showImportWarnings(data.warnings || []);
-          if (importApplyBtn) {
-            importApplyBtn.classList.remove('d-none');
-            importApplyBtn.disabled = false;
-          }
+          const hasNew = data.summary.new > 0;
+          importPreviewBtn.hidden = true;
+          importApplyBtn.hidden = !hasNew;
+          importApplyBtn.disabled = !hasNew;
+          if (!hasNew) importPreviewSummary.textContent += ' 无需重复导入。';
+          importPreviewWrapper.scrollIntoView({ block: 'nearest' });
           if (typeof config.onPreviewSuccess === 'function') {
             config.onPreviewSuccess(data);
           }
         })
         .catch((err) => {
-          showImportError(err.message || DEFAULT_TEXTS.parseError);
+          if (controller !== previewRequest) return;
+          const network = controller.signal.aborted || err instanceof TypeError;
+          showImportError(network ? '预览失败，请检查网络后重试。' : err.message || DEFAULT_TEXTS.parseError);
+          importErrorAlert.scrollIntoView({ block: 'nearest' });
         })
         .finally(() => {
-          setButtonLoading(importPreviewBtn, false);
+          clearTimeout(timeout);
+          if (controller === previewRequest) {
+            previewRequest = null;
+            setButtonLoading(importPreviewBtn, false);
+          }
         });
     }
 
+    const importBody = modalEl.querySelector('.modal-body');
+    modalEl.addEventListener('hide.bs.modal', event => {
+      if (importBody.inert) event.preventDefault();
+    });
+
     function submitApply() {
+      if (importBody.inert) return;
+      window.appHideSensitiveFields(modalEl);
       if (!state.previewToken) {
         showImportError('请先完成预览');
         return;
       }
+      importBody.inert = true;
       setButtonLoading(importApplyBtn, true, '导入中...');
       fetch(config.applyUrl, {
+        signal: AbortSignal.timeout?.(30000),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -523,11 +517,16 @@
             return;
           }
           if (!resp.ok || !data.ok) {
+            if (data.error === 'invalid_asset') {
+              refreshAssetField(true);
+              throw new Error('资产已变更，请重新选择并预览。');
+            }
             const message = (data.error === 'preview_expired' || data.error === 'preview_invalid')
               ? '导入预览已失效，请重新预览后再导入'
-              : (data.error === 'preview_required' ? '请先完成预览' : (data.error || DEFAULT_TEXTS.applyError));
+              : (data.error || DEFAULT_TEXTS.applyError);
             throw new Error(message);
           }
+          importBody.inert = false;
           if (typeof config.onApplySuccess === 'function') {
             config.onApplySuccess(data);
             return;
@@ -539,8 +538,12 @@
           }
         })
         .catch((err) => {
-          showImportError(err.message || DEFAULT_TEXTS.applyError);
+          importBody.inert = false;
           setButtonLoading(importApplyBtn, false);
+          clearPreviewState();
+          const connectionError = err.name === 'TimeoutError' || err instanceof TypeError;
+          showImportError(connectionError ? '未能确认导入结果，请检查列表后重新预览。' : err.message || DEFAULT_TEXTS.applyError);
+          importErrorAlert.scrollIntoView({ block: 'nearest' });
         });
     }
 
@@ -551,14 +554,30 @@
       setImportMode(currentImportMode());
     }
 
-    refreshAssetField();
+    modalEl.addEventListener('show.bs.modal', event => {
+      if (event.defaultPrevented) return;
+      state.targetAssetId = config.defaultAsset && config.defaultAsset !== '0' ? config.defaultAsset : '';
+      refreshAssetField();
+    });
     importSpaceSelect?.addEventListener('change', handleSpaceChange);
     importAssetSelect?.addEventListener('change', handleAssetChange);
-    importManualText?.addEventListener('input', clearPreviewState);
-    importFileInput?.addEventListener('change', clearPreviewState);
+    function inputChanged() {
+      clearPreviewState();
+      hideImportFeedback();
+    }
+    importManualText?.addEventListener('input', inputChanged);
+    password.addEventListener('input', inputChanged);
+    importFileInput?.addEventListener('change', () => {
+      window.appHideSensitiveFields(modalEl);
+      clearPreviewState();
+      hideImportFeedback();
+      password.value = '';
+      passwordField.classList.toggle('d-none', !/\.json$/i.test(importFileInput.files[0]?.name || ''));
+    });
     importPreviewBtn?.addEventListener('click', submitPreview);
     importApplyBtn?.addEventListener('click', submitApply);
     modalEl.addEventListener('hidden.bs.modal', resetModal);
+    global.addEventListener('pagehide', resetModal);
 
     modalEl.dataset.importModalInitialized = '1';
     const api = { reset: resetModal };

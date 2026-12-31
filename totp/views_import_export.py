@@ -1,12 +1,6 @@
-import base64
-import io
 import json
-import os
 from urllib.parse import quote
 
-from cryptography.fernet import Fernet
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -17,9 +11,11 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_GET, require_POST
 
 from . import importers
+from .backup import encrypt_backup, export_row
 from .import_preview_service import (
     discard_import_preview,
     load_import_preview,
@@ -32,14 +28,16 @@ from .views import (
     _reauth_json,
     _reauth_redirect,
     _resolve_import_target,
-    _secret_preview,
 )
 
 
-def _import_entries_limit() -> int:
+def _import_entries_limit(source="") -> int:
+    if source == importers.BACKUP_SOURCE:
+        return int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
     return int(getattr(settings, "IMPORT_MAX_ENTRIES", 500) or 500)
 
 
+@sensitive_variables()
 def _collect_exportable_entries(queryset):
     exportable_entries = []
     skipped_entries = []
@@ -53,6 +51,29 @@ def _collect_exportable_entries(queryset):
     return exportable_entries, skipped_entries
 
 
+@transaction.atomic
+def _record_export(request, entries, action):
+    """在发送文件前完成复核与审计，避免下载过程中写入已删除条目的外键。"""
+    expected = {
+        entry.pk: [entry.updated_at, entry.name, entry.group_id, entry.group.name if entry.group_id else None]
+        for entry, _ in entries
+    }
+    current = TOTPEntry.objects.select_for_update(of=("self",)).filter(
+        user=request.user, team__isnull=True, pk__in=expected
+    ).values_list("pk", "updated_at", "name", "group_id", "group__name")
+    if {pk: values for pk, *values in current} != expected:
+        messages.warning(request, "导出期间密钥发生变化，请刷新后重新导出。")
+        return False
+    TOTPEntryAudit.objects.bulk_create([
+        TOTPEntryAudit(
+            entry=entry, actor=request.user, action=action,
+            old_value=entry.name, metadata={"space": "personal"},
+        )
+        for entry, _ in entries
+    ], batch_size=500)
+    return True
+
+
 def _notify_export_skips(request, skipped_count: int):
     if skipped_count > 0:
         messages.warning(
@@ -62,26 +83,30 @@ def _notify_export_skips(request, skipped_count: int):
 
 
 @login_required
+@never_cache
+@sensitive_post_parameters("manual_text", "passphrase")
 @require_POST
+@sensitive_variables()
 def batch_import_preview(request):
     """上传文件或文本后，返回解析结果供前端预览。"""
 
     try:
-        space, target_team, target_label = _resolve_import_target(
-            request.user,
-            request.POST.get("space"),
-            require_manage=True,
-        )
+        space, membership, target_label = _resolve_import_target(request.user, request.POST.get("space"))
+        target_team = membership.team if membership else None
     except ValueError as exc:
         return JsonResponse({"ok": False, "errors": [str(exc)]}, status=400)
 
     raw_asset_id = (request.POST.get("asset_id") or "").strip()
     target_asset = None
-    if target_team is not None and raw_asset_id:
+    if raw_asset_id and not target_team:
+        return JsonResponse({"ok": False, "errors": ["个人空间不支持团队资产，请重新选择导入位置。"]}, status=400)
+    if raw_asset_id:
         try:
             target_asset = TeamAsset.objects.get(pk=int(raw_asset_id), team=target_team)
-        except (TeamAsset.DoesNotExist, TypeError, ValueError):
-            return JsonResponse({"ok": False, "errors": ["资产不存在或不可用"]}, status=400)
+        except (TeamAsset.DoesNotExist, TypeError, ValueError, OverflowError):
+            return JsonResponse(
+                {"ok": False, "error": "invalid_asset", "errors": ["资产不存在或不可用"]}, status=400
+            )
 
     mode = (request.POST.get("mode") or "manual").strip()
     manual_text = (request.POST.get("manual_text") or "").strip() if mode == "manual" else ""
@@ -90,13 +115,14 @@ def batch_import_preview(request):
     result = importers.parse_import_payload(
         manual_text=manual_text,
         uploaded_file=uploaded,
+        passphrase=request.POST.get("passphrase", ""),
     )
 
     if result.errors:
         return JsonResponse({"ok": False, "errors": result.errors}, status=400)
     if not result.entries:
-        return JsonResponse({"ok": False, "errors": ["没有可导入的条目"]}, status=400)
-    import_limit = _import_entries_limit()
+        return JsonResponse({"ok": False, "errors": result.warnings[:1] or ["没有可导入的密钥，请检查文件或粘贴的内容。"]}, status=400)
+    import_limit = _import_entries_limit(result.entries[0].source)
     if import_limit > 0 and len(result.entries) > import_limit:
         return JsonResponse(
             {
@@ -107,23 +133,10 @@ def batch_import_preview(request):
         )
 
     names = [entry.name for entry in result.entries]
-    if target_team is None:
-        existing_names = set(
-            TOTPEntry.objects.filter(
-                user=request.user,
-                team__isnull=True,
-                name__in=names,
-                is_deleted=False,
-            ).values_list("name", flat=True)
-        )
-    else:
-        existing_names = set(
-            TOTPEntry.objects.filter(
-                team=target_team,
-                name__in=names,
-                is_deleted=False,
-            ).values_list("name", flat=True)
-        )
+    scope = {"team": target_team} if target_team else {"user": request.user, "team__isnull": True}
+    existing_names = set(
+        TOTPEntry.objects.filter(**scope, name__in=names).values_list("name", flat=True)
+    )
 
     entries_payload = []
     stored_entries_payload = []
@@ -144,9 +157,12 @@ def batch_import_preview(request):
                 "group": group_value,
                 "source": entry.source,
                 "exists": exists,
-                "secret_preview": _secret_preview(entry.secret),
             }
         )
+        # 确认时只写入预览中标为“新建”的账号，不复活期间已被删除的重复项。
+        if exists:
+            stored_entries_payload.append({"skip": True, "source": entry.source})
+            continue
         stored_entries_payload.append(
             {
                 "name": entry.name,
@@ -158,7 +174,7 @@ def batch_import_preview(request):
 
     warnings = list(result.warnings)
     if duplicates:
-        warnings.append(f"发现 {duplicates} 条与现有名称重复的条目，导入时将跳过")
+        warnings.append(f"有 {duplicates} 条密钥名称重复，导入时会跳过。")
     if ignored_groups:
         warnings.append("团队空间不支持分组，已忽略导入数据中的分组信息")
 
@@ -167,6 +183,8 @@ def batch_import_preview(request):
         space=space,
         target_label=target_label,
         asset_id=str(target_asset.id) if target_asset else "",
+        membership_id=membership.pk if membership else None,
+        asset_name=target_asset.name if target_asset else "",
         entries=stored_entries_payload,
     )
 
@@ -176,6 +194,7 @@ def batch_import_preview(request):
             "space": space,
             "target_label": target_label,
             "asset_id": str(target_asset.id) if target_asset else "",
+            "asset_name": target_asset.name if target_asset else "",
             "preview_token": preview_token,
             "entries": entries_payload,
             "warnings": warnings,
@@ -189,16 +208,20 @@ def batch_import_preview(request):
 
 
 @login_required
+@never_cache
 @require_POST
+@sensitive_variables()
 def batch_import_apply(request):
     """在预览确认后批量写入条目。"""
 
     try:
         payload = json.loads(request.body.decode("utf-8"))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, RecursionError):
         return JsonResponse({"ok": False, "error": "请求格式无效"}, status=400)
 
-    preview_token = (payload.get("preview_token") or "").strip()
+    if not isinstance(payload, dict) or not isinstance(payload.get("preview_token", ""), str):
+        return JsonResponse({"ok": False, "error": "请求格式无效"}, status=400)
+    preview_token = payload.get("preview_token", "").strip()
     if not preview_token:
         return JsonResponse({"ok": False, "error": "preview_required"}, status=400)
     try:
@@ -209,27 +232,12 @@ def batch_import_apply(request):
     if not _has_recent_reauth(request):
         return _reauth_json(request)
 
-    try:
-        space, target_team, _target_label = _resolve_import_target(
-            request.user,
-            preview.get("space"),
-            require_manage=True,
-        )
-    except ValueError as exc:
-        return JsonResponse({"ok": False, "error": str(exc)}, status=400)
-
-    raw_asset_id = (preview.get("asset_id") or "").strip()
-    target_asset = None
-    if target_team is not None and raw_asset_id:
-        try:
-            target_asset = TeamAsset.objects.get(pk=int(raw_asset_id), team=target_team)
-        except (TeamAsset.DoesNotExist, TypeError, ValueError):
-            return JsonResponse({"ok": False, "error": "invalid_asset"}, status=400)
-
     raw_entries = preview.get("entries") or []
     if not isinstance(raw_entries, list) or not raw_entries:
         return JsonResponse({"ok": False, "error": "缺少有效的导入数据"}, status=400)
-    import_limit = _import_entries_limit()
+    if not isinstance(raw_entries[0], dict):
+        return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
+    import_limit = _import_entries_limit(raw_entries[0].get("source"))
     if import_limit > 0 and len(raw_entries) > import_limit:
         return JsonResponse(
             {"ok": False, "error": f"单次最多导入 {import_limit} 条密钥，请分批处理"},
@@ -239,13 +247,17 @@ def batch_import_apply(request):
     entries: list[importers.ParsedEntry] = []
     errors: list[str] = []
     seen: set[str] = set()
+    duplicates = 0
     for idx, item in enumerate(raw_entries, 1):
         if not isinstance(item, dict):
+            continue
+        if item.get("skip"):
+            duplicates += 1
             continue
         name = (item.get("name") or "").strip()
         secret = (item.get("secret") or "").strip()
         group = (item.get("group") or "").strip()
-        if target_team is not None:
+        if preview.get("space") != "personal":
             group = ""
         if not name or name in seen:
             continue
@@ -263,18 +275,39 @@ def batch_import_apply(request):
         )
         seen.add(name)
 
-    if not entries:
+    if not entries and not duplicates:
         if errors:
             return JsonResponse({"ok": False, "error": errors[0]}, status=400)
-        return JsonResponse({"ok": False, "error": "没有可导入的条目"}, status=400)
+        return JsonResponse({"ok": False, "error": "没有可导入的密钥，请检查文件或粘贴的内容。"}, status=400)
 
-    created, skipped = _apply_import_entries(
-        request.user,
-        entries,
-        team=target_team,
-        asset=target_asset,
-    )
+    with transaction.atomic():
+        # 在写入事务内核对预览时的成员身份与目标，避免写入改名或已失权的空间。
+        try:
+            space, membership, label = _resolve_import_target(request.user, preview["space"], for_update=True)
+        except ValueError as exc:
+            discard_import_preview(request, preview_token)
+            return JsonResponse({"ok": False, "error": str(exc)}, status=400)
+        target_team = membership.team if membership else None
+        target_asset = None
+        if membership:
+            if label != preview["target_label"] or membership.pk != preview.get("membership_id", membership.pk):
+                discard_import_preview(request, preview_token)
+                return JsonResponse({"ok": False, "error": "团队或成员身份已变化，请刷新后重新预览。"}, status=409)
+            if preview.get("asset_id"):
+                target_asset = TeamAsset.objects.select_for_update().filter(
+                    pk=preview["asset_id"], team=target_team
+                ).first()
+                if not target_asset or target_asset.name != preview.get("asset_name", target_asset.name):
+                    discard_import_preview(request, preview_token)
+                    return JsonResponse({"ok": False, "error": "invalid_asset"}, status=409)
+        created, skipped = _apply_import_entries(
+            request.user,
+            entries,
+            team=target_team,
+            asset=target_asset,
+        )
 
+    skipped += duplicates
     if created:
         message = f"成功导入 {created} 条"
         if target_team is not None:
@@ -285,7 +318,7 @@ def batch_import_apply(request):
             message += f"（{len(errors)} 条无效密钥已忽略）"
         messages.success(request, message)
     else:
-        message = "没有新的条目导入"
+        message = f"没有新增密钥，已跳过 {skipped} 条同名密钥"
         if errors:
             message += f"（{len(errors)} 条无效密钥已忽略）"
         messages.info(request, message)
@@ -299,7 +332,7 @@ def batch_import_apply(request):
     if target_team is not None:
         redirect_url = f"{redirect_url}?space=team:{target_team.id}"
 
-    return JsonResponse({"ok": True, "redirect": redirect_url, "space": space})
+    return JsonResponse({"ok": True, "redirect": redirect_url, "space": space, "created": created, "skipped": skipped})
 
 
 def _bulk_create_entries_resilient(entries_to_create):
@@ -308,7 +341,8 @@ def _bulk_create_entries_resilient(entries_to_create):
     if not entries_to_create:
         return []
     try:
-        return list(TOTPEntry.objects.bulk_create(entries_to_create))
+        with transaction.atomic():
+            return list(TOTPEntry.objects.bulk_create(entries_to_create))
     except IntegrityError:
         created_entries = []
         for candidate in entries_to_create:
@@ -321,116 +355,62 @@ def _bulk_create_entries_resilient(entries_to_create):
         return created_entries
 
 
+@sensitive_variables()
 def _apply_import_entries(user, entries, *, team=None, asset=None):
     """将解析后的条目写入数据库，返回 (新增数量, 跳过数量)。"""
 
-    created = 0
-    skipped = 0
     if not entries:
-        return created, skipped
+        return 0, 0
 
-    if team is not None:
-        existing_names = set(
-            TOTPEntry.objects.filter(
-                team=team,
-                name__in=[entry.name for entry in entries],
-                is_deleted=False,
-            ).values_list("name", flat=True)
-        )
-
-        to_create = []
-        for entry in entries:
-            if entry.name in existing_names:
-                skipped += 1
-                continue
-            to_create.append(
-                TOTPEntry(
-                    user=user,
-                    team=team,
-                    asset=asset,
-                    name=entry.name,
-                    secret_encrypted=encrypt_str(entry.secret),
-                )
-            )
-            existing_names.add(entry.name)
-
-        if to_create:
-            created_entries = _bulk_create_entries_resilient(to_create)
-            created = len(created_entries)
-            if created_entries:
-                actor_obj = user if getattr(user, "is_authenticated", False) else None
-                TOTPEntryAudit.objects.bulk_create(
-                    [
-                        TOTPEntryAudit(
-                            entry=created_entry,
-                            actor=actor_obj,
-                            action=TOTPEntryAudit.Action.CREATED,
-                            new_value=created_entry.name,
-                            metadata={
-                                "space": "team",
-                                "import": True,
-                                "asset": asset.name if asset else "",
-                            },
-                        )
-                        for created_entry in created_entries
-                    ]
-                )
-
-        return created, skipped
-
-    group_names = sorted({entry.group for entry in entries if entry.group})
-    groups = {g.name: g for g in Group.objects.filter(user=user, name__in=group_names)}
-    missing = [Group(user=user, name=name) for name in group_names if name not in groups]
-    if missing:
-        Group.objects.bulk_create(missing, ignore_conflicts=True)
-        groups.update(
-            {g.name: g for g in Group.objects.filter(user=user, name__in=group_names)}
-        )
-
-    existing_names = set(
-        TOTPEntry.objects.filter(
-            user=user,
-            team__isnull=True,
-            name__in=[entry.name for entry in entries],
-            is_deleted=False,
-        ).values_list("name", flat=True)
+    scope = {"team": team} if team else {"user": user, "team__isnull": True}
+    existing = set(
+        TOTPEntry.objects.filter(**scope, name__in=[e.name for e in entries])
+        .values_list("name", flat=True)
     )
-
-    to_create = []
+    pending = []
     for entry in entries:
-        if entry.name in existing_names:
-            skipped += 1
-            continue
-        group = groups.get(entry.group) if entry.group else None
-        to_create.append(
-            TOTPEntry(
-                user=user,
-                name=entry.name,
-                group=group,
-                secret_encrypted=encrypt_str(entry.secret),
+        if entry.name not in existing:
+            pending.append(entry)
+            existing.add(entry.name)
+    if not pending:
+        return 0, len(entries)
+
+    groups = {}
+    if team is None:
+        names = {entry.group for entry in pending if entry.group}
+        groups = {g.name: g for g in Group.objects.filter(user=user, name__in=names)}
+        missing = sorted(names - groups.keys())
+        if missing:
+            Group.objects.bulk_create(
+                [Group(user=user, name=name) for name in missing], ignore_conflicts=True
             )
+            groups.update({g.name: g for g in Group.objects.filter(user=user, name__in=missing)})
+
+    created = _bulk_create_entries_resilient([
+        TOTPEntry(
+            user=user,
+            team=team,
+            asset=asset if team else None,
+            name=entry.name,
+            group=groups.get(entry.group),
+            secret_encrypted=encrypt_str(entry.secret),
         )
-        existing_names.add(entry.name)
-
-    if to_create:
-        created_entries = _bulk_create_entries_resilient(to_create)
-        created = len(created_entries)
-        if created_entries:
-            actor_obj = user if getattr(user, "is_authenticated", False) else None
-            TOTPEntryAudit.objects.bulk_create(
-                [
-                    TOTPEntryAudit(
-                        entry=created_entry,
-                        actor=actor_obj,
-                        action=TOTPEntryAudit.Action.CREATED,
-                        new_value=created_entry.name,
-                        metadata={"space": "personal", "import": True},
-                    )
-                    for created_entry in created_entries
-                ]
-            )
-
-    return created, skipped
+        for entry in pending
+    ])
+    metadata = {"space": "team" if team else "personal", "import": True}
+    if team:
+        metadata["asset"] = asset.name if asset else ""
+    TOTPEntryAudit.objects.bulk_create([
+        TOTPEntryAudit(
+            entry=entry,
+            actor=user,
+            action=TOTPEntryAudit.Action.CREATED,
+            new_value=entry.name,
+            metadata=metadata,
+        )
+        for entry in created
+    ])
+    return len(created), len(entries) - len(created)
 
 
 @never_cache
@@ -456,7 +436,7 @@ def export_download(request):
         raise Http404("Not found")
 
     if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再继续")
+        messages.info(request, "请先验证身份，再继续下载。")
         return _reauth_redirect(request)
 
     return render(
@@ -472,11 +452,12 @@ def export_download(request):
 
 @never_cache
 @login_required
+@sensitive_variables()
 def export_entries(request):
     """导出当前用户的全部密钥，以文本形式下载。"""
 
     if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再导出")
+        messages.info(request, "请先验证身份，再导出密钥。")
         return _reauth_redirect(request)
 
     queryset = TOTPEntry.objects.filter(
@@ -487,12 +468,13 @@ def export_entries(request):
         "id",
         "name",
         "secret_encrypted",
+        "updated_at",
         "group_id",
         "group__name",
     ).order_by("name")
 
     if not queryset.exists():
-        messages.info(request, "当前没有可以导出的密钥")
+        messages.info(request, "暂无可导出的个人密钥。")
         return redirect("totp:list")
 
     exportable_entries, skipped_entries = _collect_exportable_entries(queryset)
@@ -505,30 +487,10 @@ def export_entries(request):
     filename = timezone.now().strftime("totp-export-%Y%m%d-%H%M%S.txt")
     quoted = quote(filename)
 
-    def row_stream():
-        audit_rows = []
-        for entry, secret in exportable_entries:
-            parts = [secret, entry.name]
-            if entry.group_id:
-                parts.append(entry.group.name)
-            audit_rows.append(
-                TOTPEntryAudit(
-                    entry=entry,
-                    actor=request.user,
-                    action=TOTPEntryAudit.Action.EXPORTED,
-                    old_value=entry.name,
-                    metadata={"space": "personal"},
-                )
-            )
-            if len(audit_rows) >= 500:
-                TOTPEntryAudit.objects.bulk_create(audit_rows)
-                audit_rows.clear()
-            yield ("|".join(parts) + "\n").encode("utf-8")
-        if audit_rows:
-            TOTPEntryAudit.objects.bulk_create(audit_rows)
-
+    if not _record_export(request, exportable_entries, TOTPEntryAudit.Action.EXPORTED):
+        return redirect("totp:list")
     response = StreamingHttpResponse(
-        row_stream(),
+        (export_row(secret, entry).encode("utf-8") for entry, secret in exportable_entries),
         content_type="text/plain; charset=utf-8",
     )
     response["Content-Disposition"] = (
@@ -543,10 +505,12 @@ def export_entries(request):
 
 @never_cache
 @login_required
+@sensitive_post_parameters("passphrase", "passphrase2")
 @require_POST
+@sensitive_variables()
 def export_encrypted_package(request):
     if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再导出")
+        messages.info(request, "请先验证身份，再导出密钥。")
         next_url = f"{reverse('totp:list')}?modal=export_encrypted"
         return redirect(f"{reverse('accounts:reauth')}?next={quote(next_url)}")
 
@@ -564,12 +528,12 @@ def export_encrypted_package(request):
         team__isnull=True,
         is_deleted=False,
     ).select_related("group").order_by("name")
-    if not queryset.exists():
-        messages.info(request, "当前没有可以导出的密钥")
+    total = queryset.count()
+    if not total:
+        messages.info(request, "暂无可导出的个人密钥。")
         return redirect("totp:list")
 
-    limit = int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
-    total = queryset.count()
+    limit = _import_entries_limit(importers.BACKUP_SOURCE)
     if total > limit:
         messages.error(
             request,
@@ -587,51 +551,10 @@ def export_encrypted_package(request):
 
     _notify_export_skips(request, len(skipped_entries))
 
-    buffer = io.StringIO()
-    audit_rows = []
-    entry_count = 0
-    for entry, secret in exportable_entries:
-        parts = [secret, entry.name]
-        if entry.group:
-            parts.append(entry.group.name)
-        buffer.write("|".join(parts))
-        buffer.write("\n")
-        entry_count += 1
-        audit_rows.append(
-            TOTPEntryAudit(
-                entry=entry,
-                actor=request.user,
-                action=TOTPEntryAudit.Action.ENCRYPTED_EXPORTED,
-                old_value=entry.name,
-                metadata={"space": "personal"},
-            )
-        )
-        if len(audit_rows) >= 500:
-            TOTPEntryAudit.objects.bulk_create(audit_rows)
-            audit_rows.clear()
-
-    plaintext = buffer.getvalue().encode("utf-8")
-    iterations = 200000
-    salt = os.urandom(16)
-    kdf = PBKDF2HMAC(
-        algorithm=hashes.SHA256(),
-        length=32,
-        salt=salt,
-        iterations=iterations,
-    )
-    key = base64.urlsafe_b64encode(kdf.derive(passphrase.encode("utf-8")))
-    token = Fernet(key).encrypt(plaintext).decode("utf-8")
+    entry_count = len(exportable_entries)
+    plaintext = "".join(export_row(secret, entry) for entry, secret in exportable_entries).encode("utf-8")
     payload = {
-        "version": 1,
-        "kdf": {
-            "name": "pbkdf2-sha256",
-            "iterations": iterations,
-            "salt": base64.urlsafe_b64encode(salt).decode("utf-8"),
-        },
-        "cipher": {
-            "name": "fernet",
-            "token": token,
-        },
+        **encrypt_backup(plaintext, passphrase),
         "meta": {
             "generated_at": timezone.now().isoformat(),
             "count": entry_count,
@@ -644,10 +567,15 @@ def export_encrypted_package(request):
         },
     }
 
+    body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
+    if len(body) > importers.MAX_UPLOAD_BYTES:
+        messages.error(request, "备份超过 2 MB，无法通过本站恢复。请使用文本导出并分批导入。")
+        return redirect("totp:list")
+
     filename = timezone.now().strftime("totp-export-encrypted-%Y%m%d-%H%M%S.json")
     quoted = quote(filename)
     response = HttpResponse(
-        json.dumps(payload, ensure_ascii=False, separators=(",", ":")),
+        body,
         content_type="application/json; charset=utf-8",
     )
     response["Content-Disposition"] = (
@@ -657,19 +585,20 @@ def export_encrypted_package(request):
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(entry_count)
     response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
-    if audit_rows:
-        TOTPEntryAudit.objects.bulk_create(audit_rows)
+    if not _record_export(request, exportable_entries, TOTPEntryAudit.Action.ENCRYPTED_EXPORTED):
+        return redirect("totp:list")
     return response
 
 
 @never_cache
 @login_required
 @require_GET
+@sensitive_variables()
 def export_offline_package(request):
     """生成离线只读 HTML，便于无网络环境查看验证码。"""
 
     if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再导出")
+        messages.info(request, "请先验证身份，再导出密钥。")
         return _reauth_redirect(request)
 
     queryset = (
@@ -706,7 +635,6 @@ def export_offline_package(request):
     _notify_export_skips(request, len(skipped_entries))
 
     entries_payload = []
-    audit_rows = []
     for entry, secret in exportable_entries:
         issuer = entry.group.name if entry.group else request.user.username
         entries_payload.append(
@@ -719,18 +647,6 @@ def export_offline_package(request):
                 "issuer": issuer,
             }
         )
-        audit_rows.append(
-            TOTPEntryAudit(
-                entry=entry,
-                actor=request.user,
-                action=TOTPEntryAudit.Action.OFFLINE_EXPORTED,
-                old_value=entry.name,
-                metadata={"space": "personal"},
-            )
-        )
-        if len(audit_rows) >= 500:
-            TOTPEntryAudit.objects.bulk_create(audit_rows)
-            audit_rows.clear()
 
     generated_at = timezone.now()
     filename = generated_at.strftime("totp-offline-%Y%m%d-%H%M%S.html")
@@ -757,6 +673,6 @@ def export_offline_package(request):
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(len(entries_payload))
     response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
-    if audit_rows:
-        TOTPEntryAudit.objects.bulk_create(audit_rows)
+    if not _record_export(request, exportable_entries, TOTPEntryAudit.Action.OFFLINE_EXPORTED):
+        return redirect("totp:list")
     return response

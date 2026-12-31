@@ -1,0 +1,21 @@
+<fieldset class="space-target">
+    <legend class="form-label">{{ label }}</legend>
+    <div class="space-picker">
+        <label>
+            <input class="visually-hidden" type="radio" name="target_space" value="personal"{% if not selected_team %} checked{% endif %}>
+            <i class="bi bi-person-fill" aria-hidden="true"></i>个人空间
+        </label>
+        <label class="team-scope">
+            <input class="visually-hidden" type="radio" name="target_space" value="team"{% if selected_team %} checked{% endif %}{% if not writable_teams %} disabled{% endif %}>
+            <i class="bi bi-people-fill" aria-hidden="true"></i>团队空间
+        </label>
+    </div>
+    <select id="{{ field_id }}" class="form-select space-select" aria-label="选择团队" required{% if not selected_team %} disabled{% endif %}{% if field_name %} name="{{ field_name }}"{% endif %}>
+        {% include 'totp/_space_options.html' with choices=writable_teams %}
+    </select>
+    {% if writable_teams %}
+    <div class="form-text team-audience">团队全体成员可查看和复制验证码。</div>
+    {% else %}
+    <div class="form-text">{% if team_memberships %}暂无可写入的团队。{% else %}尚未加入团队。{% endif %}</div>
+    {% endif %}
+</fieldset>

@@ -1,0 +1,16 @@
+<button type="button"><selectedcontent></selectedcontent></button>
+{% if switcher %}
+    {% if choices|length > 1 or all_teams %}
+    <option value="teams"{% if all_teams %} selected{% endif %}>
+        <span class="space-symbol" aria-hidden="true">👥 </span><i class="bi bi-people" aria-hidden="true"></i>全部团队
+    </option>
+    {% endif %}
+{% elif choices|length > 1 %}
+    <option value="" disabled{% if not selected_team %} selected{% endif %}>请选择团队</option>
+{% endif %}
+    {% for m in choices %}
+    <option value="{{ team_prefix }}{{ m.team_id }}"{% if switcher %} data-name="{{ m.team.name }}"{% endif %}{% if selected_team.id == m.team_id %} selected{% endif %}>
+        <span class="space-symbol" aria-hidden="true">👥 </span><i class="bi bi-people" aria-hidden="true"></i>
+        <span>{{ m.team.name }}</span> <small>· {{ m.get_role_display }}</small>
+    </option>
+    {% endfor %}
