@@ -2,36 +2,129 @@ import json
 import re
 import secrets
 from datetime import timedelta
+from functools import partial
+from hashlib import sha256
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import (
     get_user_model,
-    login,
     logout,
     update_session_auth_hash,
 )
 from django.contrib.auth.decorators import login_required
-from django.core.cache import cache
+from django.contrib.auth.views import INTERNAL_RESET_SESSION_TOKEN, PasswordResetConfirmView
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Q
-from django.http import JsonResponse
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse, reverse_lazy
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from django.utils.http import url_has_allowed_host_and_scheme
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST
+from google.auth.exceptions import GoogleAuthError, TransportError
 from google.auth.transport import requests as grequests
 from google.oauth2 import id_token
 
+from project.mail import mail_available
 from project.utils import client_ip
 from totp.models import OneTimeLink, TOTPEntry
 
-from . import auth_service
-from .forms import PasswordSetForm, PasswordUpdateForm, ProfileForm, password_strength_errors
-from .models import AuthAudit
+from . import auth_service, captcha
+from .forms import (
+    PasswordSetForm,
+    PasswordStateChanged,
+    PasswordUpdateForm,
+    ProfileForm,
+    RecoveryForm,
+    SignupForm,
+)
+from .models import AuthAudit, GoogleIdentity
 
 User = get_user_model()
+_DELETE_TARGET = re.compile(r"trash-[0-9]{1,19}|purge-[0-9]{1,19}(?:,[0-9]{1,19}){0,14}")
+
+
+def _bound_sub(user):
+    return getattr(getattr(user, "google_identity", None), "sub", None)
+
+
+def _binding_version(user):
+    identity = getattr(user, "google_identity", None)
+    return str(identity.linked_at) if identity and identity.sub else "unbound"
+
+
+def _email_version(user):
+    # 同步请求只携带账号专属版本，避免在请求头或 URL 中传递邮箱。
+    return salted_hmac("accounts.email", f"{user.pk}:{user.email}", algorithm="sha256").hexdigest()
+
+
+def _link_target(user, action="link", email=""):
+    # 绑定变化、密码或恢复邮箱变化后，已打开的确认页不能再生效。
+    identity = getattr(user, "google_identity", None)
+    state = [action, user.email.lower(), user.get_session_auth_hash(), email.lower()]
+    if identity and identity.sub:
+        state.extend([identity.sub, str(identity.linked_at)])
+    return "google:" + sha256(json.dumps(state).encode()).hexdigest()
+
+
+def _finish_google_change(request, user, action):
+    # 已核验本地密码，当前设备继续使用密码会话，其他旧 Google 会话由中间件拦截。
+    for field in ("google_sub", "google_bound", "google_login_at", "reauth_at"):
+        request.session.pop(field, None)
+    request.session.cycle_key()
+    auth_service.audit_auth_event(
+        AuthAudit.Action.REAUTH, request, method=AuthAudit.Method.PASSWORD if action == "unlink" else AuthAudit.Method.GOOGLE,
+        status=AuthAudit.Status.SUCCESS, user=user, metadata={"purpose": f"google_{action}"},
+    )
+    if action == "unlink":
+        messages.success(request, "已解绑 Google 账号。下次请使用本站用户名和密码登录。")
+    else:
+        messages.success(request, "已更换 Google 账号。原 Google 账号不能再登录此账号，找回密码邮箱保持不变。")
+
+
+def _change_google_binding(request, user, context):
+    action = context["google_action"]
+    email = context["new_email"]
+    if action == "replace":
+        try:
+            validate_email(email)
+        except ValidationError:
+            messages.error(request, "请输入有效的新 Google 邮箱。")
+            return render(request, "accounts/reauth.html", context, status=400)
+        if len(email) > 254:
+            messages.error(request, "新 Google 邮箱过长，请检查后重试。")
+            return render(request, "accounts/reauth.html", context, status=400)
+
+    with transaction.atomic():
+        current = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+        if (
+            not current or current.password != user.password or not _bound_sub(current)
+            or not auth_service.consume_action_token(
+                request, _link_target(current, action), "nonce", context["change_nonce"]
+            )
+        ):
+            messages.error(request, "确认已过期或绑定已变化，请重新操作。")
+            return redirect("accounts:profile")
+        if action == "unlink":
+            current.google_identity.delete()
+            auth_service.revoke_binding_tokens(current)
+        else:
+            context["has_password"] = False
+            context["google_nonce"] = auth_service.issue_action_token(
+                request, _link_target(current, action, email), "nonce"
+            )
+    if action == "unlink":
+        _finish_google_change(request, current, action)
+        return redirect("accounts:profile")
+    return render(request, "accounts/reauth.html", context)
+
 
 LOGIN_RATE_LIMIT = auth_service.LOGIN_RATE_LIMIT
 LOGIN_RATE_WINDOW_SECONDS = auth_service.LOGIN_RATE_WINDOW_SECONDS
@@ -41,33 +134,32 @@ REAUTH_RATE_LIMIT = auth_service.REAUTH_RATE_LIMIT
 REAUTH_RATE_WINDOW_SECONDS = auth_service.REAUTH_RATE_WINDOW_SECONDS
 LOGIN_IP_RATE_LIMIT = auth_service.LOGIN_IP_RATE_LIMIT
 LOGIN_IP_RATE_WINDOW_SECONDS = auth_service.LOGIN_IP_RATE_WINDOW_SECONDS
-LOGIN_CHALLENGE_THRESHOLD = auth_service.LOGIN_CHALLENGE_THRESHOLD
-LOGIN_CHALLENGE_WINDOW_SECONDS = auth_service.LOGIN_CHALLENGE_WINDOW_SECONDS
-LOGIN_CHALLENGE_TTL_SECONDS = auth_service.LOGIN_CHALLENGE_TTL_SECONDS
-LOGIN_CHALLENGE_SESSION_KEY = auth_service.LOGIN_CHALLENGE_SESSION_KEY
 
-_rate_limit_increment = auth_service.rate_limit_increment
 _rate_limit_allow = auth_service.rate_limit_allow
 _reauth_rate_limit_key = auth_service.reauth_rate_limit_key
 _auth_int_setting = auth_service.auth_int_setting
 _login_total_rate_limit_key = auth_service.login_total_rate_limit_key
-_login_failure_rate_limit_key = auth_service.login_failure_rate_limit_key
-_clear_login_challenge = auth_service.clear_login_challenge
-_ensure_login_challenge = auth_service.ensure_login_challenge
-_login_challenge_context = auth_service.login_challenge_context
-_record_login_failure = auth_service.record_login_failure
-_validate_login_challenge = auth_service.validate_login_challenge
 
 
 def _next_url(request, fallback="/"):
     """获取登录后应跳转的安全 URL。"""
-    nxt = request.GET.get("next") or request.POST.get("next") or fallback
+    nxt = (request.GET.get("next") or request.POST.get("next") or fallback).strip()
     if url_has_allowed_host_and_scheme(
         nxt,
         allowed_hosts={request.get_host()},
         require_https=request.is_secure(),
     ):
-        return nxt
+        parts = urlsplit(nxt)
+        path = parts.path
+        # 禁止把凭据或一次性访问链接复制到登录、注册及第三方回调地址。
+        if path.startswith(("/auth/reset/", "/totp/link/")) or any(
+            key.lower() in {"secret", "otp", "token", "password", "credential"}
+            for key, _ in parse_qsl(parts.query)
+        ):
+            return fallback
+        excluded = {reverse(f"accounts:{name}") for name in ("login", "signup", "logout")}
+        if path.startswith("/") and path.rstrip("/") + "/" not in excluded:
+            return nxt
     return fallback
 
 
@@ -92,20 +184,35 @@ def _append_query_params(url: str, **params) -> str:
     )
 
 
+@never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
 def login_view(request):
     """处理用户登录逻辑。"""
     if request.user.is_authenticated:
         return redirect(_next_url(request))
     nxt = _next_url(request)
     ip = client_ip(request)
-    context = {"next": nxt, "logged_out": request.GET.get("logged_out") == "1"}
-    context.update(_login_challenge_context(request, ip))
+    ended = request.session.get("login_ended")
+    # 列表轮询可能先跟随重定向获取登录页，不能让后台请求提前消费提示。
+    if ended and request.method == "GET" and request.headers.get("Sec-Fetch-Dest", "document") == "document":
+        request.session.pop("login_ended", None)
+        if ended == "google":
+            messages.info(request, "Google 绑定已变更，此设备已退出。请重新登录。")
+        else:
+            messages.info(request, "此设备的登录已失效，请重新登录。")
+    context = {
+        "next": nxt,
+        "logged_out": bool(ended) or request.GET.get("logged_out") == "1" or request.GET.get("reset") == "1",
+        "binding_login": nxt == reverse("accounts:profile") + "#googleLogin" and bool(auth_service.google_client_id()),
+    }
     if request.method == "POST":
         username = (request.POST.get("username") or "").strip()
         password = request.POST.get("password") or ""
         context["username_value"] = username
-        context.update(_login_challenge_context(request, ip))
+        if not captcha.consume(request, "login", request.POST.get("captcha_ticket")):
+            messages.error(request, captcha.REQUIRED)
+            return render(request, "accounts/login.html", context, status=400)
         total_limit_key = _login_total_rate_limit_key(ip)
         if not _rate_limit_allow(
             total_limit_key,
@@ -125,23 +232,10 @@ def login_view(request):
             )
             messages.error(request, "登录请求过于频繁，请稍后再试")
             return render(request, "accounts/login.html", context, status=429)
-        if context.get("login_challenge_required"):
-            if not _validate_login_challenge(request):
-                _record_login_failure(ip)
-                context.update(_login_challenge_context(request, ip))
-                _ensure_login_challenge(request, refresh=True)
-                context.update(_login_challenge_context(request, ip))
-                auth_service.audit_auth_event(
-                    AuthAudit.Action.LOGIN,
-                    request,
-                    method=AuthAudit.Method.PASSWORD,
-                    status=AuthAudit.Status.BLOCKED,
-                    identifier=username,
-                    metadata={"reason": "challenge_required"},
-                )
-                messages.error(request, "请先完成安全校验")
-                return render(request, "accounts/login.html", context, status=400)
-        rl_key = f"auth:login:v1:{ip}:{username.lower()}"
+        if not username or not password:
+            messages.error(request, "请输入用户名或邮箱和密码。")
+            return render(request, "accounts/login.html", context, status=400)
+        rl_key = f"auth:login:v1:{ip}:{sha256(username.lower().encode()).hexdigest()}"
         if not _rate_limit_allow(
             rl_key,
             limit=LOGIN_RATE_LIMIT,
@@ -158,32 +252,29 @@ def login_view(request):
             messages.error(request, "尝试次数过多，请稍后再试")
             return render(request, "accounts/login.html", context, status=429)
         user = auth_service.authenticate_identifier(request, username, password)
-        if user:
-            cache.delete(rl_key)
-            cache.delete(_login_failure_rate_limit_key(ip))
-            _clear_login_challenge(request)
-            auth_service.complete_login(
-                request,
-                user,
-                method=AuthAudit.Method.PASSWORD,
-                identifier=username,
-            )
-            return redirect(_next_url(request))
-        _record_login_failure(ip)
-        if context.get("login_challenge_required"):
-            _ensure_login_challenge(request, refresh=True)
+        if user and auth_service.complete_login(request, user, method=AuthAudit.Method.PASSWORD, identifier=username):
+            auth_service.reset_rate_limit(rl_key)
+            return redirect(nxt)
         messages.error(request, "账号或密码错误")
-        context.update(_login_challenge_context(request, ip))
     return render(request, "accounts/login.html", context)
 
 
+@never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
 def signup_view(request):
     """处理用户注册逻辑。"""
     if request.user.is_authenticated:
-        return redirect("/")
-    context = {"next": _next_url(request, fallback="/")}
+        return redirect(_next_url(request))
+    context = {"next": _next_url(request)}
     if request.method == "POST":
+        context.update({
+            "username_value": request.POST.get("username", "").strip(),
+            "email_value": request.POST.get("email", "").strip(),
+        })
+        if not captcha.consume(request, "signup", request.POST.get("captcha_ticket")):
+            messages.error(request, captcha.REQUIRED)
+            return render(request, "accounts/signup.html", context, status=400)
         ip = client_ip(request)
         rl_key = f"auth:signup:v1:{ip}"
         if not _rate_limit_allow(
@@ -193,43 +284,87 @@ def signup_view(request):
         ):
             messages.error(request, "请求过于频繁，请稍后再试")
             return render(request, "accounts/signup.html", context, status=429)
-        username = (request.POST.get("username") or "").strip()
-        email = (request.POST.get("email") or "").strip()
-        password = request.POST.get("password") or ""
-        context.update({"username_value": username, "email_value": email})
-        if not username or not password:
-            messages.error(request, "用户名与密码必填")
+        form = SignupForm(request.POST)
+        if not form.is_valid():
+            for error in dict.fromkeys(error for errors in form.errors.values() for error in errors):
+                messages.error(request, error)
             return render(request, "accounts/signup.html", context, status=400)
-        if User.objects.filter(username=username).exists():
-            messages.error(request, "用户名已存在")
-            return render(request, "accounts/signup.html", context, status=400)
-        if email and User.objects.filter(email__iexact=email).exists():
-            messages.error(request, "邮箱已存在")
-            return render(request, "accounts/signup.html", context, status=400)
-
-        strength_errors = password_strength_errors(password, username=username)
-        if strength_errors:
-            for msg in strength_errors:
-                messages.error(request, msg)
-            return render(request, "accounts/signup.html", context, status=400)
-
+        username = form.cleaned_data["username"]
+        email = form.cleaned_data["email"]
+        password = form.cleaned_data["password"]
         try:
             with transaction.atomic():
                 user = User.objects.create_user(username=username, email=email, password=password)
         except IntegrityError:
-            if User.objects.filter(username=username).exists():
-                messages.error(request, "用户名已存在")
-            elif email and User.objects.filter(email__iexact=email).exists():
-                messages.error(request, "邮箱已存在")
-            else:
-                messages.error(request, "创建账号失败，请稍后重试")
+            messages.error(request, SignupForm.conflict_message)
             return render(request, "accounts/signup.html", context, status=400)
-        login(request, user)
-        return redirect(_next_url(request, fallback="/"))
+        auth_service.complete_login(
+            request, user, method=AuthAudit.Method.PASSWORD, identifier=username, metadata={"created": True}
+        )
+        return redirect(context["next"])
     return render(request, "accounts/signup.html", context)
 
 
+@never_cache
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
+def password_reset(request):
+    """只向已登记的密码账号发送重置链接，所有有效邮箱使用相同响应。"""
+    form = RecoveryForm(request.POST if request.method == "POST" else None)
+    available = mail_available()
+    if available and request.method == "POST" and not captcha.consume(
+        request, "password_reset", request.POST.get("captcha_ticket")
+    ):
+        form.add_error(None, captcha.REQUIRED)
+        return render(request, "accounts/password_reset.html", {"form": form, "available": True}, status=400)
+    if available and request.method == "POST" and form.is_valid():
+        email = form.cleaned_data["email"].casefold()
+        if not _rate_limit_allow(f"auth:reset:ip:{client_ip(request)}", limit=10, window_seconds=900):
+            form.add_error(None, "请求过于频繁，请 15 分钟后再试。")
+            return render(request, "accounts/password_reset.html", {"form": form, "available": True}, status=429)
+        key = "auth:reset:email:" + sha256(email.encode()).hexdigest()
+        if _rate_limit_allow(key, limit=3, window_seconds=900):
+            form.save(
+                request=request,
+                domain_override=settings.PASSWORD_RESET_DOMAIN or request.get_host(),
+                use_https=settings.DJANGO_ENV == "production" or request.is_secure(),
+                subject_template_name="accounts/password_reset_subject.txt",
+                email_template_name="accounts/password_reset_email.txt",
+            )
+        return redirect("accounts:password_reset_done")
+    return render(request, "accounts/password_reset.html", {"form": form, "available": available})
+
+
+@never_cache
+@require_http_methods(["GET"])
+def password_reset_done(request):
+    return render(request, "accounts/password_reset.html", {"sent": True})
+
+
+class ResetPasswordConfirm(PasswordResetConfirmView):
+    template_name = "accounts/password_reset_confirm.html"
+    form_class = PasswordSetForm
+    success_url = reverse_lazy("accounts:login", query={"reset": "1"})
+
+    def get_user(self, uidb64):
+        user = super().get_user(uidb64)
+        return user if user and user.is_active and user.password and user.has_usable_password() else None
+
+    def form_valid(self, form):
+        try:
+            response = super().form_valid(form)
+        except PasswordStateChanged:
+            self.request.session.pop(INTERNAL_RESET_SESSION_TOKEN, None)
+            self.validlink = False
+            return self.render_to_response(self.get_context_data())
+        if self.request.user.is_authenticated and self.request.user.pk == self.user.pk:
+            logout(self.request)
+        messages.success(self.request, "密码已重置，请使用新密码登录。")
+        return response
+
+
 @require_POST
+@never_cache
 def logout_view(request):
     """注销当前用户并跳转。"""
     if request.user.is_authenticated:
@@ -247,9 +382,56 @@ def logout_view(request):
 
 
 @login_required
+@never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
 def reauth_view(request):
     nxt = _next_url(request, fallback="/")
+    target = request.GET.get("delete", "")
+    linking = request.GET.get("link") == "google" or request.POST.get("link_google") == "1"
+    action = request.POST.get("google_action") if request.method == "POST" else request.GET.get("google")
+    has_password = bool(request.user.password) and request.user.has_usable_password()
+    context = {
+        "next": nxt, "has_password": has_password, "link_google": linking,
+        "heading": "绑定 Google 账号" if linking else "确认身份",
+        "binding_version": _binding_version(request.user),
+        "email_version": _email_version(request.user),
+    }
+    if action is None and not linking and not target:
+        # 取消复验时只恢复列表筛选，避免再次触发导入、分享等操作。
+        destination = urlsplit(nxt)
+        if destination.path in {reverse("dashboard"), reverse("totp:list")}:
+            filters = [
+                (key, value) for key, value in parse_qsl(destination.query)
+                if key in {"space", "group", "asset", "q", "page"}
+            ]
+            context["return_to_list"] = destination.path + ("?" + urlencode(filters) if filters else "")
+    if action is not None:
+        if action not in {"replace", "unlink"} or linking or target:
+            return _json({"ok": False, "error": "invalid_target"}, 400)
+        if not has_password:
+            messages.error(request, "请先设置本站密码，确保仍能登录。")
+            return redirect(reverse("accounts:profile") + "#password")
+        if not _bound_sub(request.user) or (action == "replace" and not auth_service.google_client_id()):
+            messages.error(request, "当前无法操作，请检查绑定状态和 Google 登录是否可用。")
+            return redirect("accounts:profile")
+        context["heading"] = "更换 Google 账号" if action == "replace" else "解绑 Google 账号"
+        context["google_action"] = action
+        context["new_email"] = request.POST.get("new_email", "").strip()
+        context["change_nonce"] = (
+            auth_service.issue_action_token(request, _link_target(request.user, action), "nonce")
+            if request.method == "GET" else request.POST.get("change_nonce", "")
+        )
+    elif linking:
+        if not (has_password and request.user.email and auth_service.google_client_id()) or _bound_sub(request.user):
+            messages.error(request, "无法开始绑定，请检查账号邮箱和 Google 登录状态。")
+            return redirect("accounts:profile")
+    elif not has_password and auth_service.google_client_id():
+        if target and not _DELETE_TARGET.fullmatch(target):
+            return _json({"ok": False, "error": "invalid_target"}, 400)
+        context["delete_target"] = target
+        context["google_nonce"] = auth_service.issue_action_token(request, target or "reauth", "nonce")
+        return render(request, "accounts/reauth.html", context)
     if request.method == "POST":
         rl_key = _reauth_rate_limit_key(request)
         if not _rate_limit_allow(
@@ -266,44 +448,42 @@ def reauth_view(request):
                 identifier=request.user.username,
             )
             messages.error(request, "确认次数过多，请稍后再试")
-            return render(
-                request,
-                "accounts/reauth.html",
-                {"next": nxt, "has_password": request.user.has_usable_password()},
-                status=429,
-            )
-        password = request.POST.get("password") or ""
-        user = auth_service.authenticate_current_user_password(request, password)
+            return render(request, "accounts/reauth.html", context, status=429)
+        user = auth_service.authenticate_current_user_password(request, request.POST.get("password", ""))
         if user:
-            cache.delete(rl_key)
+            auth_service.reset_rate_limit(rl_key)
+            if action:
+                return _change_google_binding(request, user, context)
+            if linking:
+                # 密码证明仅限本会话、本邮箱绑定，不授予导出或其他敏感操作权限。
+                with transaction.atomic():
+                    current = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+                    if not current or _bound_sub(current) or _link_target(current) != _link_target(user):
+                        messages.error(request, "账号状态已变化，请重新操作。")
+                        return redirect("accounts:profile")
+                    context["has_password"] = False
+                    context["google_nonce"] = auth_service.issue_action_token(request, _link_target(current), "nonce")
+                return render(request, "accounts/reauth.html", context)
             if not auth_service.complete_reauth(
-                request,
-                request.user,
-                method=AuthAudit.Method.PASSWORD,
-                identifier=request.user.username,
+                request, request.user, method=AuthAudit.Method.PASSWORD, identifier=request.user.username
             ):
                 messages.error(request, "账号当前不可用，请联系管理员")
-                return render(
-                    request,
-                    "accounts/reauth.html",
-                    {"next": nxt, "has_password": request.user.has_usable_password()},
-                    status=403,
-                )
+                return render(request, "accounts/reauth.html", context, status=403)
             return redirect(nxt)
-        messages.error(request, "密码错误")
-    return render(
-        request,
-        "accounts/reauth.html",
-        {"next": nxt, "has_password": request.user.has_usable_password()},
-    )
+        messages.error(request, "密码错误，请重新输入。")
+    return render(request, "accounts/reauth.html", context)
 
 
 @login_required
-@require_http_methods(["POST"])
+@require_POST
+@never_cache
+@sensitive_variables("data", "password")
 def reauth_api(request):
     try:
         data = json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
+    except (ValueError, RecursionError):
+        return _json({"ok": False, "error": "invalid_json"}, 400)
+    if not isinstance(data, dict) or not isinstance(data.get("password", ""), str):
         return _json({"ok": False, "error": "invalid_json"}, 400)
     rl_key = _reauth_rate_limit_key(request)
     if not _rate_limit_allow(
@@ -328,7 +508,7 @@ def reauth_api(request):
     user = auth_service.authenticate_current_user_password(request, password)
     if not user:
         return _json({"ok": False, "error": "wrong_password"}, 403)
-    cache.delete(rl_key)
+    auth_service.reset_rate_limit(rl_key)
     if not auth_service.complete_reauth(
         request,
         request.user,
@@ -340,151 +520,116 @@ def reauth_api(request):
 
 
 @login_required
-@require_http_methods(["POST"])
+@require_POST
+@never_cache
 def reauth_google(request):
-    try:
-        data = json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
-        return _json({"ok": False, "error": "invalid_json"}, 400)
-    cred = (data.get("credential") or "").strip()
-    if not cred:
-        auth_service.audit_auth_event(
-            AuthAudit.Action.REAUTH,
-            request,
-            method=AuthAudit.Method.GOOGLE,
-            status=AuthAudit.Status.FAILED,
-            user=request.user,
-            identifier=request.user.email or request.user.username,
-            metadata={"reason": "missing_credential"},
-        )
-        return _json({"ok": False, "error": "missing_credential"}, 400)
-    rl_key = _reauth_rate_limit_key(request)
-    if not _rate_limit_allow(
-        rl_key,
-        limit=REAUTH_RATE_LIMIT,
-        window_seconds=REAUTH_RATE_WINDOW_SECONDS,
-    ):
-        auth_service.audit_auth_event(
-            AuthAudit.Action.REAUTH,
-            request,
-            method=AuthAudit.Method.GOOGLE,
-            status=AuthAudit.Status.RATE_LIMITED,
-            user=request.user,
-            identifier=request.user.email or request.user.username,
-        )
-        return _json({"ok": False, "error": "rate_limited"}, 429)
-    try:
-        idinfo = id_token.verify_oauth2_token(
-            cred, grequests.Request(), settings.GOOGLE_CLIENT_ID
-        )
-        email = idinfo.get("email") or ""
-        email_verified = idinfo.get("email_verified", False)
-        if not email or not email_verified:
-            auth_service.audit_auth_event(
-                AuthAudit.Action.REAUTH,
-                request,
-                method=AuthAudit.Method.GOOGLE,
-                status=AuthAudit.Status.FAILED,
-                user=request.user,
-                identifier=email,
-                metadata={"reason": "email_not_verified"},
-            )
-            return _json({"ok": False, "error": "email_not_verified"}, 400)
-        if not request.user.email or request.user.email.lower() != email.lower():
-            auth_service.audit_auth_event(
-                AuthAudit.Action.REAUTH,
-                request,
-                method=AuthAudit.Method.GOOGLE,
-                status=AuthAudit.Status.FAILED,
-                user=request.user,
-                identifier=email,
-                metadata={"reason": "email_mismatch"},
-            )
-            return _json({"ok": False, "error": "email_mismatch"}, 403)
-        if not auth_service.complete_reauth(
-            request,
-            request.user,
-            method=AuthAudit.Method.GOOGLE,
-            identifier=email,
-        ):
-            return _json({"ok": False, "error": "account_disabled"}, 403)
-        cache.delete(rl_key)
-        return _json({"ok": True})
-    except ValueError:
-        auth_service.audit_auth_event(
-            AuthAudit.Action.REAUTH,
-            request,
-            method=AuthAudit.Method.GOOGLE,
-            status=AuthAudit.Status.FAILED,
-            user=request.user,
-            identifier=request.user.email or request.user.username,
-            metadata={"reason": "invalid_token"},
-        )
-        return _json({"ok": False, "error": "invalid_token"}, 400)
+    return _google_auth(request, reauth=True)
 
 
 @login_required
+@never_cache
 @require_http_methods(["GET", "POST"])
+@sensitive_post_parameters()
 def profile_view(request):
-    """展示并更新当前用户的个人资料。"""
-
+    """资料与密码分别保存，变更登录凭据前验证当前身份。"""
     user = request.user
-    password_requires_old = user.has_usable_password()
-    if request.method == "POST" and "password_submit" in request.POST:
-        form = ProfileForm(instance=user)
-        if password_requires_old:
-            password_form = PasswordUpdateForm(user=user, data=request.POST)
-        else:
-            password_form = PasswordSetForm(user=user, data=request.POST)
-        if password_form.is_valid():
-            password_form.save()
-            update_session_auth_hash(request, user)
-            messages.success(request, "密码已更新")
-            return redirect("accounts:profile")
-        messages.error(request, "密码更新失败，请检查提示")
-    elif request.method == "POST":
-        form = ProfileForm(request.POST, instance=user)
-        password_form = (
-            PasswordUpdateForm(user=user)
-            if password_requires_old
-            else PasswordSetForm(user=user)
+    original_email = user.email
+    password_requires_old = bool(user.password) and user.has_usable_password()
+    binding = {
+        "user_obj": user,
+        "password_requires_old": password_requires_old,
+        "google_bound": bool(_bound_sub(user)),
+        "binding_version": _binding_version(user),
+        "email_version": _email_version(user),
+    }
+    if request.method == "GET" and request.headers.get("X-Requested-With") == "account-sync":
+        # 复用会话校验已读取的绑定状态，轮询不加载密钥、团队或安全统计。
+        if request.headers.get("X-Account-Viewer") != str(user.pk):
+            return HttpResponse(status=403)
+        version = request.headers.get("X-Email-Version")
+        binding["sync_email"] = bool(version and version != binding["email_version"])
+        if not binding["sync_email"] and request.headers.get("X-Binding-Version") == binding["binding_version"]:
+            return HttpResponse(status=204)
+        return render(request, "accounts/_google_settings.html", binding)
+    editing_password = request.method == "POST" and "password_submit" in request.POST
+    editing_profile = request.method == "POST" and not editing_password
+    profile_data = None
+    if editing_profile:
+        profile_data = request.POST.copy()
+        for field in ProfileForm.Meta.fields:
+            profile_data.setdefault(field, getattr(user, field))
+    form = ProfileForm(profile_data, instance=user)
+    password_class = PasswordUpdateForm if password_requires_old else PasswordSetForm
+    password_form = password_class(user=user)
+    key = _reauth_rate_limit_key(request)
+    now_ts = timezone.now().timestamp()
+    bound_sub = _bound_sub(user)
+    needs_google = not password_requires_old and not (
+        bound_sub and bound_sub == request.session.get("google_sub") and any(
+            isinstance(ts, (int, float)) and 0 <= now_ts - ts <= 300
+            for ts in (request.session.get("reauth_at"), request.session.get("google_login_at"))
         )
-        if form.is_valid():
+    )
+
+    if editing_password:
+        if needs_google:
+            messages.error(request, "请先确认 Google 账号，再设置本地密码。")
+        elif not _rate_limit_allow(key, limit=REAUTH_RATE_LIMIT, window_seconds=REAUTH_RATE_WINDOW_SECONDS):
+            messages.error(request, "尝试次数过多，请稍后再试。")
+        else:
+            password_form = password_class(user=user, data=request.POST)
+            if password_form.is_valid():
+                try:
+                    password_form.save()
+                except PasswordStateChanged:
+                    logout(request)
+                    request.session["login_ended"] = "session"
+                    return redirect("accounts:login")
+                update_session_auth_hash(request, user)
+                # 旧版 Google 专用账号首次设密后，当前会话也应使用精确的绑定版本。
+                if not password_requires_old and bound_sub:
+                    request.session["google_bound"] = binding["binding_version"]
+                request.session.pop("reauth_at", None)
+                auth_service.reset_rate_limit(key)
+                messages.success(request, "密码已更新，其他设备需要重新登录。")
+                return redirect("accounts:profile")
+    elif editing_profile:
+        changing_email = form.is_valid() and "email" in form.changed_data
+        if changing_email:
+            if request.POST.get("email_version", binding["email_version"]) != binding["email_version"]:
+                messages.warning(request, "邮箱已在其他页面或设备上更新，请核对后再修改。")
+                return redirect("accounts:profile")
+            if not _rate_limit_allow(key, limit=REAUTH_RATE_LIMIT, window_seconds=REAUTH_RATE_WINDOW_SECONDS):
+                form.add_error("email", "尝试次数过多，请稍后再试。")
+            elif not auth_service.authenticate_current_user_password(request, request.POST.get("current_password", "")):
+                form.add_error(None, "更改邮箱需要输入正确的当前密码。")
+            else:
+                auth_service.reset_rate_limit(key)
+        if not form.errors:
             try:
                 with transaction.atomic():
-                    form.save()
+                    if changing_email:
+                        # 密码校验期间其他设备可能已修改邮箱或重置密码。
+                        current = User.objects.select_for_update().filter(pk=user.pk, is_active=True).first()
+                        if not current or current.password != user.password or current.email != original_email:
+                            messages.warning(request, "账号信息已变化，请重新确认后再修改邮箱。")
+                            return redirect("accounts:profile")
+                        auth_service.revoke_binding_tokens(user)
+                    user.save(update_fields=form.changed_data)
             except IntegrityError:
                 form.add_error("email", "该邮箱已被其他账号使用")
-                messages.error(request, "请检查填写内容")
-                return render(
-                    request,
-                    "accounts/profile.html",
-                    {
-                        "form": form,
-                        "user_obj": user,
-                        "password_form": password_form,
-                        "password_requires_old": password_requires_old,
-                        "security_alerts": [],
-                        "security_summary": {
-                            "total_entries": 0,
-                            "personal_entries": 0,
-                            "team_entries": 0,
-                            "active_links": 0,
-                            "last_login": user.last_login,
-                        },
-                    },
-                    status=400,
-                )
-            messages.success(request, "个人资料已更新")
-            return redirect("accounts:profile")
-        messages.error(request, "请检查填写内容")
-    else:
-        form = ProfileForm(instance=user)
-        password_form = (
-            PasswordUpdateForm(user=user)
-            if password_requires_old
-            else PasswordSetForm(user=user)
-        )
+            else:
+                if changing_email:
+                    request.session.pop("reauth_at", None)
+                    notice = "邮箱已更新，可用新邮箱登录或找回密码。" if user.email else "邮箱已清空，无法通过邮件找回密码。"
+                    if binding["google_bound"]:
+                        notice += "Google 绑定未变更。"
+                    messages.success(request, notice)
+                else:
+                    messages.success(request, "个人资料已更新")
+                return redirect("accounts:profile")
+        # ModelForm 校验会更新内存中的实例，不能把未保存的邮箱当作账号状态。
+        user.email = original_email
 
     now = timezone.now()
     security_alerts: list[str] = []
@@ -492,7 +637,7 @@ def profile_view(request):
     stale_cutoff = now - timedelta(days=90)
     entry_counts = entry_qs.aggregate(
         total_entries=Count("id", distinct=True),
-        personal_entries=Count("id", filter=Q(team__isnull=True), distinct=True),
+        personal_entries=Count("id", filter=Q(team__isnull=True, user=user), distinct=True),
         stale_entries=Count("id", filter=Q(created_at__lt=stale_cutoff), distinct=True),
     )
     total_entries = entry_counts.get("total_entries") or 0
@@ -507,15 +652,13 @@ def profile_view(request):
         .distinct()
         .count()
     )
-    if not user.email:
-        security_alerts.append("尚未设置邮箱，建议补充邮箱以便账号找回和安全通知。")
     if active_links:
-        security_alerts.append(f"当前有 {active_links} 条一次性访问链接仍然有效，请确认是否需要失效。")
+        security_alerts.append(f"有 {active_links} 条一次性访问链接仍有效，请撤销不再使用的链接。")
     stale_entries = entry_counts.get("stale_entries") or 0
     if stale_entries:
-        security_alerts.append(f"{stale_entries} 条密钥已超过 90 天未更新，可考虑定期轮换以提升安全性。")
+        security_alerts.append(f"{stale_entries} 条密钥已创建超过 90 天，请确认是否仍在使用。")
     if personal_entries == 0 and team_entries == 0:
-        security_alerts.append("还没有保存任何密钥，建议添加后再使用导出功能定期备份。")
+        security_alerts.append("添加密钥后，建议定期进行加密备份。")
 
     security_summary = {
         "total_entries": total_entries,
@@ -527,125 +670,248 @@ def profile_view(request):
 
     context = {
         "form": form,
-        "user_obj": user,
+        **binding,
         "password_form": password_form,
-        "password_requires_old": password_requires_old,
+        "needs_google": needs_google,
         "security_alerts": security_alerts,
         "security_summary": security_summary,
     }
     return render(request, "accounts/profile.html", context)
 
 
-@require_http_methods(["POST"])
+@require_POST
+@never_cache
 def google_onetap(request):
-    """处理 Google One Tap 登录回调。"""
-    try:
-        data = json.loads(request.body.decode("utf-8") or "{}")
-    except json.JSONDecodeError:
-        return _json({"ok": False, "error": "invalid_json"}, 400)
-    cred = (data.get("credential") or "").strip()
-    if not cred:
+    """登录回调不允许覆盖另一标签页刚建立的会话。"""
+    if request.user.is_authenticated:
+        return _json({"ok": False, "error": "session_changed"}, 409)
+    return _google_auth(request, reauth=False)
+
+
+@sensitive_variables("data", "credential", "claims")
+def _google_auth(request, *, reauth):
+    client_id = auth_service.google_client_id()
+    if not client_id:
+        return _json({"ok": False, "error": "google_disabled"}, 503)
+    action = AuthAudit.Action.REAUTH if reauth else AuthAudit.Action.LOGIN
+    email = ""
+
+    def fail(reason, status=400):
         auth_service.audit_auth_event(
-            AuthAudit.Action.LOGIN,
+            action,
             request,
             method=AuthAudit.Method.GOOGLE,
-            status=AuthAudit.Status.FAILED,
-            metadata={"reason": "missing_credential"},
-        )
-        return _json({"ok": False, "error": "missing_credential"}, 400)
-    try:
-        # 使用 Google 提供的 SDK 验证前端返回的身份凭证
-        idinfo = id_token.verify_oauth2_token(
-            cred, grequests.Request(), settings.GOOGLE_CLIENT_ID
-        )
-        email = idinfo.get("email") or ""
-        email_verified = idinfo.get("email_verified", False)
-        if not email or not email_verified:
-            auth_service.audit_auth_event(
-                AuthAudit.Action.LOGIN,
-                request,
-                method=AuthAudit.Method.GOOGLE,
-                status=AuthAudit.Status.FAILED,
-                identifier=email,
-                metadata={"reason": "email_not_verified"},
-            )
-            return _json({"ok": False, "error": "email_not_verified"}, 400)
-        try:
-            user, created = _get_or_create_google_user(email)
-        except ValueError as exc:
-            auth_service.audit_auth_event(
-                AuthAudit.Action.LOGIN,
-                request,
-                method=AuthAudit.Method.GOOGLE,
-                status=AuthAudit.Status.FAILED,
-                identifier=email,
-                metadata={"reason": str(exc)},
-            )
-            return _json({"ok": False, "error": str(exc)}, 400)
-        except RuntimeError:
-            auth_service.audit_auth_event(
-                AuthAudit.Action.LOGIN,
-                request,
-                method=AuthAudit.Method.GOOGLE,
-                status=AuthAudit.Status.FAILED,
-                identifier=email,
-                metadata={"reason": "user_creation_failed"},
-            )
-            return _json({"ok": False, "error": "user_creation_failed"}, 500)
-        if not auth_service.complete_login(
-            request,
-            user,
-            method=AuthAudit.Method.GOOGLE,
+            status=AuthAudit.Status.RATE_LIMITED if status == 429 else AuthAudit.Status.FAILED,
+            user=request.user if reauth else None,
             identifier=email,
-            metadata={"created": created},
-        ):
-            return _json({"ok": False, "error": "account_disabled"}, 403)
-        if not user.password:
-            user.set_unusable_password()
-            user.save(update_fields=["password"])
-        # 保持邮箱信息最新
-        if not user.email:
-            user.email = email
-            user.save(update_fields=["email"])
-        return _json({"ok": True, "created": created})
-    except ValueError:
-        # 凭证验证失败
-        auth_service.audit_auth_event(
-            AuthAudit.Action.LOGIN,
-            request,
-            method=AuthAudit.Method.GOOGLE,
-            status=AuthAudit.Status.FAILED,
-            metadata={"reason": "invalid_token"},
+            metadata={"reason": reason},
         )
-        return _json({"ok": False, "error": "invalid_token"}, 400)
+        return _json({"ok": False, "error": reason}, status)
+
+    try:
+        data = json.loads(request.body)
+    except (ValueError, RecursionError):
+        return _json({"ok": False, "error": "invalid_json"}, 400)
+    if not isinstance(data, dict) or not isinstance(data.get("credential", ""), str):
+        return _json({"ok": False, "error": "invalid_json"}, 400)
+    credential = data.get("credential", "").strip()
+    if reauth:
+        key = _reauth_rate_limit_key(request)
+        limit, window = REAUTH_RATE_LIMIT, REAUTH_RATE_WINDOW_SECONDS
+    else:
+        if not captcha.consume(request, "google", data.get("captcha_ticket")):
+            return _json({"ok": False, "error": "captcha_required"}, 400)
+        key = _login_total_rate_limit_key(client_ip(request))
+        limit = _auth_int_setting("AUTH_LOGIN_IP_RATE_LIMIT", LOGIN_IP_RATE_LIMIT)
+        window = _auth_int_setting("AUTH_LOGIN_IP_RATE_WINDOW_SECONDS", LOGIN_IP_RATE_WINDOW_SECONDS)
+    if not _rate_limit_allow(key, limit=limit, window_seconds=window):
+        return fail("rate_limited", 429)
+    if not credential:
+        return fail("missing_credential")
+    if len(credential) > 16384:
+        return fail("invalid_token")
+
+    try:
+        # 限制证书请求等待时间，避免网络故障长时间占用登录请求。
+        transport = partial(grequests.Request(), timeout=6)
+        claims = id_token.verify_oauth2_token(credential, transport, client_id)
+    except TransportError:
+        return fail("google_unavailable", 503)
+    except (GoogleAuthError, ValueError):
+        return fail("invalid_token")
+
+    subject = claims.get("sub")
+    raw_email = claims.get("email")
+    if not isinstance(raw_email, str) or claims.get("email_verified") is not True:
+        return fail("email_not_verified")
+    email = raw_email.strip()
+    if not isinstance(subject, str) or not re.fullmatch(r"[!-~]{1,255}", subject):
+        return fail("invalid_token")
+    if len(email) > 254:
+        return fail("email_not_verified")
+    try:
+        validate_email(email)
+    except ValidationError:
+        return fail("email_not_verified")
+
+    if reauth:
+        return _confirm_google(request, data, subject, email, claims.get("nonce"), key, fail)
+
+    try:
+        user, created = _get_or_create_google_user(email, subject)
+    except ValueError as exc:
+        reason = str(exc)
+        if reason not in {"identity_conflict", "legacy_confirmation", "password_required", "email_not_unique"}:
+            return fail("identity_conflict", 409)
+        return fail(reason, 403)
+    except IntegrityError:
+        return fail("identity_conflict", 409)
+    if not auth_service.complete_login(
+        request, user, method=AuthAudit.Method.GOOGLE, identifier=email, metadata={"created": created}
+    ):
+        return _json({"ok": False, "error": "account_disabled"}, 403)
+    request.session["google_sub"] = subject
+    request.session["google_bound"] = str(user.google_identity.linked_at)
+    request.session["google_login_at"] = int(timezone.now().timestamp())
+    return _json({"ok": True, "created": created, "next": _next_url(request)})
 
 
-def _get_or_create_google_user(email: str):
-    """按邮箱查找或创建 Google 登录用户，避免用户名碰撞时误绑到其他账号。"""
+@sensitive_variables("subject")
+def _bind_pending_identity(user, subject):
+    identity = user.google_identity
+    identity.sub = subject
+    identity.linked_at = timezone.now()
+    if not GoogleIdentity.objects.filter(user=user, sub__isnull=True).update(
+        sub=subject, linked_at=identity.linked_at
+    ):
+        raise IntegrityError("identity_conflict")
 
-    users = list(User.objects.filter(email__iexact=email)[:2])
-    if len(users) > 1:
-        raise ValueError("email_not_unique")
-    if users:
-        return users[0], False
 
-    for _ in range(6):
-        username = _username_from_email(email)
+@sensitive_variables("subject")
+def _get_or_create_google_user(email, subject):
+    """新用户和绑定同事务提交。并发冲突时从 sub 开始重新解析，绝不直接复用抢先写入的邮箱。"""
+    for attempt in range(6):
         try:
             with transaction.atomic():
-                user = User.objects.create_user(username=username, email=email)
-        except IntegrityError:
-            # 可能有并发请求刚好抢占了同一用户名；若邮箱已落库则直接复用，
-            # 否则重新生成用户名，避免错误登录到碰撞的旧账号。
-            users = list(User.objects.filter(email__iexact=email)[:2])
-            if len(users) > 1:
-                raise ValueError("email_not_unique")
-            if users:
-                return users[0], False
-            continue
-        return user, True
+                identity = GoogleIdentity.objects.select_for_update().select_related("user").filter(sub=subject).first()
+                if identity:
+                    return identity.user, False
 
-    raise RuntimeError("google_user_creation_failed")
+                users = list(User.objects.select_for_update().filter(email__iexact=email)[:2])
+                if len(users) > 1:
+                    raise ValueError("email_not_unique")
+                if users:
+                    user = users[0]
+                    if not user.is_active:
+                        return user, False  # 由 complete_login 拦截并审计
+                    if _bound_sub(user):
+                        raise ValueError("identity_conflict")
+                    if user.password and user.has_usable_password():
+                        raise ValueError("password_required")
+                    # 旧无密码账号没有保存 sub。组织邮箱可重新分配，第三方邮箱的验证也可能已过期。
+                    if (
+                        not hasattr(user, "google_identity") or user.is_staff or user.is_superuser
+                        or not email.lower().endswith("@gmail.com")
+                    ):
+                        raise ValueError("legacy_confirmation")
+                    if not user.password:
+                        user.set_unusable_password()
+                        user.save(update_fields=["password"])
+                    _bind_pending_identity(user, subject)
+                    return user, False
+
+                if User.objects.filter(username__iexact=email).exists():
+                    raise ValueError("identity_conflict")
+                user = User.objects.create_user(username=_username_from_email(email), email=email)
+                GoogleIdentity.objects.create(user=user, sub=subject)
+                return user, True
+        except IntegrityError:
+            if attempt == 5:
+                raise
+
+
+@sensitive_variables("data", "subject", "nonce")
+def _confirm_google(request, data, subject, email, nonce, key, fail):
+    linking = data.get("link_google") is True
+    replacing = "replace_email" in data
+    deleting = "delete_target" in data
+    target = data.get("delete_target")
+    if sum((linking, replacing, deleting)) > 1 or (
+        deleting and (not isinstance(target, str) or not _DELETE_TARGET.fullmatch(target))
+    ):
+        return fail("invalid_target", 400)
+    if not replacing and request.session.get("google_sub", subject) != subject:
+        return fail("email_mismatch", 403)
+
+    try:
+        with transaction.atomic():
+            user = User.objects.select_for_update().filter(pk=request.user.pk, is_active=True).first()
+            if not user or user.password != request.user.password:
+                return fail("session_changed", 403)
+            identity = getattr(user, "google_identity", None)
+            if replacing:
+                if not user.password or not user.has_usable_password() or not identity or not identity.sub:
+                    return fail("session_changed", 409)
+                if identity.sub == subject:
+                    return fail("same_google", 409)
+                if not isinstance(data["replace_email"], str) or data["replace_email"].lower() != email.lower():
+                    return fail("email_mismatch", 403)
+                target = _link_target(user, "replace", email)
+            elif linking:
+                if not user.has_usable_password() or (identity and identity.sub):
+                    return fail("identity_conflict", 409)
+                target = _link_target(user)
+            elif user.has_usable_password():
+                return fail("password_required", 403)
+            elif identity and identity.sub:
+                if identity.sub != subject:
+                    return fail("email_mismatch", 403)
+            elif not identity or request.session.get("google_sub") != subject:
+                # 升级前已登录的 Google 会话需再次证明原身份，禁止仅按邮箱补绑。
+                return fail("legacy_confirmation", 403)
+
+            if not (identity and identity.sub) and user.email.lower() != email.lower():
+                return fail("email_mismatch", 403)
+            if not auth_service.consume_action_token(request, target or "reauth", "nonce", nonce):
+                return fail("delete_expired" if deleting else "confirmation_expired", 403)
+            if replacing:
+                if User.objects.exclude(pk=user.pk).filter(Q(email__iexact=email) | Q(username__iexact=email)).exists():
+                    return fail("identity_conflict", 409)
+                # 保留原记录，唯一约束冲突时整个事务回滚，原登录方式继续有效。
+                identity.sub = subject
+                identity.linked_at = timezone.now()
+                identity.save(update_fields=["sub", "linked_at"])
+            elif not identity:
+                GoogleIdentity.objects.create(user=user, sub=subject)
+            elif not identity.sub:
+                _bind_pending_identity(user, subject)
+            if linking or replacing:
+                auth_service.revoke_binding_tokens(user)
+            if deleting:
+                ticket = auth_service.issue_action_token(request, target, "ticket")
+    except IntegrityError:
+        return fail("identity_conflict", 409)
+
+    auth_service.reset_rate_limit(key)
+    if replacing:
+        _finish_google_change(request, user, "replace")
+        return _json({"ok": True, "next": reverse("accounts:profile")})
+    if not linking:
+        request.session["google_sub"] = subject
+        request.session["google_bound"] = str(user.google_identity.linked_at)
+    if linking or deleting:
+        auth_service.audit_auth_event(
+            AuthAudit.Action.REAUTH, request, method=AuthAudit.Method.GOOGLE, status=AuthAudit.Status.SUCCESS,
+            user=user, identifier=email, metadata={"purpose": "google_link" if linking else "delete"},
+        )
+        if deleting:
+            return _json({"ok": True, "delete_ticket": ticket})
+        messages.success(request, "已绑定 Google 账号，下次可使用 Google 登录。")
+        return _json({"ok": True, "next": reverse("accounts:profile") + "#googleLogin"})
+
+    if not auth_service.complete_reauth(request, user, method=AuthAudit.Method.GOOGLE, identifier=email):
+        return _json({"ok": False, "error": "account_disabled"}, 403)
+    return _json({"ok": True, "next": _next_url(request)})
 
 
 def _username_from_email(email: str) -> str:

@@ -1,0 +1,20 @@
+{% extends 'accounts/_access_shell.html' %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/captcha.css' %}">{% endblock %}
+{% block panel %}
+{% with mode=request.resolver_match.url_name %}
+<form method="post" action="{% block endpoint %}{% endblock %}" class="auth-form-stack" data-captcha="{{ mode }}">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next|default:'' }}">
+    {% block fields %}{% endblock %}
+</form>
+{% if GOOGLE_CLIENT_ID and not binding_login %}
+<div class="auth-divider">或</div>
+{% include 'accounts/_google.html' %}
+{% endif %}
+{% endwith %}
+{% endblock %}
+{% block scripts %}
+{% include 'accounts/_captcha.html' %}
+{{ block.super }}
+{% endblock %}

@@ -1,17 +1,21 @@
 from __future__ import annotations
 
 import logging
+import re
 import secrets
+from datetime import timedelta
+from hashlib import sha256
+from math import ceil
 
 from django.conf import settings
 from django.contrib.auth import authenticate, login
 from django.core.cache import cache
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from project.utils import client_ip
 
-from .models import AuthAudit
+from .models import AuthAudit, CaptchaState
 
 logger = logging.getLogger(__name__)
 _auth_audit_missing_table_warned = False
@@ -22,28 +26,65 @@ REAUTH_RATE_LIMIT = 8
 REAUTH_RATE_WINDOW_SECONDS = 300
 LOGIN_IP_RATE_LIMIT = 40
 LOGIN_IP_RATE_WINDOW_SECONDS = 300
-LOGIN_CHALLENGE_THRESHOLD = 5
-LOGIN_CHALLENGE_WINDOW_SECONDS = 900
-LOGIN_CHALLENGE_TTL_SECONDS = 600
-LOGIN_CHALLENGE_SESSION_KEY = "auth_login_challenge_v1"
+
+
+def google_client_id() -> str:
+    """前后端共用启用条件，避免将占位值、客户端密钥等误传到页面。"""
+    value = (getattr(settings, "GOOGLE_CLIENT_ID", "") or "").strip()
+    if value.startswith("YOUR_GOOGLE_CLIENT_ID") or not re.fullmatch(r"[A-Za-z0-9_-]+\.apps\.googleusercontent\.com", value):
+        return ""
+    return value
 
 
 def auth_int_setting(name: str, default: int) -> int:
     return int(getattr(settings, name, default) or default)
 
 
-def rate_limit_increment(cache_key: str, *, window_seconds: int) -> int:
-    if cache.add(cache_key, 1, window_seconds):
-        return 1
-    try:
-        return cache.incr(cache_key)
-    except ValueError:
-        cache.set(cache_key, 1, window_seconds)
-        return 1
+@transaction.atomic
+def database_retry_after(*limits: tuple[str, int, int]) -> int:
+    """检查一组（计数键、上限、窗口秒数），全部允许才计数。仅持锁到计数完成。"""
+    now = timezone.now()
+    counters = []
+    cleanup = False
+    for name, limit, window in limits:
+        key = sha256(name.encode()).hexdigest()
+        deadline = now + timedelta(seconds=window)
+        counter, created = CaptchaState.objects.select_for_update().get_or_create(
+            pk=key, defaults={"value": 0, "expires_at": deadline}
+        )
+        if counter.expires_at <= now:
+            counter.value = 0
+            counter.expires_at = deadline
+            cleanup = True
+        if counter.value >= limit:
+            return max(1, ceil((counter.expires_at - now).total_seconds()))
+        counter.value += 1
+        counters.append(counter)
+        cleanup |= created
+    for counter in counters:
+        counter.save(update_fields=["value", "expires_at"])
+    if cleanup:
+        CaptchaState.objects.filter(expires_at__lte=now).delete()
+    return 0
 
 
 def rate_limit_allow(cache_key: str, *, limit: int, window_seconds: int) -> bool:
-    return rate_limit_increment(cache_key, window_seconds=window_seconds) <= limit
+    if not settings.REDIS_URL:
+        return not database_retry_after((cache_key, limit, window_seconds))
+    if cache.add(cache_key, 1, window_seconds):
+        return limit >= 1
+    try:
+        return cache.incr(cache_key) <= limit
+    except ValueError:
+        cache.set(cache_key, 1, window_seconds)
+        return limit >= 1
+
+
+def reset_rate_limit(key: str):
+    if settings.REDIS_URL:
+        cache.delete(key)
+    else:
+        CaptchaState.objects.filter(pk=sha256(key.encode()).hexdigest()).delete()
 
 
 def reauth_rate_limit_key(request) -> str:
@@ -52,84 +93,6 @@ def reauth_rate_limit_key(request) -> str:
 
 def login_total_rate_limit_key(ip: str) -> str:
     return f"auth:login:v2:ip:{ip}"
-
-
-def login_failure_rate_limit_key(ip: str) -> str:
-    return f"auth:login:v2:fail:{ip}"
-
-
-def clear_login_challenge(request):
-    if LOGIN_CHALLENGE_SESSION_KEY in request.session:
-        del request.session[LOGIN_CHALLENGE_SESSION_KEY]
-        request.session.modified = True
-
-
-def ensure_login_challenge(request, *, refresh: bool = False):
-    now_ts = int(timezone.now().timestamp())
-    ttl_seconds = auth_int_setting(
-        "AUTH_LOGIN_CHALLENGE_TTL_SECONDS",
-        LOGIN_CHALLENGE_TTL_SECONDS,
-    )
-    stored = request.session.get(LOGIN_CHALLENGE_SESSION_KEY)
-    if (
-        not refresh
-        and isinstance(stored, dict)
-        and stored.get("prompt")
-        and stored.get("answer")
-        and now_ts - int(stored.get("created_at") or 0) <= ttl_seconds
-    ):
-        return stored
-
-    left = secrets.randbelow(8) + 1
-    right = secrets.randbelow(8) + 1
-    challenge = {
-        "prompt": f"{left} + {right} = ?",
-        "answer": str(left + right),
-        "created_at": now_ts,
-    }
-    request.session[LOGIN_CHALLENGE_SESSION_KEY] = challenge
-    request.session.modified = True
-    return challenge
-
-
-def login_challenge_context(request, ip: str) -> dict:
-    failure_count = int(cache.get(login_failure_rate_limit_key(ip)) or 0)
-    threshold = auth_int_setting(
-        "AUTH_LOGIN_CHALLENGE_THRESHOLD",
-        LOGIN_CHALLENGE_THRESHOLD,
-    )
-    if failure_count < threshold:
-        clear_login_challenge(request)
-        return {
-            "login_challenge_required": False,
-            "login_challenge_prompt": "",
-            "login_failure_count": failure_count,
-        }
-    challenge = ensure_login_challenge(request)
-    return {
-        "login_challenge_required": True,
-        "login_challenge_prompt": challenge["prompt"],
-        "login_failure_count": failure_count,
-    }
-
-
-def record_login_failure(ip: str) -> int:
-    return rate_limit_increment(
-        login_failure_rate_limit_key(ip),
-        window_seconds=auth_int_setting(
-            "AUTH_LOGIN_CHALLENGE_WINDOW_SECONDS",
-            LOGIN_CHALLENGE_WINDOW_SECONDS,
-        ),
-    )
-
-
-def validate_login_challenge(request) -> bool:
-    stored = request.session.get(LOGIN_CHALLENGE_SESSION_KEY)
-    if not isinstance(stored, dict):
-        return False
-    submitted = (request.POST.get("challenge_answer") or "").strip()
-    expected = str(stored.get("answer") or "")
-    return bool(submitted) and submitted == expected
 
 
 def audit_auth_event(
@@ -175,11 +138,11 @@ def audit_auth_event(
                 _auth_audit_missing_table_warned = True
             return
         logger.warning(
-            "Skipping auth audit write for action=%s method=%s status=%s because the database write failed.",
+            "Skipping auth audit write for action=%s method=%s status=%s due to %s.",
             action,
             method,
             status,
-            exc_info=True,
+            type(exc).__name__,
         )
 
 
@@ -205,7 +168,8 @@ def authenticate_identifier(request, identifier: str, password: str):
 
 def authenticate_current_user_password(request, password: str):
     user = authenticate(request, username=request.user.username, password=password)
-    if user is None:
+    if user is None or user.pk != request.user.pk:
+        user = None
         audit_auth_event(
             AuthAudit.Action.REAUTH,
             request,
@@ -231,6 +195,8 @@ def complete_login(request, user, *, method: str, identifier: str = "", metadata
         )
         return False
 
+    request.session.pop("captcha_scope", None)
+    request.session.pop("login_ended", None)
     login(request, user)
     audit_auth_event(
         AuthAudit.Action.LOGIN,
@@ -268,3 +234,40 @@ def complete_reauth(request, user, *, method: str, identifier: str = "", metadat
         metadata=metadata,
     )
     return True
+
+
+def _binding_prefix(user):
+    # 同一用户的绑定凭据共用前缀，便于在绑定状态改变时跨设备一起撤销。
+    return "g" + sha256(str(user.pk).encode()).hexdigest()[:23]
+
+
+def revoke_binding_tokens(user):
+    CaptchaState.objects.filter(key__startswith=_binding_prefix(user)).delete()
+
+
+def _action_key(request, target, kind, token):
+    scope = f"action:{request.user.pk}:{request.session.session_key}:{target}:{kind}:{token}"
+    digest = sha256(scope.encode()).hexdigest()
+    if target.startswith("google:"):
+        return _binding_prefix(request.user) + digest[:40]
+    return digest
+
+
+def issue_action_token(request, target, kind):
+    """Google 绑定、复验和删除凭据按会话、用途隔离，各自只生效一次。"""
+    token = secrets.token_hex(24)
+    now = timezone.now()
+    CaptchaState.objects.filter(expires_at__lte=now).delete()
+    CaptchaState.objects.create(
+        key=_action_key(request, target, kind, token), value=1,
+        expires_at=now + timedelta(seconds=300 if kind == "nonce" else 60),
+    )
+    return token
+
+
+def consume_action_token(request, target, kind, token):
+    if not isinstance(token, str) or not re.fullmatch("[a-f0-9]{48}", token):
+        return False
+    return bool(CaptchaState.objects.filter(
+        key=_action_key(request, target, kind, token), expires_at__gt=timezone.now(),
+    ).delete()[0])

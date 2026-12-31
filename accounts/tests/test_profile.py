@@ -1,16 +1,21 @@
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
+from accounts import auth_service
+from accounts.models import GoogleIdentity
 from totp.models import OneTimeLink, Team, TeamMembership, TOTPEntry
 from totp.utils import encrypt_str
 
 
 class ProfileViewTests(TestCase):
     def setUp(self):
+        cache.clear()
         self.user_model = get_user_model()
         self.user = self.user_model.objects.create_user(
             username="alice",
@@ -29,6 +34,7 @@ class ProfileViewTests(TestCase):
             "first_name": "Alice",
             "last_name": "Li",
             "email": "alice@example.com",
+            "current_password": "StrongPass123!",
         }
         response = self.client.post(reverse("accounts:profile"), payload, follow=True)
         self.assertEqual(response.status_code, 200)
@@ -139,6 +145,11 @@ class ProfileViewTests(TestCase):
         user.set_unusable_password()
         user.save(update_fields=["password"])
         self.client.force_login(user)
+        session = self.client.session
+        GoogleIdentity.objects.create(user=user, sub="profile-sub")
+        session["google_sub"] = "profile-sub"
+        session["google_login_at"] = int(timezone.now().timestamp())
+        session.save()
         payload = {
             "password_submit": "1",
             "new_password1": "EvenStronger456!",
@@ -158,6 +169,11 @@ class ProfileViewTests(TestCase):
         user.set_unusable_password()
         user.save(update_fields=["password"])
         self.client.force_login(user)
+        session = self.client.session
+        GoogleIdentity.objects.create(user=user, sub="profile-sub")
+        session["google_sub"] = "profile-sub"
+        session["google_login_at"] = int(timezone.now().timestamp())
+        session.save()
         payload = {
             "password_submit": "1",
             "new_password1": "weakpass",
@@ -194,3 +210,77 @@ class ProfileViewTests(TestCase):
         self.assertEqual(summary["total_entries"], 1)
         self.assertEqual(summary["personal_entries"], 0)
         self.assertEqual(summary["team_entries"], 1)
+
+    def test_email_change_and_removal_require_password(self):
+        self.client.force_login(self.user)
+        for new_email in ("new@example.org", ""):
+            response = self.client.post(reverse("accounts:profile"), {"email": new_email})
+            self.assertContains(response, "更改邮箱需要输入正确的当前密码")
+            self.user.refresh_from_db()
+            self.assertEqual(self.user.email, "old@example.com")
+            self.assertEqual(response.context["user_obj"].email, self.user.email)
+
+    def test_name_only_preserves_email(self):
+        self.client.force_login(self.user)
+        response = self.client.post(reverse("accounts:profile"), {"first_name": "Alice"})
+        self.assertRedirects(response, reverse("accounts:profile"))
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.first_name, "Alice")
+        self.assertEqual(self.user.email, "old@example.com")
+
+    @override_settings(GOOGLE_CLIENT_ID="")
+    def test_email_sync_without_google_and_stale_profile_submission(self):
+        self.client.force_login(self.user)
+        mobile = Client()
+        mobile.force_login(self.user)
+        url = reverse("accounts:profile")
+        version = self.client.get(url).context["email_version"]
+        headers = {"HTTP_X_REQUESTED_WITH": "account-sync", "HTTP_X_ACCOUNT_VIEWER": str(self.user.pk),
+                   "HTTP_X_BINDING_VERSION": "unbound", "HTTP_X_EMAIL_VERSION": version}
+        self.assertEqual(self.client.get(url, **headers).status_code, 204)
+        payload = {"email_version": version, "current_password": "StrongPass123!"}
+        self.assertRedirects(mobile.post(url, {**payload, "email": ""}), url)
+        changed = self.client.get(url, **headers)
+        self.assertContains(changed, "data-sync-email")
+        self.assertNotContains(changed, self.user.email)
+        self.assertIn("no-store", changed["Cache-Control"])
+        self.assertEqual(self.client.get(url, **{**headers, "HTTP_X_ACCOUNT_VIEWER": "0"}).status_code, 403)
+        stale = self.client.post(url, {**payload, "email": "later@example.org"}, follow=True)
+        self.assertContains(stale, "邮箱已在其他页面或设备上更新")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "")
+        headers["HTTP_X_EMAIL_VERSION"] = changed.context["email_version"]
+        self.assertEqual(self.client.get(url, **headers).status_code, 204)
+
+    def test_email_change_during_password_confirmation_cannot_be_overwritten(self):
+        self.client.force_login(self.user)
+        mobile = Client()
+        mobile.force_login(self.user)
+        url = reverse("accounts:profile")
+        authenticate = auth_service.authenticate_current_user_password
+
+        def save_on_mobile(request, password):
+            verified = authenticate(request, password)
+            with patch.object(auth_service, "authenticate_current_user_password", authenticate):
+                response = mobile.post(url, {"email": "first@example.org", "current_password": password})
+                self.assertEqual(response.status_code, 302)
+            return verified
+
+        with patch.object(auth_service, "authenticate_current_user_password", save_on_mobile):
+            response = self.client.post(url, {"email": "later@example.org", "current_password": "StrongPass123!"},
+                                        follow=True)
+        self.assertContains(response, "账号信息已变化")
+        self.user.refresh_from_db()
+        self.assertEqual(self.user.email, "first@example.org")
+
+    def test_passwordless_account_cannot_replace_its_login_or_skip_reauth(self):
+        self.user.set_unusable_password()
+        self.user.save(update_fields=["password"])
+        self.client.force_login(self.user)
+        url = reverse("accounts:profile")
+        self.client.post(url, {"email": "new@example.org"})
+        self.client.post(url, {"password_submit": "1", "new_password1": "EvenStronger456!",
+                               "new_password2": "EvenStronger456!"})
+        self.user.refresh_from_db()
+        self.assertFalse(self.user.has_usable_password())
+        self.assertEqual(self.user.email, "old@example.com")

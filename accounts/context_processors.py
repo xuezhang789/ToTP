@@ -1,7 +1,6 @@
-from django.conf import settings
-
-"""在模板上下文中提供 Google 客户端 ID。"""
+from . import auth_service
 
 
 def google_client_id(request):
-    return {"GOOGLE_CLIENT_ID": getattr(settings, "GOOGLE_CLIENT_ID", "")}
+    """仅将有效的公开 Web 客户端 ID 传给模板。"""
+    return {"GOOGLE_CLIENT_ID": auth_service.google_client_id()}

@@ -1,5 +1,6 @@
 from django.conf import settings
 from django.db import models
+from django.utils import timezone
 
 
 class AuthAudit(models.Model):
@@ -48,3 +49,22 @@ class AuthAudit(models.Model):
     def __str__(self):
         subject = self.user_id or self.identifier or "anonymous"
         return f"{self.get_action_display()} {self.get_status_display()} ({subject})"
+
+
+class CaptchaState(models.Model):
+    """滑动拼图、一次性通行凭据与限流计数。只保存标识摘要、数值和过期时间。"""
+
+    key = models.CharField(max_length=64, primary_key=True)
+    value = models.PositiveSmallIntegerField()
+    expires_at = models.DateTimeField(db_index=True)
+
+
+class GoogleIdentity(models.Model):
+    """Google 签发的稳定用户标识。邮箱不是绑定键。"""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL, primary_key=True, related_name="google_identity", on_delete=models.CASCADE
+    )
+    # 仅迁移时为旧无密码账号预留空记录。删除绑定后不再具备自动补绑资格。
+    sub = models.CharField(max_length=255, unique=True, null=True)
+    linked_at = models.DateTimeField(default=timezone.now, null=True)

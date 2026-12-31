@@ -1,0 +1,32 @@
+{% if sync_email %}
+<input type="hidden" data-sync-email="{{ email_version }}" value="{{ user_obj.email }}">
+{% endif %}
+{% if google_bound or GOOGLE_CLIENT_ID %}
+<div class="account-google" id="googleLogin" data-binding-version="{{ binding_version }}">
+    <div>
+        <h3><i class="bi bi-google" aria-hidden="true"></i>Google 登录
+            <span>{% if google_bound %}已绑定{% else %}未绑定{% endif %}</span>
+        </h3>
+        <p class="form-text mb-0">
+            {% if google_bound and not password_requires_old %}请先设置本地密码，再更换或解绑 Google 账号。
+            {% elif google_bound and not GOOGLE_CLIENT_ID %}本站已暂停 Google 登录。你仍可使用用户名和密码登录。
+            {% elif google_bound %}修改本站邮箱不会更换 Google 账号。敏感操作仍需验证本站密码。
+            {% elif password_requires_old and not user_obj.email %}请先在个人资料中保存邮箱。
+            {% elif password_requires_old %}绑定后，可使用 Google 账号或本站密码登录。
+            {% else %}请确认原 Google 账号以完成绑定。{% endif %}
+        </p>
+    </div>
+    {% if google_bound and password_requires_old %}
+    <div class="google-actions">
+        {% if GOOGLE_CLIENT_ID %}<a class="btn btn-outline-primary" href="{% url 'accounts:reauth' %}?google=replace">更换绑定</a>{% endif %}
+        <a class="btn btn-outline-danger" href="{% url 'accounts:reauth' %}?google=unlink">解绑</a>
+    </div>
+    {% elif google_bound %}
+    <a class="btn btn-outline-primary" href="#password">设置本地密码</a>
+    {% elif password_requires_old and user_obj.email %}
+    <a href="{% url 'accounts:reauth' %}?link=google" class="btn btn-outline-secondary">绑定 Google 账号</a>
+    {% elif not password_requires_old %}
+    <a href="{% url 'accounts:reauth' %}?next={% url 'accounts:profile' %}" class="btn btn-outline-secondary">确认原 Google 账号</a>
+    {% endif %}
+</div>
+{% endif %}

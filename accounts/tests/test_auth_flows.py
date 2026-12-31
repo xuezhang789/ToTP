@@ -1,9 +1,13 @@
-from django.contrib.auth import get_user_model
+from django.contrib.auth import authenticate, get_user_model
 from django.test import TestCase
 from django.urls import reverse
 
+from accounts.tests.captcha_helpers import VerifiedClient
+
 
 class AuthFlowRegressionTests(TestCase):
+    client_class = VerifiedClient
+
     def test_signup_redirects_to_safe_next_url(self):
         next_url = reverse("totp:list")
         response = self.client.post(
@@ -110,3 +114,40 @@ class AuthFlowRegressionTests(TestCase):
         self.assertNotIn("_auth_user_id", self.client.session)
         messages = [str(message) for message in response.context["messages"]]
         self.assertTrue(any("安全退出" in message for message in messages))
+
+    def test_registration_validates_fields_on_server(self):
+        from django.core.cache import cache
+
+        cache.clear()
+        self.addCleanup(cache.clear)
+        for username, email in (("bad name", ""), ("u" * 151, ""), ("newuser", "bad@"), ("someone", "a b@bad")):
+            response = self.client.post(reverse("accounts:signup"), {
+                "username": username, "email": email, "password": "Secure-Pass987!"
+            })
+            self.assertEqual(response.status_code, 400)
+            self.assertNotContains(response, "Secure-Pass987!", status_code=400)
+        self.assertFalse(get_user_model().objects.exists())
+
+    def test_login_does_not_match_blank_email_or_redirect_back_to_login(self):
+        get_user_model().objects.create_user(username="testuser", password="Strong-Password123!")
+        login = reverse("accounts:login")
+        response = self.client.post(login, {"username": " ", "password": "Strong-Password123!"})
+        self.assertEqual(response.status_code, 400)
+        self.assertNotIn("_auth_user_id", self.client.session)
+        response = self.client.post(login, {"username": "testuser", "password": "Strong-Password123!", "next": login})
+        self.assertRedirects(response, "/")
+
+    def test_backend_rejects_blank_identifier_with_only_one_empty_email(self):
+        get_user_model().objects.create_user(username="local", email="", password="Local-Only123")
+        self.assertIsNone(authenticate(username="", password="Local-Only123"))
+        self.assertIsNone(authenticate(username="   ", password="Local-Only123"))
+
+    def test_email_already_used_as_a_username_cannot_be_bound_to_a_second_account(self):
+        from accounts.forms import ProfileForm, SignupForm
+
+        users = get_user_model().objects
+        users.create_user(username="Work@example.com")
+        other = users.create_user(username="other", password="Local-Only123")
+        data = {"email": "work@example.com"}
+        self.assertIn("email", ProfileForm(data, instance=other).errors)
+        self.assertIn("email", SignupForm({**data, "username": "new", "password": "Local-Only123"}).errors)

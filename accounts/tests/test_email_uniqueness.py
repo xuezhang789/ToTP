@@ -3,6 +3,8 @@ from django.db import IntegrityError
 from django.test import TestCase, TransactionTestCase
 from django.urls import reverse
 
+from accounts.tests.captcha_helpers import VerifiedClient
+
 
 class UserEmailUniquenessConstraintTests(TransactionTestCase):
     reset_sequences = True
@@ -24,6 +26,8 @@ class UserEmailUniquenessConstraintTests(TransactionTestCase):
 
 
 class SignupEmailUniquenessTests(TestCase):
+    client_class = VerifiedClient
+
     def test_signup_rejects_case_insensitive_duplicate_email(self):
         user_model = get_user_model()
         user_model.objects.create_user(
@@ -43,4 +47,7 @@ class SignupEmailUniquenessTests(TestCase):
 
         self.assertEqual(response.status_code, 400)
         messages = list(response.context["messages"])
-        self.assertTrue(any("邮箱已存在" in str(msg) for msg in messages))
+        self.assertEqual(len(messages), 1)
+        self.assertIn("用户名或邮箱不可用", str(messages[0]))
+        self.assertNotContains(response, "邮箱已存在", status_code=400)
+        self.assertFalse(get_user_model().objects.filter(username="newuser").exists())

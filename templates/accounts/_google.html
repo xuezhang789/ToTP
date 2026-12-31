@@ -1,0 +1,20 @@
+{% if mode == 'reauth' %}{% url 'accounts:reauth_google' as endpoint %}{% else %}{% url 'accounts:google_onetap' as endpoint %}{% endif %}
+{% url 'accounts:profile' as profile_url %}
+{% with binding_page=profile_url|add:'#googleLogin' %}
+<div class="auth-social-shell" id="googleAuth" data-mode="{{ mode }}"
+     {% if google_nonce %}data-nonce="{{ google_nonce }}"{% endif %}
+     {% if link_google %}data-link-google="1" data-restart="{% url 'accounts:reauth' %}?link=google"{% endif %}
+     {% if google_action == 'replace' %}data-replace-email="{{ new_email }}" data-restart="{% url 'accounts:reauth' %}?google=replace"{% endif %}
+     {% if delete_target %}data-delete-target="{{ delete_target }}"{% endif %}
+     data-client-id="{{ GOOGLE_CLIENT_ID }}" data-csrf="{{ csrf_token }}"
+     data-endpoint="{{ endpoint }}?next={{ next|urlencode }}"
+     {% if logged_out %}data-logged-out="1"{% elif request.method == 'GET' and mode != 'reauth' %}data-prompt="1"{% endif %}>
+    <div class="auth-google-button" id="googleButton" hidden></div>
+    <div class="small text-muted" id="googleStatus" role="status" aria-live="polite">正在加载 Google 账号登录…</div>
+    {% if mode != 'reauth' %}
+    <a id="googlePasswordLogin" class="btn btn-outline-primary w-100" hidden
+       href="{% url 'accounts:login' %}?next={{ binding_page|urlencode }}">用密码登录并前往绑定</a>
+    {% endif %}
+    <button type="button" class="btn btn-outline-secondary" id="googleRetry" hidden>重新加载</button>
+</div>
+{% endwith %}

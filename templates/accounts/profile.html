@@ -1,343 +1,107 @@
-{% extends "base.html" %}
-{% block title %}个人资料{% endblock %}
-
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}账号设置{% endblock %}
 {% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <span class="fw-semibold">账号中心</span>
-                    <span>/</span>
-                    <span class="fw-semibold">个人资料</span>
+<header class="account-header">
+    <h1>账号设置</h1>
+    <a href="{% url 'dashboard' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回验证码</a>
+</header>
+<div data-account-sync="{% url 'accounts:profile' %}" data-account-viewer="{{ user.pk }}" class="profile-grid{% if needs_google %} needs-google{% endif %}">
+    <section class="account-panel">
+        <h2><i class="bi bi-person" aria-hidden="true"></i>个人资料</h2>
+        <form method="post" class="auth-form-stack" action="{% url 'accounts:profile' %}">
+            {% csrf_token %}
+            <input type="hidden" name="email_version" value="{{ email_version }}">
+            <div class="auth-field-wrap">
+                <label for="profileUsername" class="form-label">用户名</label>
+                <div class="access-input">
+                    <i class="bi bi-person-lock" aria-hidden="true"></i>
+                    <input class="form-control" id="profileUsername" autocomplete="username" value="{{ user_obj.username }}" readonly>
                 </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">个人资料</h1>
+            </div>
+            <div class="account-names">
+                <div class="auth-field-wrap">
+                    <label class="form-label" for="{{ form.last_name.id_for_label }}">姓</label>
+                    {{ form.last_name }}
+                    {% if form.last_name.errors %}<div class="invalid-feedback d-block" id="id_last_name_error" role="alert">{{ form.last_name.errors|join:" " }}</div>{% endif %}
                 </div>
-                <p class="team-page-summary mb-0">在这里维护你的基础信息、本地密码和安全概览，后续团队协作与敏感操作都会基于这些设置。</p>
+                <div class="auth-field-wrap">
+                    <label class="form-label" for="{{ form.first_name.id_for_label }}">名</label>
+                    {{ form.first_name }}
+                    {% if form.first_name.errors %}<div class="invalid-feedback d-block" id="id_first_name_error" role="alert">{{ form.first_name.errors|join:" " }}</div>{% endif %}
+                </div>
             </div>
-            <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary btn-sm" href="{% url 'totp:list' %}">返回我的密钥</a>
+            <div class="auth-field-wrap">
+                <label class="form-label" for="{{ form.email.id_for_label }}">邮箱</label>
+                <div class="access-input">
+                    <i class="bi bi-envelope" aria-hidden="true"></i>
+                    {{ form.email }}
+                </div>
+                {% if form.email.errors %}<div class="invalid-feedback d-block" id="id_email_error" role="alert">{{ form.email.errors|join:" " }}</div>{% endif %}
+                <div class="form-text mt-0" id="id_email_helptext">{% if password_requires_old %}用于登录和找回密码。清空后无法通过邮件重置。{% else %}设置本地密码后可修改邮箱。{% endif %}</div>
             </div>
+            {% if password_requires_old %}
+            <div class="auth-field-wrap" id="emailVerification" data-current-email="{{ user_obj.email }}">
+                <label class="form-label" for="emailPassword">当前密码（更改邮箱时必填）</label>
+                <div class="access-input">
+                    <i class="bi bi-lock" aria-hidden="true"></i>
+                    <input type="password" class="form-control" id="emailPassword" name="current_password"
+                           autocomplete="current-password" placeholder="请输入当前密码" enterkeyhint="done"
+                           {% if form.non_field_errors %}aria-invalid="true" aria-describedby="emailPasswordError"{% endif %}>
+                    {% include 'accounts/_password_toggle.html' with field_id='emailPassword' multiple=True %}
+                </div>
+                {% if form.non_field_errors %}<div class="invalid-feedback d-block" id="emailPasswordError" role="alert">{{ form.non_field_errors|join:" " }}</div>{% endif %}
+            </div>
+            {% endif %}
+            <button class="btn btn-primary" type="submit" data-loading-label="保存中…">保存修改</button>
+        </form>
+    </section>
+    <section class="account-panel" id="password">
+        <h2><i class="bi bi-lock" aria-hidden="true"></i>{% if password_requires_old %}修改密码{% else %}设置本地密码{% endif %}</h2>
+        {% if needs_google %}
+            {% if GOOGLE_CLIENT_ID %}
+            <p class="access-note">请先使用 Google 确认身份，再设置本地密码。</p>
+            <a class="btn btn-outline-primary" href="{% url 'accounts:reauth' %}?next={% url 'accounts:profile' %}%23password"><i class="bi bi-google" aria-hidden="true"></i>确认身份</a>
+            {% else %}
+            <p class="access-note">本站尚未配置 Google 登录，无法确认身份。请联系管理员。</p>
+            {% endif %}
+        {% else %}
+        <form method="post" class="auth-form-stack" action="{% url 'accounts:profile' %}">
+            {% csrf_token %}
+            <input type="hidden" name="password_submit" value="1">
+            {% include 'accounts/_password_fields.html' with password_user=user_obj.username %}
+            <button class="btn btn-outline-primary" type="submit" data-loading-label="保存中…">{% if password_requires_old %}更新密码{% else %}设置密码{% endif %}</button>
+        </form>
+        {% endif %}
+    </section>
+    <section class="account-panel account-summary">
+        <div class="account-header">
+            <h2><i class="bi bi-shield-check" aria-hidden="true"></i>账号安全</h2>
+            <a href="{% url 'totp:one_time_audit' %}">查看分享链接<i class="bi bi-chevron-right" aria-hidden="true"></i></a>
         </div>
-
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">总密钥</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-key"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ security_summary.total_entries }}</div>
-                <div class="team-page-kpi-meta">个人与团队空间合计</div>
+        {% include 'accounts/_google_settings.html' %}
+        <dl class="account-stats">
+            <div>
+                <dt>总密钥</dt>
+                <dd>{{ security_summary.total_entries }} <small>个人 {{ security_summary.personal_entries }} · 团队 {{ security_summary.team_entries }}</small></dd>
             </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">个人空间</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-person"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ security_summary.personal_entries }}</div>
-                <div class="team-page-kpi-meta">当前个人条目数</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">团队空间</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-people"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ security_summary.team_entries }}</div>
-                <div class="team-page-kpi-meta">当前可访问的团队条目</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if security_summary.active_links %}warning{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">有效分享链接</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-link-45deg"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ security_summary.active_links }}</div>
-                <div class="team-page-kpi-meta">{% if security_summary.active_links %}建议定期复核{% else %}当前无有效链接{% endif %}</div>
-            </div>
+            <div><dt>有效分享链接</dt><dd>{{ security_summary.active_links }}</dd></div>
+            <div><dt>本地密码</dt><dd>{% if password_requires_old %}已设置{% else %}未设置{% endif %}</dd></div>
+            <div><dt>最近登录</dt><dd>{{ security_summary.last_login|date:"Y-m-d H:i"|default:"暂无记录" }}</dd></div>
+            <div><dt>注册时间</dt><dd>{{ user_obj.date_joined|date:"Y-m-d H:i" }}</dd></div>
+        </dl>
+        <div class="security-notes">
+            <h3><i class="bi bi-bell" aria-hidden="true"></i>安全提醒</h3>
+            <ul>
+                <li id="missingEmailAlert"{% if user_obj.email %} hidden{% endif %}>尚未绑定邮箱，忘记密码后将无法通过邮件找回。</li>
+                {% for alert in security_alerts %}
+                <li>{{ alert }}</li>
+                {% empty %}
+                <li id="noSecurityAlerts"{% if not user_obj.email %} hidden{% endif %}>暂无需要处理的安全提醒。</li>
+                {% endfor %}
+            </ul>
         </div>
     </section>
-
-    <div class="profile-grid">
-        <div class="team-page-main-column">
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">基础信息</div>
-                        <div class="team-page-panel-title">个人资料设置</div>
-                    </div>
-                </div>
-
-                <form method="post" novalidate>
-                    {% csrf_token %}
-                    <div class="mb-3">
-                        <label class="form-label">用户名</label>
-                        <input type="text" class="form-control" value="{{ user_obj.username }}" disabled>
-                    </div>
-                    <div class="row g-3">
-                        <div class="col-sm-6">
-                            <label class="form-label" for="{{ form.first_name.id_for_label }}">名</label>
-                            {{ form.first_name }}
-                            {% if form.first_name.errors %}
-                            <div class="invalid-feedback d-block">
-                                {{ form.first_name.errors|join:", " }}
-                            </div>
-                            {% endif %}
-                        </div>
-                        <div class="col-sm-6">
-                            <label class="form-label" for="{{ form.last_name.id_for_label }}">姓</label>
-                            {{ form.last_name }}
-                            {% if form.last_name.errors %}
-                            <div class="invalid-feedback d-block">
-                                {{ form.last_name.errors|join:", " }}
-                            </div>
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="mt-3">
-                        <label class="form-label" for="{{ form.email.id_for_label }}">邮箱</label>
-                        {{ form.email }}
-                        <div class="form-text">用于接收通知和安全提醒，可留空。</div>
-                        {% if form.email.errors %}
-                        <div class="invalid-feedback d-block">
-                            {{ form.email.errors|join:", " }}
-                        </div>
-                        {% endif %}
-                    </div>
-
-                    <div class="mt-4">
-                        <button class="btn btn-primary w-100" type="submit">保存修改</button>
-                    </div>
-                </form>
-            </section>
-
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">账号安全</div>
-                        <div class="team-page-panel-title">修改密码</div>
-                    </div>
-                </div>
-                <form method="post" novalidate>
-                    {% csrf_token %}
-                    <input type="hidden" name="password_submit" value="1">
-                    {% if password_form.non_field_errors %}
-                    <div class="alert alert-danger">
-                        {{ password_form.non_field_errors|join:" " }}
-                    </div>
-                    {% endif %}
-                    {% if password_requires_old %}
-                        <div class="mb-3">
-                            <label class="form-label" for="{{ password_form.old_password.id_for_label }}">{{ password_form.old_password.label }}</label>
-                            {{ password_form.old_password }}
-                            {% if password_form.old_password.errors %}
-                            <div class="invalid-feedback d-block">
-                                {{ password_form.old_password.errors|join:", " }}
-                            </div>
-                            {% endif %}
-                        </div>
-                    {% else %}
-                        <div class="alert alert-info">
-                            该账号尚未设置本地密码，请先设置密码以便后续执行导出、分享等敏感操作的确认。
-                        </div>
-                    {% endif %}
-                    <div class="mb-3">
-                        <label class="form-label" for="{{ password_form.new_password1.id_for_label }}">{{ password_form.new_password1.label }}</label>
-                        {{ password_form.new_password1 }}
-                        <div class="password-assistant mt-2">
-                            <div class="form-text mb-1" id="password-change-hint">请输入至少 8 位，并混合多种字符类型以提升安全性。</div>
-                            <div class="progress password-strength-bar">
-                                <div class="progress-bar bg-secondary" id="password-change-strength-fill" style="width:0%"></div>
-                            </div>
-                            <div class="form-text mt-2" id="password-change-strength-label">等待输入密码...</div>
-                            <ul class="password-tips list-unstyled small text-muted mt-2" id="password-change-suggestions"></ul>
-                        </div>
-                        {% if password_form.new_password1.help_text %}
-                        <div class="form-text">{{ password_form.new_password1.help_text }}</div>
-                        {% endif %}
-                        {% if password_form.new_password1.errors %}
-                        <div class="invalid-feedback d-block">
-                            {{ password_form.new_password1.errors|join:", " }}
-                        </div>
-                        {% endif %}
-                    </div>
-                    <div class="mb-4">
-                        <label class="form-label" for="{{ password_form.new_password2.id_for_label }}">{{ password_form.new_password2.label }}</label>
-                        {{ password_form.new_password2 }}
-                        {% if password_form.new_password2.errors %}
-                        <div class="invalid-feedback d-block">
-                            {{ password_form.new_password2.errors|join:", " }}
-                        </div>
-                        {% endif %}
-                    </div>
-                    <button class="btn btn-outline-primary w-100" type="submit">更新密码</button>
-                </form>
-            </section>
-        </div>
-
-        <aside class="team-page-rail">
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">安全概览</div>
-                        <div class="team-page-panel-title">关键状态</div>
-                    </div>
-                </div>
-                <div class="profile-summary-grid">
-                    <div class="profile-summary-card">
-                        <div class="profile-summary-value">{{ security_summary.total_entries }}</div>
-                        <div class="profile-summary-label">总密钥</div>
-                    </div>
-                    <div class="profile-summary-card">
-                        <div class="profile-summary-value">{{ security_summary.active_links }}</div>
-                        <div class="profile-summary-label">有效分享链接</div>
-                    </div>
-                </div>
-                <dl class="row mt-3 mb-0">
-                    <dt class="col-sm-4 text-muted">上次登录</dt>
-                    <dd class="col-sm-8">{{ security_summary.last_login|default:"--" }}</dd>
-                    <dt class="col-sm-4 text-muted">注册时间</dt>
-                    <dd class="col-sm-8">{{ user_obj.date_joined }}</dd>
-                </dl>
-            </section>
-
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">安全提醒</div>
-                        <div class="team-page-panel-title">建议处理项</div>
-                    </div>
-                </div>
-                {% if security_alerts %}
-                <div class="team-note-stack">
-                    {% for alert in security_alerts %}
-                    <div class="team-note-item">{{ alert }}</div>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="team-note-item">当前没有需要处理的安全提醒。</div>
-                {% endif %}
-            </section>
-        </aside>
-    </div>
 </div>
 {% endblock %}
-
-{% block scripts %}
-{{ block.super }}
-<script nonce="{{ csp_nonce }}">
-  (function () {
-    const passwordInput = document.getElementById('{{ password_form.new_password1.id_for_label }}');
-    if (!passwordInput) {
-      return;
-    }
-
-    const username = '{{ user_obj.username|escapejs }}';
-    const strengthFill = document.getElementById('password-change-strength-fill');
-    const strengthLabel = document.getElementById('password-change-strength-label');
-    const suggestionsEl = document.getElementById('password-change-suggestions');
-
-    const WEAK_PASSWORDS = new Set([
-      'password', '123456', '123456789', 'qwerty', 'abc123', 'password1', '111111', '12345678', '123123', 'qwertyuiop',
-      'letmein', 'admin', 'welcome', 'iloveyou', 'dragon', 'monkey', 'login', '000000', '1q2w3e4r', 'zaq12wsx'
-    ]);
-
-    function classifyStrength(score) {
-      if (score <= 1) return { variant: 'danger', label: '密码太弱，请继续加强' };
-      if (score === 2) return { variant: 'warning', label: '安全性一般，再提升一下更安心' };
-      if (score === 3) return { variant: 'info', label: '不错的密码，可再补充1~2个字符更佳' };
-      return { variant: 'success', label: '安全性很高，可以放心使用' };
-    }
-
-    function evaluatePassword(pwd, uname) {
-      const suggestions = [];
-      if (!pwd) {
-        return {
-          score: 0,
-          label: '等待输入密码...',
-          variant: 'secondary',
-          suggestions: ['输入密码后即可查看强度建议。'],
-        };
-      }
-
-      const lengthScore = Math.min(4, Math.floor(pwd.length / 3));
-      let score = lengthScore;
-
-      const varietyChecks = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/];
-      const varietyCount = varietyChecks.reduce((acc, re) => acc + (re.test(pwd) ? 1 : 0), 0);
-      score += varietyCount - 1;
-
-      if (varietyCount < 3) {
-        suggestions.push('再加入大写、小写、数字或符号中的缺失类型。');
-      }
-
-      if (/(.)\1{2,}/.test(pwd)) {
-        score -= 1;
-        suggestions.push('避免连续重复的字符，比如 "aaa"。');
-      }
-
-      if (/(?=012|123|234|345|456|567|678|789)/.test(pwd)) {
-        score -= 1;
-        suggestions.push('尝试打乱递增的数字顺序。');
-      }
-
-      if (/(?=abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz)/i.test(pwd)) {
-        score -= 1;
-        suggestions.push('打破键盘上的顺序字符组合。');
-      }
-
-      if (uname && pwd.toLowerCase().includes(uname.toLowerCase())) {
-        score -= 1;
-        suggestions.push('不要把用户名或账号信息放入密码中。');
-      }
-
-      if (WEAK_PASSWORDS.has(pwd.toLowerCase())) {
-        score = Math.min(score, 1);
-        suggestions.unshift('这个密码过于常见，换一个独特的吧。');
-      }
-
-      score = Math.max(0, Math.min(4, score));
-      const classification = classifyStrength(score);
-
-      if (!suggestions.length && score >= 3) {
-        suggestions.push('👍 密码看起来很可靠，请妥善保管并定期更新。');
-      }
-
-      return {
-        score,
-        label: classification.label,
-        variant: classification.variant,
-        suggestions,
-      };
-    }
-
-    function renderSuggestions(items) {
-      suggestionsEl.innerHTML = '';
-      if (!items || !items.length) {
-        return;
-      }
-      items.forEach((text) => {
-        const li = document.createElement('li');
-        li.textContent = text;
-        if (/过于常见|弱|避免|不要|打破/.test(text)) {
-          li.classList.add('is-warning');
-        }
-        suggestionsEl.appendChild(li);
-      });
-    }
-
-    function updateStrength() {
-      const pwd = passwordInput.value;
-      const result = evaluatePassword(pwd, username);
-      const basePct = (result.score / 4) * 100;
-      const pct = pwd ? Math.max(10, basePct) : 0;
-      strengthFill.style.width = `${pct}%`;
-      strengthFill.className = `progress-bar bg-${result.variant}`;
-      strengthLabel.textContent = result.label;
-      renderSuggestions(result.suggestions);
-    }
-
-    passwordInput.addEventListener('input', updateStrength);
-    updateStrength();
-  })();
-</script>
-{% endblock %}
+{% block scripts %}<script src="{% static 'js/auth.js' %}"></script>{% endblock %}

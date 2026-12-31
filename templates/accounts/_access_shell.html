@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block messages %}{% endblock %}
+{% block content %}
+<div class="access-page">
+    <div class="security-art" aria-hidden="true"></div>
+    <section class="auth-panel">
+        <h1>{% block heading %}{% endblock %}</h1>
+        {% include 'messages.html' %}
+        {% block panel %}{% endblock %}
+        <div class="auth-panel-foot text-center small">
+            {% block switch %}<a href="{% url 'accounts:login' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>{% endblock %}
+        </div>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/auth.js' %}"></script>{% endblock %}

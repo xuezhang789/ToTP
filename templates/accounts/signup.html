@@ -1,343 +1,38 @@
-{% extends 'base.html' %}
-{% block title %}注册 - TOTP管理平台{% endblock %}
-{% block head %}
-{{ block.super }}
-<meta name="google-signin-client_id" content="{{ GOOGLE_CLIENT_ID }}">
-<link rel="preconnect" href="https://accounts.google.com" crossorigin>
-<link rel="dns-prefetch" href="https://accounts.google.com">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-{% endblock %}
-{% block content %}
-<div class="team-page auth-page auth-page-signup">
-    <section class="auth-hero auth-hero-signup auth-hero-signup-focus">
-        <div class="auth-hero-main">
-            <div class="auth-hero-badge-row">
-                <span class="auth-hero-badge"><i class="bi bi-person-badge"></i>账号中心</span>
-                <span class="auth-hero-state"><i class="bi bi-stars"></i>新用户入口</span>
-            </div>
-            <h1 class="auth-hero-title">创建账号</h1>
-            <p class="auth-hero-copy">完成注册后即可进入工作台，开始管理个人验证码、团队协作和后续安全治理。</p>
-            <div class="auth-hero-pill-row">
-                <span class="auth-hero-pill"><i class="bi bi-person-vcard"></i>几步完成注册</span>
-                <span class="auth-hero-pill"><i class="bi bi-google"></i>支持 Google 快速开始</span>
-                <span class="auth-hero-pill"><i class="bi bi-shield-check"></i>密码强度即时提示</span>
-            </div>
-        </div>
-    </section>
-
-    <div class="auth-shell auth-shell-signup">
-        <section class="auth-panel auth-panel-signup">
-            <div class="auth-panel-head">
-                <div class="auth-icon"><i class="bi bi-person-plus-fill"></i></div>
-                <div>
-                    <div class="auth-eyebrow">注册入口</div>
-                    <h2 class="auth-title">创建你的账户</h2>
-                    <p class="auth-copy">先完成注册，再继续进入你的正式工作台。</p>
-                </div>
-            </div>
-
-            <form method="post" action="{% url 'accounts:signup' %}" class="auth-form-stack">{% csrf_token %}
-                <input type="hidden" name="next" value="{{ next|default:''|escape }}">
-                <div class="auth-field-wrap">
-                    <label class="form-label" for="signup-username">用户名</label>
-                    <input id="signup-username" class="form-control" name="username" placeholder="例如：totp_fan"
-                           value="{{ username_value|default:''|escape }}" autocomplete="username" autofocus required>
-                    <div class="form-text">用于登录，也会显示给团队成员。</div>
-                </div>
-                <div class="auth-field-wrap">
-                    <label class="form-label" for="signup-email">邮箱</label>
-                    <input id="signup-email" type="email" class="form-control" name="email" placeholder="便于找回账号的邮箱"
-                           value="{{ email_value|default:''|escape }}" autocomplete="email">
-                    <div class="form-text">建议填写常用邮箱，便于找回账号和接收安全提醒。</div>
-                </div>
-                <div class="auth-field-wrap">
-                    <label class="form-label" for="signup-password">密码</label>
-                    <div class="input-group">
-                        <input id="signup-password" type="password" class="form-control" name="password"
-                               placeholder="设置登录密码" autocomplete="new-password"
-                               aria-describedby="passwordHint password-strength-label" required>
-                        <button class="btn btn-outline-secondary" type="button" id="password-toggle" aria-label="显示密码" aria-pressed="false">
-                            <i class="bi bi-eye"></i>
-                        </button>
-                    </div>
-                    <div class="password-assistant auth-password-panel mt-2">
-                        <div class="d-flex flex-wrap gap-2 align-items-center justify-content-between">
-                            <div class="form-text mb-0" id="passwordHint">建议至少使用 8 个字符，并混合大小写、数字和符号。</div>
-                            <button class="btn btn-sm btn-outline-primary" type="button" id="password-generate-btn">生成强密码</button>
-                        </div>
-                        <div class="progress password-strength-bar mt-2">
-                            <div class="progress-bar bg-secondary" id="password-strength-fill" style="width: 0%"></div>
-                        </div>
-                        <div class="form-text mt-2" id="password-strength-label">等待输入密码...</div>
-                        <ul class="password-tips list-unstyled small text-muted mt-2" id="password-suggestions"></ul>
-                    </div>
-                </div>
-                <button class="btn btn-primary auth-submit-btn w-100" type="submit">创建账号并进入工作台</button>
-            </form>
-
-            <div class="auth-divider">或使用 Google 注册</div>
-
-            <div class="auth-social-shell">
-                <div id="g_id_onload"
-                     data-client_id="{{ GOOGLE_CLIENT_ID }}"
-                     data-context="signup"
-                     data-ux_mode="popup"
-                     data-callback="handleCredentialResponse"
-                     data-auto_prompt="true">
-                </div>
-                <div class="g_id_signin" data-type="standard" data-shape="rect" data-theme="outline"
-                     data-text="signup_with" data-size="large" data-logo_alignment="left"></div>
-            </div>
-            <div class="auth-panel-foot text-center small">已有账号？<a href="{% url 'accounts:login' %}?next={{ next|urlencode }}">直接登录</a></div>
-        </section>
-
-        <aside class="auth-side-panel auth-side-panel-subtle">
-            <div class="auth-side-block">
-                <div class="team-section-kicker">注册后可开始</div>
-                <h3 class="team-page-panel-title mt-2">进入你的正式工作区</h3>
-                <p class="auth-side-copy mb-0">注册完成后就能开始添加验证码、整理个人空间，或继续启用团队协作。</p>
-            </div>
-            <div class="auth-side-list">
-                <div class="auth-side-item">
-                    <i class="bi bi-person-lines-fill"></i>
-                    <div>
-                        <strong>个人空间</strong>
-                        先把常用验证码整理进自己的工作台。
-                    </div>
-                </div>
-                <div class="auth-side-item">
-                    <i class="bi bi-people-fill"></i>
-                    <div>
-                        <strong>团队空间</strong>
-                        需要协作时可继续创建团队和分配角色。
-                    </div>
-                </div>
-                <div class="auth-side-item">
-                    <i class="bi bi-shield-check"></i>
-                    <div>
-                        <strong>安全设置</strong>
-                        后续可继续完善资料、密码和安全概览。
-                    </div>
-                </div>
-            </div>
-            <div class="auth-side-note">
-                <div class="auth-side-note-title">填写建议</div>
-                <p class="mb-0">建议使用常用邮箱和独立密码，后续找回账号会更顺畅。</p>
-            </div>
-        </aside>
+{% extends 'accounts/_access.html' %}
+{% block title %}注册{% endblock %}
+{% block heading %}创建账号{% endblock %}
+{% block endpoint %}{% url 'accounts:signup' %}{% endblock %}
+{% block fields %}
+<div class="auth-field-wrap">
+    <label class="form-label" for="signup-username">用户名</label>
+    <div class="access-input">
+        <i class="bi bi-person" aria-hidden="true"></i>
+        <input id="signup-username" class="form-control" name="username" maxlength="150" placeholder="设置用户名，团队可见"
+               value="{{ username_value|default:'' }}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
     </div>
 </div>
+<div class="auth-field-wrap">
+    <label class="form-label" for="signup-email">邮箱<span>（可选）</span></label>
+    <div class="access-input">
+        <i class="bi bi-envelope" aria-hidden="true"></i>
+        <input id="signup-email" type="email" class="form-control" name="email" maxlength="254" placeholder="用于登录和找回密码"
+               value="{{ email_value|default:'' }}" autocomplete="email" autocapitalize="none" spellcheck="false" enterkeyhint="next">
+    </div>
+</div>
+<div class="auth-field-wrap">
+    <div class="d-flex justify-content-between align-items-center">
+        <label class="form-label" for="signup-password">密码</label>
+        <button class="small" type="button" id="password-generate-btn"><i class="bi bi-magic" aria-hidden="true"></i> 生成强密码</button>
+    </div>
+    <div class="access-input">
+        <i class="bi bi-lock" aria-hidden="true"></i>
+        <input id="signup-password" type="password" class="form-control" name="password"
+               placeholder="设置登录密码" autocomplete="new-password" enterkeyhint="go"
+               aria-describedby="passwordHint password-strength-label" required>
+        {% include 'accounts/_password_toggle.html' with field_id='signup-password' %}
+    </div>
+    {% include 'accounts/_password_strength.html' with password_id='signup-password' %}
+</div>
+<button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在创建…">创建账号</button>
 {% endblock %}
-{% block scripts %}
-<script nonce="{{ csp_nonce }}">
-    (function(){
-      const passwordInput = document.getElementById('signup-password');
-      if(!passwordInput) return;
-
-      const usernameInput = document.getElementById('signup-username');
-      const strengthFill = document.getElementById('password-strength-fill');
-      const strengthLabel = document.getElementById('password-strength-label');
-      const suggestionsEl = document.getElementById('password-suggestions');
-      const generateBtn = document.getElementById('password-generate-btn');
-      const toggleBtn = document.getElementById('password-toggle');
-
-      const WEAK_PASSWORDS = new Set([
-        'password','123456','123456789','qwerty','abc123','password1','111111','12345678','123123','qwertyuiop',
-        'letmein','admin','welcome','iloveyou','dragon','monkey','login','000000','1q2w3e4r','zaq12wsx'
-      ]);
-
-      function classifyStrength(score){
-        if(score <= 1) return {variant: 'danger', label: '密码太弱，请继续加强'};
-        if(score === 2) return {variant: 'warning', label: '安全性一般，再提升一下更安心'};
-        if(score === 3) return {variant: 'info', label: '不错的密码，再补充1~2个字符更佳'};
-        return {variant: 'success', label: '安全性很高，可以放心使用'};
-      }
-
-      function evaluatePassword(pwd, username){
-        const suggestions = [];
-        if(!pwd){
-          return {score: 0, label: '等待输入密码...', variant: 'secondary', suggestions: ['输入密码后即可查看强度建议。']};
-        }
-
-        const lengthScore = Math.min(4, Math.floor(pwd.length / 3));
-        let score = lengthScore;
-
-        const varietyChecks = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/];
-        const varietyCount = varietyChecks.reduce((acc, re) => acc + (re.test(pwd) ? 1 : 0), 0);
-        score += varietyCount - 1;
-
-        if(varietyCount < 3){
-          suggestions.push('再加入大写、小写、数字或符号中的缺失类型。');
-        }
-
-        if(/(.)\1{2,}/.test(pwd)){
-          score -= 1;
-          suggestions.push('避免连续重复的字符，比如 "aaa"。');
-        }
-
-        if(/(?=012|123|234|345|456|567|678|789)/.test(pwd)){
-          score -= 1;
-          suggestions.push('尝试打乱递增的数字顺序。');
-        }
-
-        if(/(?=abc|bcd|cde|def|efg|fgh|ghi|hij|ijk|klm|lmn|mno|nop|opq|pqr|qrs|rst|stu|tuv|uvw|vwx|wxy|xyz)/i.test(pwd)){
-          score -= 1;
-          suggestions.push('打破键盘上的顺序字符组合。');
-        }
-
-        if(username && pwd.toLowerCase().includes(username.toLowerCase())){
-          score -= 1;
-          suggestions.push('不要把用户名或账号信息放入密码中。');
-        }
-
-        if(WEAK_PASSWORDS.has(pwd.toLowerCase())){
-          score = Math.min(score, 1);
-          suggestions.unshift('这个密码过于常见，换一个独特的吧。');
-        }
-
-        score = Math.max(0, Math.min(4, score));
-
-        const classification = classifyStrength(score);
-
-        if(!suggestions.length && score >= 3){
-          suggestions.push('👍 密码看起来很可靠，请妥善保管并定期更新。');
-        }
-        return {
-          score,
-          label: classification.label,
-          variant: classification.variant,
-          suggestions,
-        };
-      }
-
-      function renderSuggestions(items){
-        suggestionsEl.innerHTML = '';
-        if(!items || !items.length) return;
-        items.forEach((text) => {
-          const li = document.createElement('li');
-          li.textContent = text;
-          li.className = '';
-          if(/换一个|避免|不要|打破/.test(text)){
-            li.classList.add('is-warning');
-          }
-          if(/过于常见|弱|请继续/.test(text)){
-            li.classList.add('is-error');
-          }
-          suggestionsEl.appendChild(li);
-        });
-      }
-
-      function updateStrength(){
-        const pwd = passwordInput.value;
-        const username = usernameInput ? usernameInput.value.trim() : '';
-        const result = evaluatePassword(pwd, username);
-        const basePct = (result.score / 4) * 100;
-        const pct = pwd ? Math.max(10, basePct) : 0;
-        strengthFill.style.width = `${pct}%`;
-        strengthFill.className = `progress-bar bg-${result.variant}`;
-        strengthLabel.textContent = result.label;
-        renderSuggestions(result.suggestions);
-      }
-
-      function generatePassword(){
-        const charset = {
-          upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
-          lower: 'abcdefghijkmnopqrstuvwxyz',
-          digits: '23456789',
-          symbols: '@#$%&_+-=~',
-        };
-        const all = Object.values(charset).join('');
-        const parts = [
-          randomFrom(charset.upper),
-          randomFrom(charset.lower),
-          randomFrom(charset.digits),
-          randomFrom(charset.symbols),
-        ];
-        const targetLength = 14 + Math.floor(Math.random() * 5);
-        while(parts.join('').length < targetLength){
-          parts.push(randomFrom(all));
-        }
-        const password = shuffle(parts).join('');
-        passwordInput.value = password;
-        passwordInput.dispatchEvent(new Event('input'));
-        if (window.appFocusElement) {
-          window.appFocusElement(passwordInput, { select: true });
-        } else {
-          passwordInput.focus();
-          passwordInput.select();
-        }
-        if (window.appAnnounce) {
-          window.appAnnounce('已生成强密码并填入');
-        }
-      }
-
-      function randomFrom(str){
-        if(window.crypto && window.crypto.getRandomValues){
-          const array = new Uint32Array(1);
-          window.crypto.getRandomValues(array);
-          return str[array[0] % str.length];
-        }
-        return str[Math.floor(Math.random() * str.length)];
-      }
-
-      function shuffle(arr){
-        for(let i = arr.length - 1; i > 0; i -= 1){
-          let j;
-          if(window.crypto && window.crypto.getRandomValues){
-            const array = new Uint32Array(1);
-            window.crypto.getRandomValues(array);
-            j = array[0] % (i + 1);
-          }else{
-            j = Math.floor(Math.random() * (i + 1));
-          }
-          [arr[i], arr[j]] = [arr[j], arr[i]];
-        }
-        return arr;
-      }
-
-      if(generateBtn){
-        generateBtn.addEventListener('click', generatePassword);
-      }
-
-      if(toggleBtn){
-        toggleBtn.addEventListener('click', () => {
-          const isHidden = passwordInput.getAttribute('type') === 'password';
-          passwordInput.setAttribute('type', isHidden ? 'text' : 'password');
-          toggleBtn.setAttribute('aria-pressed', isHidden ? 'true' : 'false');
-          toggleBtn.setAttribute('aria-label', isHidden ? '隐藏密码' : '显示密码');
-          toggleBtn.innerHTML = isHidden ? '<i class="bi bi-eye-slash"></i>' : '<i class="bi bi-eye"></i>';
-        });
-      }
-
-      if(passwordInput){
-        passwordInput.addEventListener('input', updateStrength);
-        passwordInput.addEventListener('blur', updateStrength);
-      }
-
-      if(usernameInput){
-        usernameInput.addEventListener('blur', updateStrength);
-      }
-
-      updateStrength();
-    })();
-
-    async function onetapLogin(credential){
-      const csrf = window.appGetCsrfToken ? window.appGetCsrfToken() : '';
-      const r = await fetch("{% url 'accounts:google_onetap' %}", {
-        method: "POST",
-        headers: {"Content-Type":"application/json","X-CSRFToken": csrf},
-        body: JSON.stringify({credential})
-      });
-      if(r.ok){
-        window.location.href = "{{ next|default:'/'|escapejs }}";
-      }else{
-        const t = await r.text();
-        console.error("Google One Tap failed:", t);
-        if (window.appToast) {
-          window.appToast('danger', 'Google 登录失败，请重试或使用账号密码登录。');
-        }
-      }
-    }
-    function handleCredentialResponse(resp){ onetapLogin(resp.credential); }
-</script>
-{% endblock %}
+{% block switch %}已有账号？<a href="{% url 'accounts:login' %}{% if next and next != "/" %}?next={{ next|urlencode }}{% endif %}">直接登录</a>{% endblock %}

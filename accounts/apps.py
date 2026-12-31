@@ -1,8 +1,14 @@
+import logging
+
 from django.apps import AppConfig
 
-"""Accounts 应用配置。"""
+from project.utils import redact_request_url
 
 
 class AccountsConfig(AppConfig):
     default_auto_field = "django.db.models.BigAutoField"
     name = "accounts"
+
+    def ready(self):
+        for name in ("django.server", "django.request", "django.security.csrf"):
+            logging.getLogger(name).addFilter(redact_request_url)

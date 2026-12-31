@@ -1,4 +1,5 @@
 import json
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -25,6 +26,14 @@ class ReauthApiTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json().get("ok"), True)
         self.assertTrue(self.client.session.get("reauth_at"))
+
+    def test_reauth_requires_the_current_user(self):
+        self.client.force_login(self.user)
+        other = get_user_model().objects.create_user(username="other")
+        with patch("accounts.auth_service.authenticate", return_value=other):
+            response = self.client.post(reverse("accounts:reauth_api"), {"password": "test"}, content_type="application/json")
+        self.assertEqual(response.status_code, 403)
+        self.assertNotIn("reauth_at", self.client.session)
 
     def test_reauth_api_rejects_wrong_password(self):
         self.client.force_login(self.user)

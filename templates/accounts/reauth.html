@@ -1,157 +1,69 @@
-{% extends 'base.html' %}
-{% block title %}确认密码 - TOTP管理平台{% endblock %}
-{% block head %}
-{{ block.super }}
-<meta name="google-signin-client_id" content="{{ GOOGLE_CLIENT_ID }}">
-<link rel="preconnect" href="https://accounts.google.com" crossorigin>
-<link rel="dns-prefetch" href="https://accounts.google.com">
-<script src="https://accounts.google.com/gsi/client" async defer></script>
-{% endblock %}
-{% block content %}
-<div class="team-page auth-page auth-page-compact">
-    <section class="auth-hero auth-hero-reauth">
-        <div class="auth-hero-main">
-            <div class="auth-hero-badge-row">
-                <span class="auth-hero-badge"><i class="bi bi-shield-check"></i>账号中心</span>
-                {% if has_password %}
-                <span class="auth-hero-state"><i class="bi bi-key"></i>本地密码确认</span>
-                {% else %}
-                <span class="auth-hero-state"><i class="bi bi-google"></i>Google 再确认</span>
-                {% endif %}
-            </div>
-            <h1 class="auth-hero-title">继续前确认身份</h1>
-            <p class="auth-hero-copy">在执行导出、分享、失效或删除等敏感操作前，再确认一次当前会话的操作者身份。</p>
-            <div class="auth-hero-pill-row">
-                <span class="auth-hero-pill"><i class="bi bi-download"></i>导出与备份</span>
-                <span class="auth-hero-pill"><i class="bi bi-link"></i>分享与失效</span>
-                <span class="auth-hero-pill"><i class="bi bi-trash3"></i>删除与治理</span>
+{% extends 'accounts/_access_shell.html' %}
+{% block title %}{{ heading }}{% endblock %}
+{% block heading %}{{ heading }}{% endblock %}
+{% block panel %}
+    <span hidden data-account-sync="{% url 'accounts:profile' %}" data-account-viewer="{{ user.pk }}" data-binding-version="{{ binding_version }}" data-email-version="{{ email_version }}"></span>
+{% if has_password %}
+    {% if google_action %}
+    <p class="access-note text-break">{% if google_action == 'unlink' %}解绑后，请用用户名 <strong>{{ user.username }}</strong> 和本站密码登录。密钥和团队权限不受影响。{% else %}第 1 步：输入新 Google 邮箱和本站密码。下一步验证成功后才会换绑。{% endif %}</p>
+    <p class="access-tip text-break">其他设备上的原 Google 登录将失效。{% if user.email %}找回密码仍使用 {{ user.email }}。如已失去访问权限，请先修改邮箱。{% else %}你尚未设置找回密码的邮箱，请妥善保管密码。{% endif %}</p>
+    {% else %}
+    <p class="access-note">{% if link_google %}第 1 步：验证本站密码。下一步需确认 Google 账号。{% elif request.session.google_sub %}你已通过 Google 登录。请用本站密码确认身份。{% else %}请输入本站密码确认身份。{% endif %}</p>
+    {% endif %}
+    <form method="post" action="{% url 'accounts:reauth' %}" class="auth-form-stack">
+        {% csrf_token %}
+        {% if link_google %}<input type="hidden" name="link_google" value="1">{% endif %}
+        {% if google_action %}
+        <input type="hidden" name="google_action" value="{{ google_action }}">
+        <input type="hidden" name="change_nonce" value="{{ change_nonce }}">
+        {% if google_action == 'replace' %}
+        <div class="auth-field-wrap">
+            <label class="form-label" for="newGoogleEmail">新 Google 邮箱</label>
+            <div class="access-input">
+                <i class="bi bi-envelope" aria-hidden="true"></i>
+                <input type="email" class="form-control" id="newGoogleEmail" name="new_email" maxlength="254" value="{{ new_email }}"
+                       autocomplete="off" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
             </div>
         </div>
-        <div class="auth-hero-aside">
-            <div class="auth-hero-highlight">
-                <div class="auth-hero-highlight-label">当前保护</div>
-                <div class="auth-hero-highlight-value">高风险动作前再次确认</div>
-                <p>即使设备处于已登录状态，也会在关键动作前要求再确认，减少误触发和会话滥用风险。</p>
-            </div>
-            <div class="auth-hero-metric-grid">
-                <article class="auth-hero-metric">
-                    <div class="auth-hero-metric-label">确认方式</div>
-                    <div class="auth-hero-metric-value">{% if has_password %}当前密码{% else %}Google{% endif %}</div>
-                    <p>根据账号当前的登录方式与绑定状态自动选择。</p>
-                </article>
-                <article class="auth-hero-metric">
-                    <div class="auth-hero-metric-label">确认后</div>
-                    <div class="auth-hero-metric-value">立即返回</div>
-                    <p>通过后会自动回到原来的操作页面继续执行。</p>
-                </article>
+        {% endif %}
+        {% endif %}
+        <input type="hidden" name="next" value="{{ next|default:'' }}">
+        <div class="auth-field-wrap">
+            <input type="text" value="{{ user.username }}" autocomplete="username" hidden>
+            <label class="form-label" for="reauthPassword">当前密码</label>
+            <div class="access-input">
+                <i class="bi bi-lock" aria-hidden="true"></i>
+                <input type="password" class="form-control" id="reauthPassword" name="password"
+                       autocomplete="current-password" enterkeyhint="go" placeholder="请输入当前密码" required>
+                {% include 'accounts/_password_toggle.html' with field_id='reauthPassword' %}
             </div>
         </div>
-    </section>
-
-    <div class="auth-shell">
-        <section class="auth-panel">
-            <div class="auth-panel-head">
-                <div class="auth-icon"><i class="bi bi-shield-check"></i></div>
-                <div>
-                    <div class="auth-eyebrow">敏感操作保护</div>
-                    <h2 class="auth-title">继续前完成确认</h2>
-                    <p class="auth-copy">通过后会自动返回原页面，无需重新查找操作入口。</p>
-                </div>
-            </div>
-
-            {% if has_password %}
-                <form method="post" action="{% url 'accounts:reauth' %}" class="auth-form-stack">
-                    {% csrf_token %}
-                    <input type="hidden" name="next" value="{{ next|default:''|escape }}">
-                    <div class="auth-field-wrap">
-                        <label class="form-label" for="reauthPassword">当前密码</label>
-                        <input type="password" class="form-control" id="reauthPassword" name="password"
-                               autocomplete="current-password" autofocus required>
-                        <div class="form-text">仅用于确认当前会话归属，不会修改你的登录方式。</div>
-                    </div>
-                    <button class="btn btn-primary auth-submit-btn w-100" type="submit">确认并继续</button>
-                </form>
-            {% else %}
-                <div class="auth-inline-banner" role="status">
-                    <i class="bi bi-info-circle"></i>
-                    <div>
-                        <strong>该账号未设置本地密码</strong>
-                        <span>请使用 Google 再次确认后继续。</span>
-                    </div>
-                </div>
-                <div class="auth-social-shell">
-                    <div id="g_id_onload"
-                         data-client_id="{{ GOOGLE_CLIENT_ID }}"
-                         data-context="signin"
-                         data-ux_mode="popup"
-                         data-callback="handleReauthCredential"
-                         data-auto_prompt="true">
-                    </div>
-                    <div class="g_id_signin" data-type="standard" data-shape="rect" data-theme="outline"
-                         data-text="continue_with" data-size="large" data-logo_alignment="left"></div>
-                </div>
-                <input type="hidden" id="reauth-next" value="{{ next }}">
-            {% endif %}
-
-            <div class="auth-panel-foot text-center small">
-                <a class="text-decoration-none" href="{% url 'accounts:profile' %}">返回个人资料</a>
-            </div>
-        </section>
-
-        <aside class="auth-side-panel">
-            <div class="auth-side-block">
-                <div class="team-section-kicker">为什么需要确认</div>
-                <h3 class="team-page-panel-title mt-2">把高风险动作和普通浏览明确区分开</h3>
-                <p class="auth-side-copy mb-0">导出、分享、永久删除等动作会改变密钥安全边界，因此需要在已登录状态下再确认一次。</p>
-            </div>
-            <div class="auth-side-list">
-                <div class="auth-side-item">
-                    <i class="bi bi-download"></i>
-                    <div>
-                        <strong>导出与备份</strong>
-                        防止在已登录设备上被误导出密钥数据。
-                    </div>
-                </div>
-                <div class="auth-side-item">
-                    <i class="bi bi-link-45deg"></i>
-                    <div>
-                        <strong>分享与失效</strong>
-                        确保分享链接和团队治理操作由本人执行。
-                    </div>
-                </div>
-            </div>
-            <div class="auth-side-note">
-                <div class="auth-side-note-title">确认完成后</div>
-                <p class="mb-0">系统会直接返回上一操作页面，避免你在多个页面之间来回切换。</p>
-            </div>
-        </aside>
-    </div>
-</div>
+        {% if google_action == 'unlink' %}
+        <button class="btn btn-danger auth-submit-btn" type="submit" data-loading-label="解绑中…">确认解绑</button>
+        {% else %}
+        <button class="btn btn-primary auth-submit-btn" type="submit" data-loading-label="验证中…">确认并继续</button>
+        {% endif %}
+    </form>
+{% elif GOOGLE_CLIENT_ID %}
+    {% if google_action == 'replace' %}
+    <p class="access-note text-break">第 2 步：选择 <strong>{{ new_email }}</strong>。验证成功后，请使用新 Google 账号登录，找回密码邮箱不变。</p>
+    {% elif link_google %}
+    <p class="access-note text-break">第 2 步：选择 {{ user.email }} 对应的 Google 账号。返回账号设置并显示“已绑定”后，即可使用 Google 登录。</p>
+    {% else %}
+    <p class="access-note">该账号未设置本地密码，请使用原 Google 账号确认身份。</p>
+    {% endif %}
+    {% if delete_target %}<p class="access-tip"><i class="bi bi-info-circle" aria-hidden="true"></i>验证通过后请返回原页面确认删除。</p>{% endif %}
+    {% include 'accounts/_google.html' with mode='reauth' %}
+{% else %}
+    <p class="access-note" role="alert">该账号未设置本地密码，本站也未配置 Google 登录。请联系管理员恢复 Google 登录。</p>
+{% endif %}
 {% endblock %}
-{% block scripts %}
-{{ block.super }}
-<script nonce="{{ csp_nonce }}">
-  (function () {
-    window.handleReauthCredential = async function (resp) {
-      const nextValue = document.getElementById('reauth-next')?.value || '/';
-      const csrf = window.appGetCsrfToken ? window.appGetCsrfToken() : '';
-      const r = await fetch("{% url 'accounts:reauth_google' %}", {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-CSRFToken': csrf,
-          'Accept': 'application/json'
-        },
-        body: JSON.stringify({credential: resp.credential})
-      });
-      if (r.ok) {
-        window.location.href = nextValue;
-      } else {
-        if (window.appToast) {
-          window.appToast('danger', '确认失败，请重试。');
-        }
-      }
-    }
-  })();
-</script>
+{% block switch %}
+{% if return_to_list %}
+    <a href="{{ return_to_list }}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回验证码列表</a>
+{% else %}
+    {% if google_action == 'replace' and google_nonce %}<a id="changeGoogleEmail" href="{% url 'accounts:reauth' %}?google=replace" class="me-3">修改新邮箱</a>{% endif %}
+    {% url 'accounts:profile' as profile_url %}
+    <a href="{{ profile_url }}{% if link_google or google_action or next == profile_url|add:'#googleLogin' %}#googleLogin{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回账号设置</a>
+{% endif %}
 {% endblock %}
