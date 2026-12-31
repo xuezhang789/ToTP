@@ -43,3 +43,16 @@ class TeamAuditExportTests(TestCase):
         content = res.content.decode("utf-8")
         self.assertTrue(content.startswith("\ufeff"))
         self.assertIn("时间,动作,操作人,目标用户,旧值,新值,详情", content)
+
+    def test_export_uses_display_timezone_and_text_cells(self):
+        import csv
+        from django.utils import timezone
+
+        event = TeamAudit.objects.create(
+            team=self.team, actor=self.owner, action=TeamAudit.Action.ASSET_CREATED, new_value="=1+2",
+        )
+        self.client.force_login(self.owner)
+        response = self.client.get(reverse("totp:team_audit_export", args=[self.team.pk]))
+        rows = list(csv.reader(response.content.decode("utf-8-sig").splitlines()))
+        self.assertEqual(rows[1][0], timezone.localtime(event.created_at).strftime("%Y-%m-%d %H:%M:%S"))
+        self.assertEqual(rows[1][5], "'=1+2")

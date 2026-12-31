@@ -113,3 +113,22 @@ class TeamInvitationTests(TestCase):
                 target_user=self.invitee,
             ).exists()
         )
+
+    def test_owner_cannot_invite_another_owner_or_accept_an_old_owner_invitation(self):
+        self.client.force_login(self.owner)
+        self.client.post(reverse("totp:team_add_member", args=[self.team.id]), {
+            "identifier": self.invitee.username, "role": TeamMembership.Role.OWNER,
+        })
+        self.assertFalse(self.team.invitations.exists())
+        legacy = self.team.invitations.create(
+            inviter=self.owner, invitee=self.invitee, role=TeamMembership.Role.OWNER,
+        )
+        self.client.force_login(self.invitee)
+        self.client.post(reverse("totp:team_invitation_accept", args=[legacy.id]))
+        self.assertFalse(self.team.memberships.filter(user=self.invitee).exists())
+
+    def test_former_admin_invitation_is_not_accepted(self):
+        invitation = self.team.invitations.create(inviter=self.another, invitee=self.invitee)
+        self.client.force_login(self.invitee)
+        self.client.post(reverse("totp:team_invitation_accept", args=[invitation.id]))
+        self.assertFalse(self.team.memberships.filter(user=self.invitee).exists())

@@ -1,5 +1,5 @@
 {% extends 'base.html' %}
-{% block title %}团队审计 - {{ team.name }}{% endblock %}
+{% block title %}团队审计{% endblock %}
 {% block content %}
 <div class="team-page">
     <section class="team-page-header">
@@ -9,76 +9,40 @@
                     <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
                     <span>/</span>
                     <a class="text-decoration-none" href="{% url 'totp:team_home' team.id %}">{{ team.name }}</a>
-                    <span>/</span>
-                    <span class="fw-semibold">团队审计</span>
                 </div>
                 <div class="team-page-title-row">
                     <h1 class="app-section-title mb-0">团队审计</h1>
                 </div>
-                <p class="team-page-summary mb-0">集中查看团队关键操作、成员变更和分享治理记录，支持快速筛选和导出。</p>
             </div>
             <div class="team-page-header-actions">
                 <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' team.id %}">
-                    <i class="bi bi-arrow-left me-1"></i> 返回团队详情
+                    <i class="bi bi-arrow-left me-1"></i> 团队成员
                 </a>
                 <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}">
-                    <i class="bi bi-box-arrow-up-right me-1"></i> 打开团队密钥
+                    <i class="bi bi-box-arrow-up-right me-1"></i> 团队验证码
                 </a>
                 <a class="btn btn-primary"
                    href="{% url 'totp:team_audit_export' team.id %}{% if querystring %}?{{ querystring }}{% endif %}"
-                   data-app-no-nav="1">
+                   data-app-no-nav="1" title="导出当前筛选结果，最多 20000 条">
                     导出 CSV
                 </a>
             </div>
         </div>
 
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">全部记录</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-journal-text"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ base_count }}</div>
-                <div class="team-page-kpi-meta">团队审计总量</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if is_filtered %}primary{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前结果</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-funnel"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ filtered_count }}</div>
-                <div class="team-page-kpi-meta">{% if is_filtered %}已应用 {{ active_filter_count }} 个筛选{% else %}当前未筛选{% endif %}</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if high_risk_count %}warning{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">高风险记录</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-exclamation-triangle"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ high_risk_count }}</div>
-                <div class="team-page-kpi-meta">{% if high_risk_count %}建议优先处理{% else %}当前未发现高风险操作{% endif %}</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前页</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-collection"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if page_obj %}{{ page_obj.number }}{% else %}1{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if page_obj and page_obj.paginator.num_pages > 1 %}共 {{ page_obj.paginator.num_pages }} 页{% else %}单页结果{% endif %}</div>
-            </div>
-        </div>
+        <p class="team-page-summary mb-0">共 {{ base_count }} 条 · 当前结果 {{ filtered_count }} 条 · 高风险 {{ high_risk_count }} 条</p>
     </section>
 
     <div class="team-page-layout team-audit-layout">
         <div class="team-page-main-column">
             <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">筛选</div>
-                        <div class="team-page-panel-title">审计过滤器</div>
-                    </div>
-                    <div class="team-page-panel-note">角色：{{ membership.get_role_display }}</div>
-                </div>
-
+                <nav class="audit-shortcuts" aria-label="快速筛选">
+                    <a class="btn {% if risk == 'high' %}btn-primary{% else %}btn-outline-primary{% endif %}"
+                       href="{{ quick_links.high_risk }}">只看高风险</a>
+                    <a class="btn {% if days == 7 %}btn-primary{% else %}btn-outline-primary{% endif %}"
+                       href="{{ quick_links.last7 }}">最近 7 天</a>
+                    <a class="btn {% if days == 30 %}btn-primary{% else %}btn-outline-primary{% endif %}"
+                       href="{{ quick_links.last30 }}">最近 30 天</a>
+                </nav>
                 {% if filter_chips %}
                 <div class="team-page-chip-row mb-3">
                     {% for chip in filter_chips %}
@@ -128,28 +92,22 @@
                     </div>
                     <div class="team-form-field team-audit-filter-search">
                         <label class="form-label small text-muted mb-1" for="auditQuery">搜索</label>
-                        <input class="form-control" id="auditQuery" name="q" value="{{ q|default_if_none:'' }}" placeholder="用户名/邮箱/旧值/新值" maxlength="80">
+                        <input class="form-control" id="auditQuery" name="q" value="{{ q|default_if_none:'' }}" placeholder="成员或变更内容" maxlength="80">
                     </div>
                     <div class="team-form-actions team-audit-filter-actions">
                         <button class="btn btn-primary" type="submit">筛选</button>
                         <a class="btn btn-outline-secondary" href="{% url 'totp:team_audit' team.id %}">重置</a>
                     </div>
                 </form>
-                <div class="text-muted small mt-2">导出最多 20000 条，建议先筛选缩小范围。</div>
+
             </section>
 
             <section class="team-page-panel">
                 <div class="team-page-panel-head">
                     <div>
-                        <div class="team-section-kicker">记录</div>
                         <div class="team-page-panel-title">审计时间线</div>
                     </div>
-                    <div class="team-page-panel-note">
-                        共 {{ base_count }} 条
-                        {% if is_filtered %}
-                        · 筛选后 {{ filtered_count }} 条
-                        {% endif %}
-                    </div>
+                    <a href="{{ request.get_full_path }}" class="audit-refresh" data-audit-latest="{{ latest_audit }}" hidden>有新记录，点击刷新</a>
                 </div>
 
                 {% if records %}
@@ -164,7 +122,7 @@
                                 <div>
                                     <div class="team-audit-item-title">{{ record.get_action_display }}</div>
                                     <div class="team-audit-item-meta">
-                                        <span>{{ record.created_at|date:"Y-m-d H:i" }}</span>
+                                        <span>{{ record.created_at|date:"Y-m-d H:i:s" }}</span>
                                         <span>操作人：{% if record.actor %}{{ record.actor.username }}{% else %}系统{% endif %}</span>
                                         {% if record.target_user %}
                                         <span>目标：{{ record.target_user.username }}</span>
@@ -172,21 +130,20 @@
                                     </div>
                                 </div>
                             </div>
-                            <span class="badge rounded-pill bg-{{ record.ui_meta.variant }}-subtle text-{{ record.ui_meta.variant }} fw-semibold">
+                            <span class="badge rounded-pill bg-{{ record.ui_meta.variant }}-subtle text-{{ record.ui_meta.variant }}-emphasis fw-semibold">
                                 {{ record.ui_meta.group }}
                             </span>
                         </div>
 
+                        {% if record.old_value or record.new_value %}
                         <div class="team-audit-item-values">
-                            <div class="team-audit-item-value-block">
-                                <div class="team-audit-item-value-label">旧值</div>
-                                <div class="team-audit-item-value-content text-muted">{{ record.old_value|default:"-" }}</div>
-                            </div>
-                            <div class="team-audit-item-value-block">
-                                <div class="team-audit-item-value-label">新值</div>
-                                <div class="team-audit-item-value-content fw-semibold">{{ record.new_value|default:"-" }}</div>
-                            </div>
+                            {% if record.old_value %}<span class="text-muted"><span class="visually-hidden">变更前</span>{{ record.old_value }}</span>{% endif %}
+                            {% if record.old_value and record.new_value %}<i class="bi bi-arrow-right" aria-hidden="true"></i>{% endif %}
+                            {% if record.new_value %}<strong><span class="visually-hidden">变更后</span>{{ record.new_value }}</strong>{% endif %}
+                            {% if record.metadata.entry_ids %}<span class="text-muted">· {{ record.metadata.entry_ids|length }} 条密钥</span>
+                            {% elif record.metadata.entry_name %}<span class="text-muted">· {{ record.metadata.entry_name }}</span>{% endif %}
                         </div>
+                        {% endif %}
 
                         {% if record.metadata_text and record.metadata_text != '{}' %}
                         <details class="team-audit-item-details">
@@ -257,38 +214,6 @@
             </section>
         </div>
 
-        <aside class="team-page-rail">
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">快捷筛选</div>
-                        <div class="team-page-panel-title">常用视角</div>
-                    </div>
-                </div>
-                <div class="team-note-stack">
-                    <a class="btn {% if risk == 'high' %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.high_risk }}">只看高风险</a>
-                    <a class="btn {% if days == 7 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.last7 }}">最近 7 天</a>
-                    <a class="btn {% if days == 30 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.last30 }}">最近 30 天</a>
-                </div>
-            </section>
-
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-section-kicker">导出</div>
-                        <div class="team-page-panel-title">使用建议</div>
-                    </div>
-                </div>
-                <div class="team-note-stack">
-                    <div class="team-note-item">先用动作、操作人或时间范围缩小结果，再导出会更高效。</div>
-                    <div class="team-note-item">高风险视角更适合复核邀请、成员变更和分享链接处理。</div>
-                    <div class="team-note-item">导出的 CSV 可用于留档、复盘或外部安全审计。</div>
-                </div>
-            </section>
-        </aside>
     </div>
 </div>
 {% endblock %}

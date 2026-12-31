@@ -1,0 +1,19 @@
+<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}Label" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form class="modal-content" method="post" action="{% if team %}{% url 'totp:team_rename' team.id %}{% else %}{% url 'totp:team_create' %}{% endif %}">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="{{ modal_id }}Label">{{ title }}</h2>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="teamNameInput">团队名称</label>
+                <input class="form-control" id="teamNameInput" name="name" value="{{ team.name }}" maxlength="80" required data-autofocus>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary">{% if team %}保存{% else %}创建{% endif %}</button>
+            </div>
+        </form>
+    </div>
+</div>

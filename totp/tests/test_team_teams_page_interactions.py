@@ -33,7 +33,7 @@ class TeamTeamsPageInteractionsTests(TestCase):
         self.assertEqual(response.status_code, 200)
         html = response.content.decode("utf-8")
         self.assertIn(reverse("totp:team_home", args=[self.team.id]), html)
-        self.assertIn('id="teamActionsOffcanvas"', html)
+        self.assertIn(f"?space=team:{self.team.id}", html)
 
     def test_cancel_invitation_endpoint_still_works(self):
         self.client.force_login(self.owner)

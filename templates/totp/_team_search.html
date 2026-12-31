@@ -1,0 +1,5 @@
+<form method="get" class="input-group" role="search">
+    <input type="search" class="form-control" name="q" value="{{ q }}" placeholder="{{ placeholder }}" aria-label="{{ placeholder }}" maxlength="80" enterkeyhint="search">
+    {% if q %}<a href="{{ request.path }}" class="btn btn-outline-secondary" aria-label="清除搜索"><i class="bi bi-x-lg"></i></a>{% endif %}
+    <button class="btn btn-outline-secondary" aria-label="搜索"><i class="bi bi-search"></i></button>
+</form>

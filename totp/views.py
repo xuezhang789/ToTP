@@ -1,4 +1,5 @@
 from datetime import datetime, time, timedelta
+from hashlib import blake2s
 from importlib import import_module
 from urllib.parse import quote
 
@@ -62,11 +63,23 @@ def _purge_trash_throttled(user):
     cache.set(cache_key, True, PURGE_TRASH_THROTTLE_SECONDS)
 
 
+def _page_revision(*values):
+    """只比较当前用户可见的页面数据，不包含密钥，也不作为授权凭据。"""
+    return blake2s(repr(values).encode(), digest_size=16).hexdigest()
+
+
+def _membership_options(memberships, invitations):
+    return _page_revision(
+        [(m.team_id, m.role, m.team.name) for m in memberships],
+        [(i.pk, i.role, i.team.name, i.inviter.username) for i in invitations],
+    )
+
+
 def _team_memberships_for_user(user):
     return list(
-        TeamMembership.objects.filter(user=user)
-        .select_related("team")
-        .order_by("team__name")
+        TeamMembership.objects.filter(user=user, team__dissolved_at__isnull=True)
+        .select_related("team").only("role", "team__name")
+        .order_by("team__name", "team_id")
     )
 
 
@@ -365,73 +378,18 @@ def list_view(request):
             "has_password": request.user.has_usable_password(),
         },
     )
-def _build_team_member_row(*, row: TeamMembership, viewer: TeamMembership, current_user):
-    is_self = row.user_id == current_user.id
-    can_leave = is_self and row.role != TeamMembership.Role.OWNER
-    can_remove = False
-    if viewer.role == TeamMembership.Role.OWNER:
-        can_remove = row.role != TeamMembership.Role.OWNER and not is_self
-    elif viewer.role == TeamMembership.Role.ADMIN:
-        can_remove = row.role == TeamMembership.Role.MEMBER
-    can_set_admin = (
-        viewer.role == TeamMembership.Role.OWNER
-        and row.role != TeamMembership.Role.OWNER
-        and row.role != TeamMembership.Role.ADMIN
-    )
-    can_set_member = (
-        viewer.role == TeamMembership.Role.OWNER
-        and row.role != TeamMembership.Role.OWNER
-        and row.role != TeamMembership.Role.MEMBER
-    )
-    can_show_actions = can_leave or can_remove or can_set_admin or can_set_member
-    return {
-        "member": row,
-        "can_leave": can_leave,
-        "can_remove": can_remove,
-        "can_set_admin": can_set_admin,
-        "can_set_member": can_set_member,
-        "can_show_actions": can_show_actions,
-    }
-
-
-def _team_overview_counts(*, team: Team, can_manage: bool):
-    """汇总团队首页与标签页常用计数，减少重复查询。"""
-
-    entry_stats = TOTPEntry.objects.filter(team=team, is_deleted=False).aggregate(
-        entry_count=Count("id"),
-        unassigned_entries_count=Count("id", filter=Q(asset__isnull=True)),
-    )
-    counts = {
-        "member_count": TeamMembership.objects.filter(team=team).count(),
-        "entry_count": entry_stats.get("entry_count") or 0,
-        "unassigned_entries_count": entry_stats.get("unassigned_entries_count") or 0,
-        "asset_total": TeamAsset.objects.filter(team=team).count(),
-        "active_share_links": 0,
-        "pending_invites_count": 0,
-    }
-    if can_manage:
-        counts["active_share_links"] = OneTimeLink.active.filter(entry__team=team).count()
-        counts["pending_invites_count"] = TeamInvitation.objects.filter(
-            team=team,
-            status=TeamInvitation.Status.PENDING,
-        ).count()
-    counts["assigned_entries_count"] = max(
-        counts["entry_count"] - counts["unassigned_entries_count"],
-        0,
-    )
-    return counts
-
-
 def _team_active_link_panel_stats(*, team: Team):
     """聚合风险面板所需的分享链接统计，避免对同一 queryset 多次往返。"""
 
     stats = OneTimeLink.active.filter(entry__team=team).aggregate(
         active_share_links=Count("id"),
+        last_id=Max("pk"),
         latest_link_created_at=Max("created_at"),
         latest_link_viewed_at=Max("last_viewed_at"),
         viewed_links=Count("id", filter=Q(last_viewed_at__isnull=False)),
     )
     return {
+        "link_revision": _page_revision(team.pk, stats["active_share_links"], stats["last_id"]),
         "active_share_links": stats.get("active_share_links") or 0,
         "latest_link_created_at": stats.get("latest_link_created_at"),
         "latest_link_viewed_at": stats.get("latest_link_viewed_at"),
@@ -444,6 +402,40 @@ def _cleanup_team_asset_user_roles(*, team: Team, user_id: int):
 
     TeamAsset.owners.through.objects.filter(teamasset__team=team, user_id=user_id).delete()
     TeamAsset.watchers.through.objects.filter(teamasset__team=team, user_id=user_id).delete()
+
+
+def _team_audit_ui_meta(action: str):
+    if action in {TeamAudit.Action.ASSET_CREATED, TeamAudit.Action.ASSET_UPDATED, TeamAudit.Action.ASSET_CHANGED}:
+        return {"group": "资产", "variant": "info", "priority": "normal", "icon": "bi-folder"}
+    if action == TeamAudit.Action.ASSET_DELETED:
+        return {"group": "资产", "variant": "warning", "priority": "high", "icon": "bi-folder-minus"}
+    if action == TeamAudit.Action.LINK_REVOKED:
+        return {"group": "链接", "variant": "secondary", "priority": "normal", "icon": "bi-link-45deg"}
+    if action in {
+        TeamAudit.Action.LINK_CREATED,
+        TeamAudit.Action.LINKS_REVOKED_ALL,
+        TeamAudit.Action.LINKS_REVOKE_REMINDER_SENT,
+    }:
+        return {"group": "链接", "variant": "danger", "priority": "high", "icon": "bi-link-45deg"}
+    if action in {
+        TeamAudit.Action.MEMBER_ROLE_CHANGED,
+        TeamAudit.Action.MEMBER_REMOVED,
+        TeamAudit.Action.MEMBER_LEFT,
+    }:
+        return {"group": "成员", "variant": "warning", "priority": "high", "icon": "bi-people"}
+    if action in {
+        TeamAudit.Action.INVITE_SENT,
+        TeamAudit.Action.INVITE_UPDATED,
+        TeamAudit.Action.INVITE_CANCELLED,
+        TeamAudit.Action.INVITE_ACCEPTED,
+        TeamAudit.Action.INVITE_DECLINED,
+    }:
+        return {"group": "邀请", "variant": "info", "priority": "normal", "icon": "bi-envelope"}
+    if action in {TeamAudit.Action.TRANSFERRED, TeamAudit.Action.DISSOLVED, TeamAudit.Action.ACCOUNT_SHARED}:
+        return {"group": "团队", "variant": "warning", "priority": "high", "icon": "bi-shield-lock"}
+    if action in {TeamAudit.Action.TEAM_CREATED, TeamAudit.Action.TEAM_RENAMED, TeamAudit.Action.ACCOUNT_UNSHARED}:
+        return {"group": "团队", "variant": "secondary", "priority": "normal", "icon": "bi-building"}
+    return {"group": "其他", "variant": "secondary", "priority": "normal", "icon": "bi-info-circle"}
 
 
 def _team_audit_ui_meta(action: str):
@@ -1126,6 +1118,8 @@ team_add_member = _views_team.team_add_member
 team_audit = _views_team.team_audit
 team_audit_export = _views_team.team_audit_export
 team_create = _views_team.team_create
+team_ownership = _views_team.team_ownership
+team_share = _views_team.team_share
 team_home = _views_team.team_home
 team_invitation_accept = _views_team.team_invitation_accept
 team_invitation_cancel = _views_team.team_invitation_cancel
@@ -1133,7 +1127,6 @@ team_invitation_decline = _views_team.team_invitation_decline
 team_remove_member = _views_team.team_remove_member
 team_rename = _views_team.team_rename
 team_revoke_all_share_links = _views_team.team_revoke_all_share_links
-team_tab_fragment = _views_team.team_tab_fragment
 team_update_member_role = _views_team.team_update_member_role
 teams_overview = _views_team.teams_overview
 

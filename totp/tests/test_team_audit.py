@@ -58,6 +58,17 @@ class TeamAuditViewTests(TestCase):
         self.assertIn(reverse("totp:team_audit_export", args=[self.team.id]) + "?action=team_renamed", html)
         self.assertIn("q=owner", html)
 
+    def test_search_by_visible_role_and_action_respects_team_scope(self):
+        self.client.force_login(self.owner)
+        log_team_audit(self.team, self.owner, TeamAudit.Action.MEMBER_ROLE_CHANGED,
+                       target_user=self.member, old_value="member", new_value="admin")
+        log_team_audit(self.team, self.owner, TeamAudit.Action.ASSET_CREATED, new_value="admin")
+        for keyword in ("管理员", "角色调整"):
+            res = self.client.get(reverse("totp:team_audit", args=[self.team.pk]), {"q": keyword})
+            self.assertEqual(res.context["filtered_count"], 1)
+            self.assertContains(res, "管理员")
+            self.assertContains(res, "成员角色调整")
+
     def test_quick_filter_high_risk(self):
         self.client.force_login(self.owner)
         url = reverse("totp:team_audit", args=[self.team.id]) + "?risk=high"

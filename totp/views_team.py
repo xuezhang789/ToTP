@@ -1,20 +1,22 @@
 import csv
 import json
 from datetime import timedelta
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from django.contrib import messages
 from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Q
-from django.http import Http404, HttpResponse
+from django.db.models import Case, Count, Max, Q, When
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
+
+from project.utils import csv_text
 
 from .models import (
     OneTimeLink,
@@ -22,234 +24,131 @@ from .models import (
     TeamAudit,
     TeamInvitation,
     TeamMembership,
+    TOTPEntry,
     log_team_audit,
 )
-from .querysets import teams_queryset_for_overview
 from .views import (
     TEAM_MANAGER_ROLES,
     TEAM_NAME_MAX_LENGTH,
-    _build_team_member_row,
     _cleanup_team_asset_user_roles,
     _get_team_membership,
     _has_recent_reauth,
+    _membership_options,
+    _page_revision,
+    _reauth_json,
     _reauth_redirect,
     _team_active_link_panel_stats,
     _team_audit_ui_meta,
-    _team_overview_counts,
 )
 
 UserModel = get_user_model()
+HIGH_RISK_ACTIONS = [
+    TeamAudit.Action.ASSET_DELETED,
+    TeamAudit.Action.LINK_CREATED,
+    TeamAudit.Action.LINKS_REVOKED_ALL,
+    TeamAudit.Action.TRANSFERRED,
+    TeamAudit.Action.DISSOLVED,
+    TeamAudit.Action.ACCOUNT_SHARED,
+    TeamAudit.Action.MEMBER_ROLE_CHANGED,
+    TeamAudit.Action.MEMBER_REMOVED,
+    TeamAudit.Action.INVITE_SENT,
+    TeamAudit.Action.INVITE_UPDATED,
+    TeamAudit.Action.INVITE_CANCELLED,
+]
 
 
 @login_required
+@never_cache
 def teams_overview(request):
-    """展示团队列表及成员信息。"""
-
-    q = (request.GET.get("q") or "").strip()
-    teams = teams_queryset_for_overview(user=request.user, q=q)
-    membership_map = {team.id: team.get_membership(request.user) for team in teams}
-    role_labels = dict(TeamMembership.Role.choices)
-    available_roles = [
-        (TeamMembership.Role.MEMBER, role_labels[TeamMembership.Role.MEMBER]),
-        (TeamMembership.Role.ADMIN, role_labels[TeamMembership.Role.ADMIN]),
-    ]
-    pending_invites = (
-        TeamInvitation.objects.filter(
-            team__in=teams,
-            status=TeamInvitation.Status.PENDING,
-        )
-        .select_related("invitee")
-        .order_by("-created_at")
+    q = request.GET.get("q", "").strip()
+    memberships = (
+        TeamMembership.objects.filter(user=request.user, team__dissolved_at__isnull=True)
+        .select_related("team").only("role", "team__name")
+        .order_by("team__name", "team_id")
     )
-    invites_by_team: dict[int, list[TeamInvitation]] = {}
-    for invite in pending_invites:
-        invites_by_team.setdefault(invite.team_id, []).append(invite)
-
-    team_ids = [team.id for team in teams]
-    share_links_by_team = {}
-    if team_ids:
-        share_links_by_team = {
-            row["entry__team_id"]: row["cnt"]
-            for row in OneTimeLink.active.filter(entry__team_id__in=team_ids)
-            .values("entry__team_id")
-            .annotate(cnt=Count("id"))
-        }
-
-    team_blocks = [
-        {
-            "team": team,
-            "membership": membership_map.get(team.id),
-            "member_count": team.member_count,
-            "entry_count": team.entry_count,
-            "pending_invites": invites_by_team.get(team.id, []),
-            "can_manage": bool(
-                membership_map.get(team.id)
-                and membership_map.get(team.id).can_manage_entries
-            ),
-            "active_share_links": share_links_by_team.get(team.id, 0),
-        }
-        for team in teams
-    ]
-    team_blocks.sort(key=lambda b: (not b["can_manage"], (b["team"].name or "").lower()))
-    manageable_blocks = [b for b in team_blocks if b["can_manage"]]
-    readonly_blocks = [b for b in team_blocks if not b["can_manage"]]
-    summary = {
-        "team_total": len(team_blocks),
-        "member_total": sum(block["member_count"] or 0 for block in team_blocks),
-        "entry_total": sum(block["entry_count"] or 0 for block in team_blocks),
-        "manageable": sum(
-            1
-            for block in team_blocks
-            if block["membership"] and block["membership"].can_manage_entries
-        ),
-    }
-
-    inbound_invitations = list(
-        TeamInvitation.objects.filter(
-            invitee=request.user,
-            status=TeamInvitation.Status.PENDING,
-        )
-        .select_related("team", "inviter")
-        .order_by("-created_at")
+    if q:
+        memberships = memberships.filter(team__name__icontains=q)
+    invitations = TeamInvitation.pending(invitee=request.user).select_related("team", "inviter").only(
+        "role", "created_at", "team__name", "inviter__username",
     )
-    return render(
-        request,
-        "totp/teams.html",
-        {
-            "team_blocks": team_blocks,
-            "teams": teams,
-            "membership_map": membership_map,
-            "role_labels": role_labels,
-            "available_roles": available_roles,
-            "team_summary": summary,
-            "incoming_invitations": inbound_invitations,
-            "q": q,
-            "manageable_blocks": manageable_blocks,
-            "readonly_blocks": readonly_blocks,
-        },
-    )
+    revision = _page_revision(request.user.pk, _membership_options(memberships, invitations))
+    if request.headers.get("X-Requested-With") == "team-sync":
+        return HttpResponse(status=204, headers={"X-Team-Revision": revision})
+    invite_id = request.GET.get("invite")
+    if invite_id and not any(str(i.id) == invite_id for i in invitations):
+        messages.info(request, "邀请已失效或已处理，请确认登录账号，或请管理员重新邀请。")
+    return render(request, "totp/teams.html", {
+        "revision": revision, "memberships": memberships, "incoming_invitations": invitations, "q": q,
+    })
 
 
 @login_required
 @require_GET
+@never_cache
 def team_home(request, team_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=False)
+    membership = _get_team_membership(request.user, team_id)
+    if request.headers.get("X-Requested-With") == "team-access":
+        headers = {"X-Team-Role": membership.role, "X-Team-Viewer": str(request.user.pk)}
+        if membership.can_manage_entries and "X-Audit-Latest" in request.headers:
+            headers["X-Audit-Latest"] = str(membership.team.audits.aggregate(last=Max("pk"))["last"] or 0)
+        return HttpResponse(status=204, headers=headers)
     team = membership.team
-    can_manage = membership.can_manage_entries
-    counts = _team_overview_counts(team=team, can_manage=can_manage)
-    member_preview = list(
+    q = request.GET.get("q", "").strip()
+    members = (
         TeamMembership.objects.filter(team=team)
-        .select_related("user")
-        .order_by("role", "joined_at")[:4]
+        .select_related("user").only("role", "user__username", "user__email")
+        .order_by(Case(When(role="owner", then=0), When(role="admin", then=1), default=2), "user__username")
     )
-    recent_activity = list(
-        TeamAudit.objects.filter(team=team)
-        .select_related("actor", "target_user")
-        .order_by("-created_at")[:5]
+    if q:
+        lookup = Q(user__username__icontains=q)
+        if membership.can_manage_entries:
+            lookup |= Q(user__email__icontains=q)
+        members = members.filter(lookup)
+    paginator = Paginator(members, 20)
+    page = paginator.get_page(request.GET.get("page"))
+    for member in page:
+        member.can_remove = member.role != TeamMembership.Role.OWNER and (
+            membership.role == TeamMembership.Role.OWNER
+            or (membership.role == TeamMembership.Role.ADMIN and member.role == TeamMembership.Role.MEMBER)
+        )
+    pending = TeamInvitation.pending(team=team).select_related("invitee").only(
+        "role", "created_at", "invitee__username",
+    ) if membership.can_manage_entries else []
+    revision = _page_revision(
+        membership.pk, membership.role, team.name, team.updated_at, paginator.count, page.number,
+        [(m.pk, m.role, m.user.username, m.user.email if membership.can_manage_entries else "") for m in page],
+        [(i.pk, i.role, i.invitee.username) for i in pending],
     )
-    for audit in recent_activity:
-        audit.ui_meta = _team_audit_ui_meta(audit.action)
-    return render(
-        request,
-        "totp/team_home.html",
-        {
-            "team": team,
-            "membership": membership,
-            "can_manage": can_manage,
-            "member_preview": member_preview,
-            "recent_activity": recent_activity,
-            **counts,
-        },
-    )
-
-
-@login_required
-@require_GET
-def team_tab_fragment(request, team_id: int, tab: str):
-    membership = _get_team_membership(request.user, team_id, require_manage=False)
-    team = membership.team
-    if tab not in {"members", "security", "audit"}:
-        raise Http404()
-
-    counts = _team_overview_counts(team=team, can_manage=membership.can_manage_entries)
-    pending_invites = list(
-        TeamInvitation.objects.filter(team=team, status=TeamInvitation.Status.PENDING)
-        .select_related("invitee")
-        .order_by("-created_at")
-    )
-    role_labels = dict(TeamMembership.Role.choices)
-    available_roles = [
-        (TeamMembership.Role.MEMBER, role_labels[TeamMembership.Role.MEMBER]),
-        (TeamMembership.Role.ADMIN, role_labels[TeamMembership.Role.ADMIN]),
-    ]
-
-    context = {
+    if request.headers.get("X-Requested-With") == "team-sync":
+        return HttpResponse(status=204, headers={"X-Team-Revision": revision, "X-Team-Role": membership.role})
+    return render(request, "totp/team_home.html", {
+        "revision": revision,
         "team": team,
         "membership": membership,
+        "needs_reauth": not _has_recent_reauth(request),
         "can_manage": membership.can_manage_entries,
-        "member_count": counts["member_count"],
-        "entry_count": counts["entry_count"],
-        "pending_invites": pending_invites,
-        "active_share_links": counts["active_share_links"],
-        "available_roles": available_roles,
-    }
-    if tab == "members":
-        q = (request.GET.get("q") or "").strip()
-        membership_qs = (
-            TeamMembership.objects.filter(team=team)
-            .select_related("user")
-            .order_by("role", "user__username")
-        )
-        if q:
-            membership_qs = membership_qs.filter(
-                Q(user__username__icontains=q) | Q(user__email__icontains=q)
-            )
-        paginator = Paginator(membership_qs, 20)
-        page_obj = paginator.get_page(request.GET.get("page"))
-        context["q"] = q
-        context["page_obj"] = page_obj
-        context["member_rows"] = [
-            _build_team_member_row(row=row, viewer=membership, current_user=request.user)
-            for row in page_obj.object_list
-        ]
-        return render(request, "totp/_team_tab_members.html", context)
-    if tab == "security":
-        return render(request, "totp/_team_tab_security.html", context)
-    return render(request, "totp/_team_tab_audit.html", context)
+        "q": q,
+        "page_obj": page,
+        "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
+        "pending_invites": pending,
+    })
 
 
 @login_required
 @require_GET
+@never_cache
 def team_actions_panel(request, team_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=False)
-    team = membership.team
-    panel_context = (request.GET.get("context") or "").strip() or "teams"
-    can_manage = membership.can_manage_entries
-    counts = _team_overview_counts(team=team, can_manage=can_manage)
-    active_share_links = counts["active_share_links"]
+    team = _get_team_membership(request.user, team_id, require_manage=True).team
+    link_stats = _team_active_link_panel_stats(team=team)
     link_creators = []
-    latest_link_created_at = None
-    latest_link_viewed_at = None
-    has_link_views = False
-    if can_manage and active_share_links:
-        link_stats = _team_active_link_panel_stats(team=team)
-        latest_link_created_at = link_stats["latest_link_created_at"]
-        latest_link_viewed_at = link_stats["latest_link_viewed_at"]
-        has_link_views = link_stats["has_link_views"]
+    if link_stats["active_share_links"]:
         active_links = OneTimeLink.active.filter(entry__team=team)
         link_creators = list(
             active_links
             .values("created_by__username")
-            .annotate(cnt=Count("id"))
-            .order_by("-cnt", "created_by__username")[:5]
+            .annotate(cnt=Count("id"), latest=Max("created_at"))
+            .order_by("-latest", "created_by__username")[:5]
         )
-    pending_invites_count = counts["pending_invites_count"]
-    unassigned_entries_count = counts["unassigned_entries_count"]
-    risk_empty = (
-        active_share_links == 0
-        and pending_invites_count == 0
-        and unassigned_entries_count == 0
-    )
     audits = list(
         TeamAudit.objects.filter(team=team)
         .select_related("actor", "target_user")
@@ -266,17 +165,11 @@ def team_actions_panel(request, team_id: int):
         "totp/_team_actions_panel.html",
         {
             "team": team,
-            "membership": membership,
-            "panel_context": panel_context,
-            "can_manage": can_manage,
-            "active_share_links": active_share_links,
+            "needs_reauth": not _has_recent_reauth(request),
+            **link_stats,
             "link_creators": link_creators,
-            "latest_link_created_at": latest_link_created_at,
-            "latest_link_viewed_at": latest_link_viewed_at,
-            "has_link_views": has_link_views,
-            "pending_invites_count": pending_invites_count,
-            "unassigned_entries_count": unassigned_entries_count,
-            "risk_empty": risk_empty,
+            "pending_invites_count": TeamInvitation.pending(team=team).count(),
+            "unassigned_entries_count": team.entries.filter(is_deleted=False, asset__isnull=True).count(),
             "recent_high_risk": recent_high_risk,
             "recent_audits": recent_normal,
         },
@@ -297,7 +190,7 @@ def team_create(request):
         return redirect("totp:teams")
 
     if Team.objects.filter(owner=request.user, name=name).exists():
-        messages.error(request, "已存在同名团队，请更换名称")
+        messages.error(request, "已有同名团队（含已解散团队），请更换名称")
         return redirect("totp:teams")
 
     try:
@@ -321,7 +214,7 @@ def team_create(request):
         return redirect("totp:teams")
 
     messages.success(request, "团队已创建")
-    return redirect("totp:teams")
+    return redirect(f"{reverse('totp:list')}?space=team:{team.pk}")
 
 
 @login_required
@@ -333,18 +226,18 @@ def team_rename(request, team_id: int):
     name = (request.POST.get("name") or "").strip()
     if not name:
         messages.error(request, "团队名称不能为空")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
     if len(name) > TEAM_NAME_MAX_LENGTH:
         messages.error(request, "团队名称过长")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     if Team.objects.filter(owner=team.owner, name=name).exclude(pk=team.pk).exists():
         messages.error(request, "已存在同名团队，请更换名称")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     if team.name == name:
         messages.info(request, "团队名称未发生变化")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     old_name = team.name
     team.name = name
@@ -352,7 +245,7 @@ def team_rename(request, team_id: int):
         team.save(update_fields=["name"])
     except IntegrityError:
         messages.error(request, "已存在同名团队，请更换名称")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     log_team_audit(
         team,
@@ -363,65 +256,62 @@ def team_rename(request, team_id: int):
         metadata={"team_id": team.id},
     )
     messages.success(request, "团队名称已更新")
-    return redirect("totp:teams")
+    return redirect("totp:team_home", team_id)
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_add_member(request, team_id: int):
-    """向团队添加成员或更新成员角色。"""
+    """发送站内邀请，只有拥有者可以邀请管理员。"""
 
-    membership = _get_team_membership(request.user, team_id, require_manage=True)
+    membership = _get_team_membership(request.user, team_id, for_update=True)
+    if not membership.can_manage_entries:
+        messages.error(request, "你已无邀请权限，未发送邀请。")
+        return _return_to_members(request, team_id)
     identifier = (request.POST.get("identifier") or "").strip()
     if not identifier:
         messages.error(request, "请输入要邀请的用户名或邮箱")
-        return redirect("totp:teams")
+        return _return_to_members(request, team_id)
 
-    target_user = (
-        UserModel.objects.filter(username__iexact=identifier).first()
-        or UserModel.objects.filter(email__iexact=identifier).first()
-    )
-    if not target_user:
-        messages.error(request, "未找到对应的用户")
-        return redirect("totp:teams")
+    matches = list(UserModel.objects.filter(
+        Q(username__iexact=identifier) | Q(email__iexact=identifier), is_active=True,
+    )[:2])
+    if len(matches) != 1:
+        messages.error(request, "匹配到多个账号，请使用唯一用户名" if matches else "未找到对应的用户")
+        return _return_to_members(request, team_id)
+    target_user = matches[0]
 
     desired_role = request.POST.get("role") or TeamMembership.Role.MEMBER
-    if desired_role not in dict(TeamMembership.Role.choices):
-        desired_role = TeamMembership.Role.MEMBER
+    if desired_role not in (TeamMembership.Role.MEMBER, TeamMembership.Role.ADMIN):
+        messages.error(request, "邀请角色只能是成员或管理员")
+        return _return_to_members(request, team_id)
 
-    if membership.role != TeamMembership.Role.OWNER:
-        desired_role = TeamMembership.Role.MEMBER
+    if desired_role == TeamMembership.Role.ADMIN and membership.role != TeamMembership.Role.OWNER:
+        messages.error(request, "只有团队拥有者可以邀请管理员，未发送邀请。")
+        return _return_to_members(request, team_id)
 
     team = membership.team
     existing_member = TeamMembership.objects.filter(team=team, user=target_user).first()
     if existing_member:
         messages.info(request, f"{target_user} 已在团队中")
-        return redirect("totp:teams")
+        return _return_to_members(request, team_id)
 
-    pending_invite = TeamInvitation.objects.filter(
-        team=team,
-        invitee=target_user,
-        status=TeamInvitation.Status.PENDING,
+    TeamInvitation.objects.filter(
+        Q(created_at__lte=timezone.now() - TeamInvitation.valid_for) | Q(inviter__is_active=False),
+        team=team, invitee=target_user, status=TeamInvitation.Status.PENDING,
+    ).update(status=TeamInvitation.Status.CANCELLED, responded_at=timezone.now())
+    pending_invite = TeamInvitation.objects.select_for_update().filter(
+        team=team, invitee=target_user, status=TeamInvitation.Status.PENDING,
     ).first()
     if pending_invite:
-        if membership.role == TeamMembership.Role.OWNER and pending_invite.role != desired_role:
-            old_role = pending_invite.role
-            pending_invite.role = desired_role
-            pending_invite.inviter = request.user
-            pending_invite.save(update_fields=["role", "inviter"])
-            log_team_audit(
-                team,
-                request.user,
-                TeamAudit.Action.INVITE_UPDATED,
-                target_user=target_user,
-                old_value=old_role,
-                new_value=desired_role,
-                metadata={"invitation_id": pending_invite.id},
-            )
-            messages.success(request, f"已更新对 {target_user} 的邀请角色")
-        else:
+        if membership.role != TeamMembership.Role.OWNER or pending_invite.role == desired_role:
             messages.info(request, f"已存在发送给 {target_user} 的待确认邀请")
-        return redirect("totp:teams")
+            return _return_to_members(request, team_id)
+        # 邀请角色改变后必须重新确认，旧页面上的加入、拒绝和撤回均只针对原邀请。
+        pending_invite.status = TeamInvitation.Status.CANCELLED
+        pending_invite.responded_at = timezone.now()
+        pending_invite.save(update_fields=["status", "responded_at"])
 
     invitation = TeamInvitation.objects.create(
         team=team,
@@ -432,45 +322,65 @@ def team_add_member(request, team_id: int):
     log_team_audit(
         team,
         request.user,
-        TeamAudit.Action.INVITE_SENT,
+        TeamAudit.Action.INVITE_UPDATED if pending_invite else TeamAudit.Action.INVITE_SENT,
         target_user=target_user,
-        old_value="",
+        old_value=pending_invite.role if pending_invite else "",
         new_value=desired_role,
         metadata={"invitation_id": invitation.id},
     )
-    messages.success(request, f"已向 {target_user} 发送团队邀请，等待对方确认")
-    return redirect("totp:teams")
+    if pending_invite:
+        messages.success(request, f"已更新对 {target_user} 的邀请角色，旧邀请已失效。")
+    else:
+        messages.success(request, f"已向 {target_user} 发送团队邀请，等待对方确认")
+    return _return_to_members(request, team_id)
+
+
+def _end_delegated_access(member):
+    """收回该成员在当前团队发出的授权，保留历史记录。"""
+    now = timezone.now()
+    links = OneTimeLink.active.filter(entry__team_id=member.team_id, created_by_id=member.user_id)
+    pending = TeamInvitation.objects.filter(
+        team_id=member.team_id, inviter_id=member.user_id, status=TeamInvitation.Status.PENDING,
+    )
+    shares = TOTPEntry.shared_teams.through.objects.filter(team_id=member.team_id, totpentry__user_id=member.user_id)
+    TOTPEntry.objects.filter(pk__in=shares.values("totpentry_id")).update(updated_at=now)
+    return {
+        "revoked_shares": shares.delete()[0],
+        "revoked_links": links.update(revoked_at=now),
+        "cancelled_invites": pending.update(status=TeamInvitation.Status.CANCELLED, responded_at=now),
+    }
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_update_member_role(request, team_id: int, member_id: int):
     membership = _get_team_membership(request.user, team_id, require_manage=True)
     if membership.role != TeamMembership.Role.OWNER:
         messages.error(request, "只有团队拥有者可以调整角色")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
-    target = get_object_or_404(
-        TeamMembership.objects.select_related("user"),
-        pk=member_id,
-        team=membership.team,
-    )
+    target = TeamMembership.objects.select_for_update().select_related("user").filter(
+        pk=member_id, team=membership.team,
+    ).first()
+    if not target:
+        messages.info(request, "该成员已不在团队中，成员列表已更新。")
+        return _return_to_members(request, team_id)
     if target.role == TeamMembership.Role.OWNER:
         messages.error(request, "无法修改拥有者的角色")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
-    new_role = request.POST.get("role") or TeamMembership.Role.MEMBER
-    if new_role not in dict(TeamMembership.Role.choices):
-        new_role = TeamMembership.Role.MEMBER
-    if new_role == TeamMembership.Role.OWNER:
-        messages.error(request, "暂不支持直接委任新的拥有者")
-        return redirect("totp:teams")
+    new_role = request.POST.get("role")
+    if new_role not in (TeamMembership.Role.MEMBER, TeamMembership.Role.ADMIN):
+        messages.error(request, "只能设为成员或管理员")
+        return redirect("totp:team_home", team_id)
 
     if target.role == new_role:
         messages.info(request, "角色未发生变化")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     old_role = target.role
+    changes = _end_delegated_access(target) if new_role == TeamMembership.Role.MEMBER else {}
     target.role = new_role
     target.save(update_fields=["role"])
     log_team_audit(
@@ -480,46 +390,72 @@ def team_update_member_role(request, team_id: int, member_id: int):
         target_user=target.user,
         old_value=old_role,
         new_value=new_role,
-        metadata={"membership_id": target.id},
+        metadata={"membership_id": target.id, **changes},
     )
     messages.success(request, f"{target.user} 的角色已更新")
-    return redirect("totp:teams")
+    return _return_to_members(request, team_id)
+
+
+def _return_to_members(request, team_id):
+    url = reverse("totp:team_home", args=[team_id])
+    params = {key: request.GET[key] for key in ("q", "page") if request.GET.get(key)}
+    return redirect(f"{url}?{urlencode(params)}#members" if params else url)
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_remove_member(request, team_id: int, member_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=False)
-    target = get_object_or_404(
-        TeamMembership.objects.select_related("user"),
-        pk=member_id,
-        team=membership.team,
-    )
+    leaving = request.POST.get("action") == "leave"
+    try:
+        membership = _get_team_membership(request.user, team_id)
+    except Http404:
+        if not leaving:
+            raise
+        # 管理员可能在退出确认期间先移除了本人。
+        messages.info(request, "你已不在该团队中。")
+        return redirect(f"{reverse('totp:list')}?space=personal")
 
+    if leaving and membership.pk != member_id:
+        messages.info(request, "成员身份已变化，请重新确认。")
+        return _return_to_members(request, team_id)
+    target = TeamMembership.objects.select_for_update().select_related("user").filter(
+        pk=member_id, team=membership.team,
+    ).first()
+    if not target:
+        messages.info(request, "该成员已不在团队中，成员列表已更新。")
+        return _return_to_members(request, team_id)
     if target.role == TeamMembership.Role.OWNER:
         messages.error(request, "无法移除团队拥有者")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     if target.user_id == request.user.id:
+        if request.POST.get("previous_role", target.role) != target.role:
+            messages.warning(request, "你的角色已变化，请核对后再退出。")
+            return _return_to_members(request, team_id)
         _cleanup_team_asset_user_roles(team=membership.team, user_id=request.user.id)
         log_team_audit(
             membership.team,
             request.user,
             TeamAudit.Action.MEMBER_LEFT,
             target_user=request.user,
-            metadata={"membership_id": target.id},
+            metadata={"membership_id": target.id, **_end_delegated_access(target)},
         )
         target.delete()
         messages.success(request, "已退出团队")
-        return redirect("totp:teams")
+        return redirect(f"{reverse('totp:list')}?space=personal")
 
     if membership.role not in TEAM_MANAGER_ROLES:
         messages.error(request, "只有团队管理员或拥有者可以移除其他成员")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
 
     if membership.role != TeamMembership.Role.OWNER and target.role != TeamMembership.Role.MEMBER:
         messages.error(request, "管理员只能移除普通成员")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
+
+    if request.POST.get("previous_role", target.role) != target.role:
+        messages.info(request, "成员角色已变化，请核对后再移除。")
+        return _return_to_members(request, team_id)
 
     _cleanup_team_asset_user_roles(team=membership.team, user_id=target.user_id)
     log_team_audit(
@@ -528,57 +464,69 @@ def team_remove_member(request, team_id: int, member_id: int):
         TeamAudit.Action.MEMBER_REMOVED,
         target_user=target.user,
         old_value=target.role,
-        metadata={"membership_id": target.id},
+        metadata={"membership_id": target.id, **_end_delegated_access(target)},
     )
     target.delete()
     messages.success(request, f"{target.user} 已被移出团队")
-    return redirect("totp:teams")
+    return _return_to_members(request, team_id)
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_invitation_accept(request, invitation_id: int):
     invitation = get_object_or_404(
-        TeamInvitation.objects.select_related("team"),
+        TeamInvitation.objects.select_for_update().select_related("team"),
         pk=invitation_id,
         invitee=request.user,
-        status=TeamInvitation.Status.PENDING,
     )
+    if not invitation.is_pending:
+        messages.info(request, "此邀请已失效或已处理，请查看最新邀请。")
+        return redirect("totp:teams")
 
-    with transaction.atomic():
-        membership, created = TeamMembership.objects.get_or_create(
-            team=invitation.team,
-            user=request.user,
-            defaults={"role": invitation.role},
-        )
-        if not created and membership.role != invitation.role and invitation.role != TeamMembership.Role.MEMBER:
-            membership.role = invitation.role
-            membership.save(update_fields=["role"])
-        invitation.status = TeamInvitation.Status.ACCEPTED
-        invitation.responded_at = timezone.now()
-        invitation.save(update_fields=["status", "responded_at"])
+    allowed = {TeamMembership.Role.MEMBER, TeamMembership.Role.ADMIN}
+    inviter = invitation.team.get_membership(invitation.inviter)
+    if (
+        invitation.role not in allowed
+        or not invitation.inviter.is_active
+        or not inviter
+        or not inviter.can_manage_entries
+        or (invitation.role == TeamMembership.Role.ADMIN and inviter.role != TeamMembership.Role.OWNER)
+    ):
+        messages.error(request, "邀请权限已失效，请联系团队拥有者重新邀请")
+        return redirect("totp:teams")
+
+    membership, joined = TeamMembership.objects.get_or_create(
+        team=invitation.team, user=request.user, defaults={"role": invitation.role},
+    )
+    invitation.status = TeamInvitation.Status.ACCEPTED
+    invitation.responded_at = timezone.now()
+    invitation.save(update_fields=["status", "responded_at"])
 
     log_team_audit(
         invitation.team,
         request.user,
         TeamAudit.Action.INVITE_ACCEPTED,
         target_user=request.user,
-        new_value=invitation.role,
+        new_value=membership.role,
         metadata={"invitation_id": invitation.id},
     )
-    messages.success(request, f"已加入 {invitation.team.name}")
-    return redirect("totp:teams")
+    messages.success(request, f"已加入 {invitation.team.name}" if joined else f"你已经是 {invitation.team.name} 的成员")
+    return redirect(f"{reverse('totp:list')}?space=team:{invitation.team_id}")
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_invitation_decline(request, invitation_id: int):
     invitation = get_object_or_404(
-        TeamInvitation.objects.select_related("team"),
+        TeamInvitation.objects.select_for_update().select_related("team"),
         pk=invitation_id,
         invitee=request.user,
-        status=TeamInvitation.Status.PENDING,
     )
+    if not invitation.is_pending:
+        messages.info(request, "邀请已过期或已处理。")
+        return redirect("totp:teams")
     invitation.status = TeamInvitation.Status.DECLINED
     invitation.responded_at = timezone.now()
     invitation.save(update_fields=["status", "responded_at"])
@@ -596,15 +544,18 @@ def team_invitation_decline(request, invitation_id: int):
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_invitation_cancel(request, invitation_id: int):
     invitation = get_object_or_404(
-        TeamInvitation.objects.select_related("team"),
+        TeamInvitation.objects.select_for_update().select_related("team"),
         pk=invitation_id,
     )
-    _get_team_membership(request.user, invitation.team_id, require_manage=True)
+    manager = _get_team_membership(request.user, invitation.team_id, require_manage=True)
+    if invitation.role == TeamMembership.Role.ADMIN and manager.role != TeamMembership.Role.OWNER:
+        raise Http404
     if not invitation.is_pending:
         messages.info(request, "该邀请已处理")
-        return redirect("totp:teams")
+        return _return_to_members(request, invitation.team_id)
     invitation.status = TeamInvitation.Status.CANCELLED
     invitation.responded_at = timezone.now()
     invitation.save(update_fields=["status", "responded_at"])
@@ -617,68 +568,77 @@ def team_invitation_cancel(request, invitation_id: int):
         metadata={"invitation_id": invitation.id},
     )
     messages.success(request, "已取消邀请")
-    return redirect("totp:teams")
+    return _return_to_members(request, invitation.team_id)
 
 
-@login_required
-def team_audit(request, team_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=True)
-    team = membership.team
-    high_risk_actions = [
-        TeamAudit.Action.LINKS_REVOKED_ALL,
-        TeamAudit.Action.MEMBER_ROLE_CHANGED,
-        TeamAudit.Action.MEMBER_REMOVED,
-        TeamAudit.Action.INVITE_SENT,
-        TeamAudit.Action.INVITE_UPDATED,
-        TeamAudit.Action.INVITE_CANCELLED,
-    ]
+ROLE_AUDIT_ACTIONS = (
+    TeamAudit.Action.INVITE_SENT, TeamAudit.Action.INVITE_UPDATED, TeamAudit.Action.INVITE_ACCEPTED,
+    TeamAudit.Action.INVITE_DECLINED, TeamAudit.Action.INVITE_CANCELLED,
+    TeamAudit.Action.MEMBER_ROLE_CHANGED, TeamAudit.Action.MEMBER_REMOVED,
+)
 
-    action = (request.GET.get("action") or "").strip()
-    q = (request.GET.get("q") or "").strip()
-    actor_raw = (request.GET.get("actor") or "").strip()
-    target_raw = (request.GET.get("target") or "").strip()
-    risk = (request.GET.get("risk") or "").strip()
-    days_raw = (request.GET.get("days") or "").strip()
 
-    queryset = TeamAudit.objects.filter(team=team).select_related("actor", "target_user")
-    base_count = TeamAudit.objects.filter(team=team).count()
-    if risk == "high":
-        queryset = queryset.filter(action__in=high_risk_actions)
-    days_value = None
-    if days_raw.isdigit():
-        days_value = int(days_raw)
-        if days_value not in (7, 30, 90):
-            days_value = None
-    if days_value:
-        since = timezone.now() - timedelta(days=days_value)
-        queryset = queryset.filter(created_at__gte=since)
-    if action and action in dict(TeamAudit.Action.choices):
-        queryset = queryset.filter(action=action)
-    if actor_raw:
-        try:
-            queryset = queryset.filter(actor_id=int(actor_raw))
-        except (TypeError, ValueError):
-            pass
-    if target_raw:
-        try:
-            queryset = queryset.filter(target_user_id=int(target_raw))
-        except (TypeError, ValueError):
-            pass
+def _filtered_audits(team, params):
+    """审计列表与 CSV 使用同一套筛选条件。"""
+    filters = {key: params.get(key, "").strip() for key in ("action", "q", "actor", "target", "risk", "days")}
+    queryset = TeamAudit.objects.filter(team=team).select_related("actor", "target_user").order_by("-created_at", "-pk")
+    if filters["risk"] == "high":
+        queryset = queryset.filter(action__in=HIGH_RISK_ACTIONS)
+    if filters["days"] in {"7", "30", "90"}:
+        queryset = queryset.filter(created_at__gte=timezone.now() - timedelta(days=int(filters["days"])))
+    else:
+        filters["days"] = ""
+    if filters["action"] in TeamAudit.Action.values:
+        queryset = queryset.filter(action=filters["action"])
+    for key, field in (("actor", "actor_id"), ("target", "target_user_id")):
+        value = filters[key]
+        if value.isdecimal() and len(value) <= 19 and int(value) < 2**63:
+            queryset = queryset.filter(**{field: int(value)})
+    q = filters["q"]
     if q:
-        queryset = queryset.filter(
+        match = (
             Q(actor__username__icontains=q)
             | Q(actor__email__icontains=q)
             | Q(target_user__username__icontains=q)
             | Q(target_user__email__icontains=q)
             | Q(old_value__icontains=q)
             | Q(new_value__icontains=q)
+            | Q(action__in=[key for key, label in TeamAudit.Action.choices if q in label])
         )
+        roles = [key for key, label in TeamMembership.Role.choices if q in label]
+        if roles:
+            match |= Q(action__in=ROLE_AUDIT_ACTIONS) & (Q(old_value__in=roles) | Q(new_value__in=roles))
+        if q in "未归属":
+            match |= Q(action=TeamAudit.Action.ASSET_CHANGED) & (Q(old_value="") | Q(new_value=""))
+        queryset = queryset.filter(match)
 
+    return queryset, filters
+
+
+@login_required
+@never_cache
+def team_audit(request, team_id: int):
+    membership = _get_team_membership(request.user, team_id, require_manage=True)
+    team = membership.team
+    queryset, filters = _filtered_audits(team, request.GET)
+    action, q, risk = filters["action"], filters["q"], filters["risk"]
+    actor_raw, target_raw = filters["actor"], filters["target"]
+    days_value = int(filters["days"]) if filters["days"] else None
+    totals = team.audits.aggregate(
+        total=Count("pk"), latest=Max("pk"), high=Count("pk", filter=Q(action__in=HIGH_RISK_ACTIONS)),
+    )
     paginator = Paginator(queryset, 30)
     page_obj = paginator.get_page(request.GET.get("page"))
+    roles = dict(TeamMembership.Role.choices)
     for record in page_obj.object_list:
         record.metadata_text = json.dumps(record.metadata or {}, ensure_ascii=False)
         record.ui_meta = _team_audit_ui_meta(record.action)
+        if record.action in ROLE_AUDIT_ACTIONS:
+            record.old_value = roles.get(record.old_value, record.old_value)
+            record.new_value = roles.get(record.new_value, record.new_value)
+        elif record.action == TeamAudit.Action.ASSET_CHANGED:
+            record.old_value = record.old_value or "未归属"
+            record.new_value = record.new_value or "未归属"
     actor_options = (
         TeamAudit.objects.filter(team=team, actor__isnull=False)
         .values("actor_id", "actor__username", "actor__email")
@@ -780,7 +740,8 @@ def team_audit(request, team_id: int):
             "membership": membership,
             "page_obj": page_obj,
             "records": page_obj.object_list,
-            "base_count": base_count,
+            "base_count": totals["total"],
+            "latest_audit": totals["latest"] or 0,
             "filtered_count": paginator.count,
             "action_choices": TeamAudit.Action.choices,
             "selected_action": action,
@@ -798,7 +759,7 @@ def team_audit(request, team_id: int):
             "days": days_value or "",
             "filter_chips": filter_chips,
             "quick_links": quick_links,
-            "high_risk_count": TeamAudit.objects.filter(team=team, action__in=high_risk_actions).count(),
+            "high_risk_count": totals["high"],
             "active_filter_count": len(filter_chips),
         },
     )
@@ -811,69 +772,10 @@ def team_audit_export(request, team_id: int):
     membership = _get_team_membership(request.user, team_id, require_manage=True)
     team = membership.team
 
-    action = (request.GET.get("action") or "").strip()
-    q = (request.GET.get("q") or "").strip()
-    actor_raw = (request.GET.get("actor") or "").strip()
-    target_raw = (request.GET.get("target") or "").strip()
-    risk = (request.GET.get("risk") or "").strip()
-    days_raw = (request.GET.get("days") or "").strip()
-
-    queryset = (
-        TeamAudit.objects.filter(team=team)
-        .select_related("actor", "target_user")
-        .only(
-            "created_at",
-            "action",
-            "actor_id",
-            "actor__username",
-            "target_user_id",
-            "target_user__username",
-            "old_value",
-            "new_value",
-            "metadata",
-        )
+    queryset, _ = _filtered_audits(team, request.GET)
+    queryset = queryset.only(
+        "created_at", "action", "actor__username", "target_user__username", "old_value", "new_value", "metadata",
     )
-    if risk == "high":
-        queryset = queryset.filter(
-            action__in=[
-                TeamAudit.Action.LINKS_REVOKED_ALL,
-                TeamAudit.Action.MEMBER_ROLE_CHANGED,
-                TeamAudit.Action.MEMBER_REMOVED,
-                TeamAudit.Action.INVITE_SENT,
-                TeamAudit.Action.INVITE_UPDATED,
-                TeamAudit.Action.INVITE_CANCELLED,
-            ]
-        )
-    days_value = None
-    if days_raw.isdigit():
-        days_value = int(days_raw)
-        if days_value not in (7, 30, 90):
-            days_value = None
-    if days_value:
-        since = timezone.now() - timedelta(days=days_value)
-        queryset = queryset.filter(created_at__gte=since)
-    if action and action in dict(TeamAudit.Action.choices):
-        queryset = queryset.filter(action=action)
-    if actor_raw:
-        try:
-            queryset = queryset.filter(actor_id=int(actor_raw))
-        except (TypeError, ValueError):
-            pass
-    if target_raw:
-        try:
-            queryset = queryset.filter(target_user_id=int(target_raw))
-        except (TypeError, ValueError):
-            pass
-    if q:
-        queryset = queryset.filter(
-            Q(actor__username__icontains=q)
-            | Q(actor__email__icontains=q)
-            | Q(target_user__username__icontains=q)
-            | Q(target_user__email__icontains=q)
-            | Q(old_value__icontains=q)
-            | Q(new_value__icontains=q)
-        )
-
     export_limit = 20000
     total_count = queryset.count()
     filename = timezone.now().strftime(f"team-audit-{team.id}-%Y%m%d-%H%M%S.csv")
@@ -903,19 +805,19 @@ def team_audit_export(request, team_id: int):
                 "",
             ]
         )
-    for idx, record in enumerate(queryset.order_by("-created_at").iterator(chunk_size=1000)):
+    for idx, record in enumerate(queryset.iterator(chunk_size=1000)):
         if idx >= export_limit:
             break
         actor_label = record.actor.username if record.actor_id else "系统"
         target_label = record.target_user.username if record.target_user_id else ""
         writer.writerow(
             [
-                record.created_at.strftime("%Y-%m-%d %H:%M:%S"),
+                timezone.localtime(record.created_at).strftime("%Y-%m-%d %H:%M:%S"),
                 record.get_action_display(),
-                actor_label,
-                target_label,
-                record.old_value,
-                record.new_value,
+                csv_text(actor_label),
+                csv_text(target_label),
+                csv_text(record.old_value),
+                csv_text(record.new_value),
                 json.dumps(record.metadata or {}, ensure_ascii=False),
             ]
         )
@@ -924,6 +826,7 @@ def team_audit_export(request, team_id: int):
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_revoke_all_share_links(request, team_id: int):
     membership = _get_team_membership(request.user, team_id, require_manage=True)
     team = membership.team
@@ -931,12 +834,15 @@ def team_revoke_all_share_links(request, team_id: int):
         messages.info(request, "为保障安全，请先确认密码后再执行此操作")
         return _reauth_redirect(request)
 
+    if "revision" in request.POST and request.POST["revision"] != _team_active_link_panel_stats(team=team)["link_revision"]:
+        messages.warning(request, "有效链接已变化，请重新核对后再撤销。")
+        return redirect(f"{reverse('totp:team_home', args=[team.pk])}?security=1")
     now = timezone.now()
     queryset = OneTimeLink.active.filter(entry__team=team)
     updated = queryset.update(revoked_at=now)
     if not updated:
         messages.info(request, "当前没有需要撤销的有效分享链接")
-        return redirect("totp:teams")
+        return redirect("totp:team_home", team_id)
     log_team_audit(
         team,
         request.user,
@@ -944,4 +850,138 @@ def team_revoke_all_share_links(request, team_id: int):
         metadata={"count": updated},
     )
     messages.success(request, f"已撤销 {updated} 条有效分享链接")
-    return redirect("totp:teams")
+    return redirect("totp:team_home", team_id)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def team_share(request):
+    """共享验证码的使用权，不移动、复制密钥或授予外部分享权限。"""
+    ajax = request.headers.get("X-Requested-With") == "fetch"
+    if request.headers.get("X-List-Viewer", str(request.user.pk)) != str(request.user.pk):
+        raise Http404
+    action = request.POST.get("action")
+    if action not in {"share", "revoke"}:
+        raise Http404
+    team_id = request.POST.get("team_id", "")
+    entry_id = request.POST.get("entry_id", "")
+    if any(not v.isdecimal() or len(v) > 19 or not 0 < int(v) < 2**63 for v in (team_id, entry_id)):
+        raise Http404
+    membership = get_object_or_404(
+        TeamMembership.objects.select_for_update().select_related("team"),
+        team_id=int(team_id), user=request.user, role__in=TEAM_MANAGER_ROLES, team__dissolved_at=None,
+    )
+    team = membership.team
+    entries = TOTPEntry.objects.select_for_update().filter(team__isnull=True)
+    if action == "share":
+        entries = entries.filter(user=request.user)
+    else:
+        entries = entries.filter(shared_teams=team)
+    params = {k: request.GET[k] for k in ("page", "q", "asset", "group") if request.GET.get(k)}
+    params["space"] = f"team:{team.pk}" if request.GET.get("space") == f"team:{team.pk}" else "personal"
+    back = f"{reverse('totp:list')}?{urlencode(params)}"
+
+    def result(message, level=messages.SUCCESS):
+        if ajax:
+            conflict = level == messages.WARNING
+            return JsonResponse({"ok": not conflict, "message": message}, status=409 if conflict else 200)
+        messages.add_message(request, level, message)
+        return redirect(back)
+
+    entry = entries.filter(pk=int(entry_id)).first()
+    if entry is None:
+        if action == "revoke":
+            return result("此共享已失效。", messages.INFO)
+        raise Http404
+    if not _has_recent_reauth(request):
+        messages.info(request, "请先验证身份，再确认共享范围。")
+        if ajax:
+            return _reauth_json(request)
+        return _reauth_redirect(request, next_url=back)
+    version = entry.updated_at.isoformat()
+    if request.POST.get("version", "" if ajax else version) != version:
+        return result("账号信息已变化，请重新核对共享范围。", messages.WARNING)
+    if action == "share":
+        if entry.shared_teams.filter(pk=team.pk).exists():
+            return result("该账号已共享给此团队。", messages.INFO)
+        entry.shared_teams.add(team)
+        event = TeamAudit.Action.ACCOUNT_SHARED
+        message = f"已共享给「{team.name}」全体成员。"
+    else:
+        entry.shared_teams.remove(team)
+        event = TeamAudit.Action.ACCOUNT_UNSHARED
+        message = f"已取消对「{team.name}」的共享。"
+    # 多对多变更不会自动更新账号版本。使其他设备上未提交的旧确认失效。
+    entry.save(update_fields=["updated_at"])
+    log_team_audit(team, request.user, event, target_user=entry.user,
+                   new_value=entry.name, metadata={"entry_id": entry.pk})
+    return result(message)
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def team_ownership(request, team_id):
+    """所有权变更和解散均须由当前所有者在重新验证后明确确认。"""
+    team = get_object_or_404(Team.objects.select_for_update(), pk=team_id, owner=request.user, dissolved_at=None)
+    members = team.memberships.select_for_update()
+    owner = get_object_or_404(members, user=request.user, role=TeamMembership.Role.OWNER)
+    action = request.POST.get("action")
+    if action not in {"transfer", "dissolve"}:
+        raise Http404
+    back = reverse("totp:team_home", args=[team.pk])
+    if not _has_recent_reauth(request):
+        return _reauth_redirect(request, next_url=back)
+    # 同一人可能在另一端转出团队后又接回，旧页面的确认不再有效。
+    version = team.updated_at.isoformat()
+    if request.POST.get("team_version", version) != version:
+        messages.warning(request, "团队信息已变化，未执行操作。请核对后重新确认。")
+        return redirect(back)
+    if action == "transfer":
+        member_id = request.POST.get("member_id", "")
+        if not member_id.isdecimal() or len(member_id) > 19 or int(member_id) >= 2**63:
+            raise Http404
+        target = members.exclude(pk=owner.pk).filter(pk=int(member_id), user__is_active=True).first()
+        if not target:
+            messages.warning(request, "接收人已不在团队或账号不可用，未转让团队。")
+            return redirect(back)
+        if (request.POST.get("recipient", target.user.username) != target.user.username
+                or request.POST.get("previous_role", target.role) != target.role):
+            messages.warning(request, "接收人信息已变化，请核对后再转让。")
+            return redirect(back)
+        try:
+            with transaction.atomic():
+                team.owner = target.user
+                team.save(update_fields=["owner", "updated_at"])
+        except IntegrityError:
+            messages.error(request, "对方已拥有同名团队，请先修改团队名称。")
+            return redirect(back)
+        owner.role = TeamMembership.Role.ADMIN
+        owner.save(update_fields=["role"])
+        target.role = TeamMembership.Role.OWNER
+        target.save(update_fields=["role"])
+        team.invitations.filter(status=TeamInvitation.Status.PENDING, role=TeamMembership.Role.ADMIN).update(
+            status=TeamInvitation.Status.CANCELLED, responded_at=timezone.now(),
+        )
+        log_team_audit(team, request.user, TeamAudit.Action.TRANSFERRED, target_user=target.user)
+        messages.success(request, f"已将团队转让给 {target.user.username}，你现在是管理员。")
+        return redirect(back)
+
+    if request.POST.get("confirm_name", "").strip() != team.name:
+        messages.error(request, "团队名称不匹配，未解散团队。")
+        return redirect(back)
+    now = timezone.now()
+    links = OneTimeLink.active.filter(entry__team=team).update(revoked_at=now)
+    team.invitations.filter(status=TeamInvitation.Status.PENDING).update(
+        status=TeamInvitation.Status.CANCELLED, responded_at=now,
+    )
+    log_team_audit(team, request.user, TeamAudit.Action.DISSOLVED,
+                   metadata={"members": members.count(), "revoked_links": links})
+    team.shared_entries.update(updated_at=now)
+    team.shared_entries.clear()
+    team.memberships.all().delete()
+    team.dissolved_at = now
+    team.save(update_fields=["dissolved_at", "updated_at"])
+    messages.success(request, "团队已解散，成员访问与分享链接已撤销。")
+    return redirect(f"{reverse('totp:list')}?space=personal")

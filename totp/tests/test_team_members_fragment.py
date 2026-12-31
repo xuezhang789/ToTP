@@ -5,7 +5,7 @@ from django.urls import reverse
 from totp.models import Team, TeamMembership
 
 
-class TeamMembersFragmentTests(TestCase):
+class TeamMembersPageTests(TestCase):
     def setUp(self):
         User = get_user_model()
         self.owner = User.objects.create_user("owner_frag", password="pass", email="owner_frag@example.com")
@@ -15,9 +15,9 @@ class TeamMembersFragmentTests(TestCase):
             user = User.objects.create_user(f"u{i:02d}", password="pass", email=f"u{i:02d}@example.com")
             TeamMembership.objects.create(team=self.team, user=user, role=TeamMembership.Role.MEMBER)
 
-    def test_members_fragment_paginates(self):
+    def test_members_page_paginates(self):
         self.client.force_login(self.owner)
-        url = reverse("totp:team_tab_fragment", args=[self.team.id, "members"])
+        url = reverse("totp:team_home", args=[self.team.id])
         res = self.client.get(url)
         self.assertEqual(res.status_code, 200)
         html = res.content.decode("utf-8")
@@ -29,9 +29,9 @@ class TeamMembersFragmentTests(TestCase):
         html2 = res2.content.decode("utf-8")
         self.assertIn("上一页", html2)
 
-    def test_members_fragment_filters_by_query(self):
+    def test_members_page_filters_by_query(self):
         self.client.force_login(self.owner)
-        url = reverse("totp:team_tab_fragment", args=[self.team.id, "members"])
+        url = reverse("totp:team_home", args=[self.team.id])
         res = self.client.get(url + "?q=u01")
         self.assertEqual(res.status_code, 200)
         html = res.content.decode("utf-8")

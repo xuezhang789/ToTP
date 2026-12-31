@@ -1,496 +1,140 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block title %}{{ team.name }} - 团队空间{% endblock %}
-
+{% block title %}团队成员{% endblock %}
 {% block content %}
-{% with attention_count=active_share_links|add:pending_invites_count|add:unassigned_entries_count %}
-<div class="team-home">
-    <section class="team-home-header">
-        <div class="team-home-header-bar">
-            <div class="team-home-header-main">
-                <div class="team-home-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
-                    <span class="text-muted">/</span>
-                    <span class="fw-semibold">{{ team.name }}</span>
-                </div>
-                <div class="team-home-title-row">
-                    <h1 class="app-section-title mb-0 text-truncate">{{ team.name }}</h1>
-                    <div class="team-home-badge-row">
-                        <span class="badge rounded-pill bg-light text-muted fw-semibold">{{ membership.get_role_display }}</span>
-                        {% if can_manage %}
-                        <span class="badge rounded-pill bg-primary-subtle text-primary fw-semibold">可管理</span>
-                        {% endif %}
-                    </div>
-                </div>
-                <p class="team-home-summary mb-0">把成员协作、资产归档、分享治理和审计线索收进一个工作台里，先判断风险，再推进执行。</p>
-            </div>
-            <div class="team-home-header-actions">
-                <a class="btn btn-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}">
-                    <i class="bi bi-key me-1"></i> 团队密钥
-                </a>
-                <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">
-                    <i class="bi bi-diagram-3 me-1"></i> 资产目录
-                </a>
-                <button class="btn btn-outline-secondary team-action-wide" type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#teamActionsOffcanvas"
-                        aria-controls="teamActionsOffcanvas"
-                        data-team-actions-trigger="1"
-                        data-team-id="{{ team.id }}"
-                        data-team-name="{{ team.name }}"
-                        data-team-panel-url="{% url 'totp:team_actions_panel' team.id %}">
-                    <i class="bi bi-shield-exclamation me-1"></i> 治理面板
-                </button>
-            </div>
+<div class="teams-workspace" data-revision="{{ revision }}" data-role="{{ membership.role }}">
+    <header class="team-bar{% if team.name|length > 12 %} long-title{% endif %}">
+        <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}" aria-label="返回团队验证码"><i class="bi bi-chevron-left"></i></a>
+        <div class="directory-label">
+            <h1 class="app-section-title mb-0">{{ team.name }}</h1>
+            <small>{{ membership.get_role_display }}</small>
         </div>
+        {% if can_manage %}
+        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#renameTeamModal" aria-label="修改团队名称"><i class="bi bi-pencil"></i></button>
+        {% endif %}
+        <a class="btn btn-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}{% if can_manage %}&amp;modal=add{% endif %}">{% if can_manage %}添加账号{% else %}验证码{% endif %}</a>
+    </header>
+    {% if can_manage %}
+    <section class="team-directory" id="invite">
+        <h2>邀请成员</h2>
+        <form class="invite-line" method="post" action="{% url 'totp:team_add_member' team.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
+            {% csrf_token %}
+            <input class="form-control" name="identifier" placeholder="已注册的用户名或邮箱" aria-label="用户名或邮箱" autocomplete="off" required>
+            {% if membership.role == 'owner' %}
+            <select class="form-select" name="role" aria-label="邀请角色">
+                <option value="member">成员</option>
+                <option value="admin">管理员</option>
+            </select>
+            {% endif %}
+            <button class="btn btn-primary">发送邀请</button>
+        </form>
+        <p class="small text-muted mb-0 px-3 pb-3">邀请 7 天内有效。成员可使用验证码，管理员还可管理账号、分享链接和普通成员。</p>
+        {% if pending_invites %}
+        <h2>待确认邀请</h2>
+        {% for invite in pending_invites %}
+        <div class="directory-row">
+            <span class="directory-label">{{ invite.invitee.username }}<small>{{ invite.get_role_display }} · {{ invite.expires_at|date:"m-d H:i" }} 前有效</small></span>
+            <button class="btn btn-outline-secondary" type="button" data-invite="{% url 'totp:teams' %}?invite={{ invite.pk }}#invitation-{{ invite.pk }}" aria-label="复制给 {{ invite.invitee.username }} 的邀请链接" title="仅受邀账号可加入"><i class="bi bi-copy"></i>复制</button>
+            {% if membership.role == 'owner' or invite.role == 'member' %}
+            <form method="post" action="{% url 'totp:team_invitation_cancel' invite.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">{% csrf_token %}
+                <button class="btn btn-outline-secondary">撤回邀请</button>
+            </form>
+            {% endif %}
+        </div>
+        {% endfor %}
+        {% endif %}
     </section>
-
-    <div class="team-home-frame">
-        <aside class="team-home-nav">
-            <div class="team-home-nav-surface">
-                <div class="team-home-nav-body">
-                    <div class="team-section-kicker">团队导航</div>
-                    <ul class="team-home-nav-list" id="teamTabs-{{ team.id }}" role="tablist">
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link active" id="teamTab-{{ team.id }}-overview" data-bs-toggle="tab"
-                                        data-bs-target="#teamPane-{{ team.id }}-overview" type="button" role="tab"
-                                        aria-controls="teamPane-{{ team.id }}-overview" aria-selected="true">
-                                    <i class="bi bi-house-door"></i><span>概览与执行</span>
-                                </button>
-                            </li>
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link" id="teamTab-{{ team.id }}-members" data-bs-toggle="tab"
-                                        data-bs-target="#teamPane-{{ team.id }}-members" type="button" role="tab"
-                                        aria-controls="teamPane-{{ team.id }}-members" aria-selected="false">
-                                    <i class="bi bi-people"></i><span>成员与权限</span>
-                                </button>
-                            </li>
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link" id="teamTab-{{ team.id }}-assets" data-bs-toggle="tab"
-                                        data-bs-target="#teamPane-{{ team.id }}-assets" type="button" role="tab"
-                                        aria-controls="teamPane-{{ team.id }}-assets" aria-selected="false">
-                                    <i class="bi bi-diagram-3"></i><span>资产目录</span>
-                                </button>
-                            </li>
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link" id="teamTab-{{ team.id }}-audit" data-bs-toggle="tab"
-                                        data-bs-target="#teamPane-{{ team.id }}-audit" type="button" role="tab"
-                                        aria-controls="teamPane-{{ team.id }}-audit" aria-selected="false">
-                                    <i class="bi bi-journal-text"></i><span>审计记录</span>
-                                </button>
-                            </li>
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link" id="teamTab-{{ team.id }}-security" data-bs-toggle="tab"
-                                        data-bs-target="#teamPane-{{ team.id }}-security" type="button" role="tab"
-                                        aria-controls="teamPane-{{ team.id }}-security" aria-selected="false">
-                                    <i class="bi bi-shield-exclamation"></i><span>风险与下一步</span>
-                                </button>
-                            </li>
-                            <li class="team-home-nav-item" role="presentation">
-                                <button class="nav-link team-home-side-action" type="button"
-                                        data-bs-toggle="offcanvas"
-                                        data-bs-target="#teamActionsOffcanvas"
-                                        aria-controls="teamActionsOffcanvas"
-                                        data-team-actions-trigger="1"
-                                        data-team-id="{{ team.id }}"
-                                        data-team-name="{{ team.name }}"
-                                        data-team-panel-url="{% url 'totp:team_actions_panel' team.id %}">
-                                    <i class="bi bi-gear"></i><span>团队设置</span>
-                                </button>
-                            </li>
-                    </ul>
+    {% endif %}
+    <section class="team-directory" id="members">
+        <div class="member-heading">
+            <h2>团队成员 · {{ page_obj.paginator.count }}</h2>
+            {% if q or page_obj.paginator.count > 8 %}
+                {% if can_manage %}{% include 'totp/_team_search.html' with placeholder="搜索用户名或邮箱" %}
+                {% else %}{% include 'totp/_team_search.html' with placeholder="搜索用户名" %}{% endif %}
+            {% endif %}
+        </div>
+        {% for m in page_obj %}
+        <div class="directory-row" data-member-id="{{ m.id }}">
+            <div class="directory-label"><strong>{{ m.user.username }}</strong>{% if m.user_id == user.id %}（我）{% endif %}
+                {% if can_manage and m.user.email %}<small>{{ m.user.email }}</small>{% endif %}
+            </div>
+            <span class="member-role role-{{ m.role }}">{{ m.get_role_display }}</span>
+            {% if m.can_remove %}
+            <div class="dropdown">
+                <button type="button" class="btn btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" aria-label="管理 {{ m.user.username }}"><i class="bi bi-three-dots"></i></button>
+                <div class="dropdown-menu dropdown-menu-end">
+                    {% if membership.role == 'owner' %}
+                    <form method="post" action="{% url 'totp:team_member_role' team.id m.id %}?{{ request.GET.urlencode }}">
+                        {% csrf_token %}
+                        {% if m.role == 'member' %}
+                        <input type="hidden" name="role" value="admin">
+                        <button class="dropdown-item" data-confirm="允许 {{ m.user.username }} 管理密钥、分享和成员？" data-confirm-title="设为管理员" data-confirm-variant="primary">设为管理员</button>
+                        {% else %}
+                        <input type="hidden" name="role" value="member">
+                        <button class="dropdown-item" data-confirm="将 {{ m.user.username }} 设为普通成员？其个人账号共享、分享链接和待确认邀请都会撤销。">设为普通成员</button>
+                        {% endif %}
+                    </form>
+                    <form method="post" action="{% url 'totp:team_ownership' team.id %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="transfer">
+                        <input type="hidden" name="team_version" value="{{ team.updated_at.isoformat }}">
+                        <input type="hidden" name="recipient" value="{{ m.user.username }}">
+                        <input type="hidden" name="previous_role" value="{{ m.role }}">
+                        <input type="hidden" name="member_id" value="{{ m.pk }}">
+                        <button class="dropdown-item" id="transfer-{{ m.pk }}" data-confirm="将「{{ team.name }}」转让给 {{ m.user.username }}？"
+                                data-confirm-title="转让所有权" data-confirm-hint="你将成为管理员，待确认的管理员邀请会撤销。新拥有者可移除你或解散团队。" data-confirm-ok="转让">转让所有权</button>
+                    </form>
+                    {% endif %}
+                    <form method="post" action="{% url 'totp:team_remove_member' team.id m.id %}?{{ request.GET.urlencode }}">
+                        {% csrf_token %}
+                        <input type="hidden" name="previous_role" value="{{ m.role }}">
+                        <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="将失去团队访问权限，其个人账号共享、分享链接和待确认邀请都会撤销。" data-confirm-ok="移除">移除成员</button>
+                    </form>
                 </div>
             </div>
-        </aside>
-
-        <section class="team-home-main">
-            <div class="team-home-main-surface">
-                <div class="team-home-main-body">
-                    <div class="team-home-main-head">
-                        <div>
-                            <div class="team-section-kicker">工作区</div>
-                            <h2 class="team-workspace-title mb-1">概览与执行</h2>
-                            <div class="team-workspace-copy">把状态、成员、资产、安全和审计收在同一页里，避免反复跳转。</div>
-                        </div>
-                        <div class="team-workspace-signal">
-                            <span class="team-workspace-signal-label">待处理</span>
-                            <strong class="team-workspace-signal-value">{{ attention_count }}</strong>
-                            <span class="team-workspace-signal-meta">链接 {{ active_share_links }} · 邀请 {{ pending_invites_count }} · 归档 {{ unassigned_entries_count }}</span>
-                        </div>
-                    </div>
-
-                    <div class="tab-content team-home-content" id="teamTabContent-{{ team.id }}">
-                        <div class="tab-pane fade show active" id="teamPane-{{ team.id }}-overview" role="tabpanel"
-                             aria-labelledby="teamTab-{{ team.id }}-overview" tabindex="0">
-                            <div class="team-overview-focus" data-state="{% if active_share_links %}danger{% elif pending_invites_count or unassigned_entries_count %}warning{% else %}safe{% endif %}">
-                                <div class="team-overview-focus-icon">
-                                    <i class="bi {% if active_share_links %}bi-link-45deg{% elif pending_invites_count %}bi-people{% elif unassigned_entries_count %}bi-diagram-3{% else %}bi-shield-check{% endif %}"></i>
-                                </div>
-                                <div class="team-overview-focus-copy">
-                                    <div class="team-overview-focus-title">
-                                        {% if active_share_links %}
-                                        当前焦点：分享链接治理
-                                        {% elif pending_invites_count %}
-                                        当前焦点：邀请与成员确认
-                                        {% elif unassigned_entries_count %}
-                                        当前焦点：资产归档
-                                        {% else %}
-                                        当前焦点：继续保持当前状态
-                                        {% endif %}
-                                    </div>
-                                    <div class="team-overview-focus-note">
-                                        {% if active_share_links %}
-                                        高优先级：当前存在外发链接，建议优先确认范围并及时回收。
-                                        {% elif pending_invites_count %}
-                                        建议优先：先完成邀请确认，保持成员与权限状态一致。
-                                        {% elif unassigned_entries_count %}
-                                        建议优先：还有未归属密钥，先归档再继续后续工作。
-                                        {% else %}
-                                        当前风险较低，可以直接进入成员、资产或审计继续推进。
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            </div>
-
-                            <div class="team-overview-kpi-grid">
-                                <div class="team-overview-kpi" data-team-kpi="members">
-                                    <div class="team-overview-kpi-head">
-                                        <span class="team-overview-kpi-label">成员数</span>
-                                        <span class="team-overview-kpi-icon"><i class="bi bi-people"></i></span>
-                                    </div>
-                                    <div class="team-overview-kpi-value">{{ member_count }}</div>
-                                    <div class="team-overview-kpi-meta">{{ membership.get_role_display }} · {% if pending_invites_count %}待确认 {{ pending_invites_count }}{% else %}当前稳定{% endif %}</div>
-                                </div>
-                                <div class="team-overview-kpi">
-                                    <div class="team-overview-kpi-head">
-                                        <span class="team-overview-kpi-label">资产数</span>
-                                        <span class="team-overview-kpi-icon"><i class="bi bi-diagram-3"></i></span>
-                                    </div>
-                                    <div class="team-overview-kpi-value">{{ asset_total }}</div>
-                                    <div class="team-overview-kpi-meta">已归档 {{ assigned_entries_count }} / {{ entry_count }}</div>
-                                </div>
-                                <div class="team-overview-kpi" data-team-kpi="links" data-risk="{% if active_share_links %}danger{% else %}safe{% endif %}">
-                                    <div class="team-overview-kpi-head">
-                                        <span class="team-overview-kpi-label">有效分享链接</span>
-                                        <span class="team-overview-kpi-icon"><i class="bi bi-link-45deg"></i></span>
-                                    </div>
-                                    <div class="team-overview-kpi-value">{{ active_share_links }}</div>
-                                    <div class="team-overview-kpi-meta">{% if active_share_links %}需优先处理{% else %}当前稳定{% endif %}</div>
-                                </div>
-                                <div class="team-overview-kpi" data-risk="{% if attention_count %}warning{% else %}safe{% endif %}">
-                                    <div class="team-overview-kpi-head">
-                                        <span class="team-overview-kpi-label">共享密钥</span>
-                                        <span class="team-overview-kpi-icon"><i class="bi bi-key"></i></span>
-                                    </div>
-                                    <div class="team-overview-kpi-value">{{ entry_count }}</div>
-                                    <div class="team-overview-kpi-meta">{% if attention_count %}待处理 {{ attention_count }} 项{% else %}当前无待处理项{% endif %}</div>
-                                </div>
-                            </div>
-
-                            <div class="team-dashboard-grid">
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">成员与权限</div>
-                                        </div>
-                                        <button type="button" class="team-dashboard-card-link" data-open-team-tab="members" data-team-id="{{ team.id }}">查看全部</button>
-                                    </div>
-                                    <div class="team-member-preview-list">
-                                        {% for row in member_preview %}
-                                        <div class="team-member-preview-item">
-                                            <div class="team-member-preview-main">
-                                                <span class="team-member-preview-avatar">{{ row.user.username|slice:":1"|upper }}</span>
-                                                <div class="team-member-preview-copy">
-                                                    <div class="team-member-preview-name">{{ row.user.username }}</div>
-                                                    <div class="team-member-preview-meta">{{ row.get_role_display }}</div>
-                                                </div>
-                                            </div>
-                                            <span class="badge rounded-pill bg-light text-muted fw-semibold">{{ row.get_role_display }}</span>
-                                        </div>
-                                        {% endfor %}
-                                    </div>
-                                    <div class="team-dashboard-card-actions">
-                                        <button type="button" class="btn btn-primary w-100" data-open-team-tab="members" data-team-id="{{ team.id }}">
-                                            <i class="bi bi-person-plus me-1"></i> 发送邀请
-                                        </button>
-                                    </div>
-                                </div>
-
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">风险摘要</div>
-                                        </div>
-                                        <button type="button" class="team-dashboard-card-pill" data-open-team-tab="security" data-team-id="{{ team.id }}">
-                                            {{ attention_count }} 项待处理
-                                        </button>
-                                    </div>
-                                    <div class="team-risk-stack">
-                                        <div class="team-risk-item" data-state="{% if active_share_links %}danger{% else %}safe{% endif %}">
-                                            <div class="team-risk-item-title">存在未授权外发共享链接</div>
-                                            <div class="team-risk-item-meta">
-                                                {% if active_share_links %}
-                                                {{ active_share_links }} 个有效链接仍可访问，建议尽快确认范围。
-                                                {% else %}
-                                                当前没有仍在生效的外发链接。
-                                                {% endif %}
-                                            </div>
-                                        </div>
-                                        <div class="team-risk-item" data-state="{% if pending_invites_count %}warning{% else %}safe{% endif %}">
-                                            <div class="team-risk-item-title">待确认邀请与成员状态</div>
-                                            <div class="team-risk-item-meta">
-                                                {% if pending_invites_count %}
-                                                {{ pending_invites_count }} 个邀请等待确认，建议在成员页完成处理。
-                                                {% else %}
-                                                当前没有等待确认的邀请。
-                                                {% endif %}
-                                            </div>
-                                        </div>
-                                        <div class="team-risk-item" data-state="{% if unassigned_entries_count %}warning{% else %}safe{% endif %}">
-                                            <div class="team-risk-item-title">未归属密钥归档</div>
-                                            <div class="team-risk-item-meta">
-                                                {% if unassigned_entries_count %}
-                                                还有 {{ unassigned_entries_count }} 个密钥未归档，建议尽快归类。
-                                                {% else %}
-                                                当前所有密钥都已完成归档。
-                                                {% endif %}
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">最近审计记录</div>
-                                        </div>
-                                        <a class="team-dashboard-card-link" href="{% url 'totp:team_audit' team.id %}">查看全部</a>
-                                    </div>
-                                    <div class="team-activity-list">
-                                        {% for audit in recent_activity %}
-                                        <div class="team-activity-item">
-                                            <span class="team-activity-dot bg-{{ audit.ui_meta.variant }}"></span>
-                                            <div class="team-activity-copy">
-                                                <div class="team-activity-title">
-                                                    {% if audit.actor %}{{ audit.actor.username }}{% endif %} {{ audit.get_action_display }}
-                                                </div>
-                                                <div class="team-activity-meta">{{ audit.created_at|date:"Y-m-d H:i" }}</div>
-                                            </div>
-                                        </div>
-                                        {% empty %}
-                                        <div class="text-muted small">暂无记录</div>
-                                        {% endfor %}
-                                    </div>
-                                </div>
-
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">资产归档</div>
-                                        </div>
-                                        <a class="team-dashboard-card-link" href="{% url 'totp:team_assets' team.id %}">资产目录</a>
-                                    </div>
-                                    <div class="team-archive-panel">
-                                        <div class="team-archive-chart" style="--team-progress:{% if entry_count %}{% widthratio assigned_entries_count entry_count 100 %}{% else %}0{% endif %};">
-                                            <div class="team-archive-chart-inner">
-                                                <strong>{% if entry_count %}{% widthratio assigned_entries_count entry_count 100 %}{% else %}0{% endif %}%</strong>
-                                                <span>已归档</span>
-                                            </div>
-                                        </div>
-                                        <div class="team-archive-meta">
-                                            <div class="team-archive-meta-main">当前已归档 {{ assigned_entries_count }} / {{ entry_count }} 个密钥</div>
-                                            <div class="team-archive-meta-sub">未归属 {{ unassigned_entries_count }} 个，处理后会更便于后续治理。</div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">待处理事项</div>
-                                        </div>
-                                        <span class="team-dashboard-card-link-text">{{ attention_count }} 项待办</span>
-                                    </div>
-                                    <div class="team-task-list">
-                                        <div class="team-task-item" data-state="{% if active_share_links %}pending{% else %}done{% endif %}">
-                                            <i class="bi {% if active_share_links %}bi-square{% else %}bi-check2-square{% endif %}"></i>
-                                            <div>
-                                                <div class="team-task-title">回收外发链接</div>
-                                                <div class="team-task-meta">{% if active_share_links %}建议立即处理{% else %}当前已处理{% endif %}</div>
-                                            </div>
-                                        </div>
-                                        <div class="team-task-item" data-state="{% if pending_invites_count %}pending{% else %}done{% endif %}">
-                                            <i class="bi {% if pending_invites_count %}bi-square{% else %}bi-check2-square{% endif %}"></i>
-                                            <div>
-                                                <div class="team-task-title">确认新成员权限设置</div>
-                                                <div class="team-task-meta">{% if pending_invites_count %}成员页可继续处理{% else %}当前已清空{% endif %}</div>
-                                            </div>
-                                        </div>
-                                        <div class="team-task-item" data-state="{% if unassigned_entries_count %}pending{% else %}done{% endif %}">
-                                            <i class="bi {% if unassigned_entries_count %}bi-square{% else %}bi-check2-square{% endif %}"></i>
-                                            <div>
-                                                <div class="team-task-title">归档未分类密钥</div>
-                                                <div class="team-task-meta">{% if unassigned_entries_count %}进入资产目录处理{% else %}当前已完成{% endif %}</div>
-                                            </div>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                <div class="team-dashboard-card">
-                                    <div class="team-dashboard-card-head">
-                                        <div>
-                                            <div class="team-section-kicker">工作台</div>
-                                            <div class="team-dashboard-card-title">快捷操作</div>
-                                        </div>
-                                    </div>
-                                    <div class="team-quick-actions-grid">
-                                        <a class="btn btn-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}">
-                                            <i class="bi bi-key me-1"></i> 团队密钥
-                                        </a>
-                                        <button class="btn btn-outline-secondary" type="button" data-open-team-tab="security" data-team-id="{{ team.id }}">
-                                            <i class="bi bi-shield-lock me-1"></i> 权限审计
-                                        </button>
-                                        <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">
-                                            <i class="bi bi-diagram-3 me-1"></i> 批量归档
-                                        </a>
-                                        <a class="btn btn-outline-secondary" href="{% url 'totp:team_audit' team.id %}">
-                                            <i class="bi bi-download me-1"></i> 导出报告
-                                        </a>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="tab-pane fade" id="teamPane-{{ team.id }}-members" role="tabpanel"
-                             aria-labelledby="teamTab-{{ team.id }}-members" tabindex="0"
-                             data-team-tab-pane="members"
-                             data-load-url="{% url 'totp:team_tab_fragment' team.id 'members' %}">
-                            <div class="team-tab-placeholder">
-                                <div class="team-section-kicker">成员与权限</div>
-                                <div class="fw-semibold">切换到该标签页后加载成员内容。</div>
-                            </div>
-                        </div>
-
-                        <div class="tab-pane fade" id="teamPane-{{ team.id }}-assets" role="tabpanel"
-                             aria-labelledby="teamTab-{{ team.id }}-assets" tabindex="0">
-                            <div class="team-home-asset-links">
-                                <div>
-                                    <a class="team-nav-card" href="{% url 'totp:team_assets' team.id %}">
-                                        <span class="team-nav-card-icon"><i class="bi bi-diagram-3"></i></span>
-                                        <span class="team-nav-card-kicker">资产</span>
-                                        <span class="team-nav-card-title">打开资产目录</span>
-                                        <span class="team-nav-card-meta">查看资产、责任人与关联密钥。</span>
-                                    </a>
-                                </div>
-                                <div>
-                                    <a class="team-nav-card" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;asset=0">
-                                        <span class="team-nav-card-icon"><i class="bi bi-folder2-open"></i></span>
-                                        <span class="team-nav-card-kicker">归档</span>
-                                        <span class="team-nav-card-title">处理未归属密钥</span>
-                                        <span class="team-nav-card-meta">未归属 {{ unassigned_entries_count }} 个，进入后可直接归档。</span>
-                                    </a>
-                                </div>
-                            </div>
-                        </div>
-
-                        <div class="tab-pane fade" id="teamPane-{{ team.id }}-security" role="tabpanel"
-                             aria-labelledby="teamTab-{{ team.id }}-security" tabindex="0"
-                             data-team-tab-pane="security"
-                             data-load-url="{% url 'totp:team_tab_fragment' team.id 'security' %}">
-                            <div class="team-tab-placeholder">
-                                <div class="team-section-kicker">风险与下一步</div>
-                                <div class="fw-semibold">切换到该标签页后加载安全操作。</div>
-                            </div>
-                        </div>
-
-                        <div class="tab-pane fade" id="teamPane-{{ team.id }}-audit" role="tabpanel"
-                             aria-labelledby="teamTab-{{ team.id }}-audit" tabindex="0"
-                             data-team-tab-pane="audit"
-                             data-load-url="{% url 'totp:team_tab_fragment' team.id 'audit' %}">
-                            <div class="team-tab-placeholder">
-                                <div class="team-section-kicker">审计</div>
-                                <div class="fw-semibold">切换到该标签页后加载审计入口。</div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-            </div>
-        </section>
-
-        <aside class="team-home-rail-shell">
-            <div class="team-home-rail-surface">
-                    <div class="team-home-rail-header">
-                        <div>
-                            <div class="team-section-kicker">治理面板</div>
-                            <div class="team-home-rail-title">风险与操作</div>
-                        </div>
-                        <button class="btn btn-sm btn-outline-secondary" type="button"
-                                data-bs-toggle="offcanvas"
-                                data-bs-target="#teamActionsOffcanvas"
-                                aria-controls="teamActionsOffcanvas"
-                                data-team-actions-trigger="1"
-                                data-team-id="{{ team.id }}"
-                                data-team-name="{{ team.name }}"
-                                data-team-panel-url="{% url 'totp:team_actions_panel' team.id %}">
-                            全屏
-                        </button>
-                    </div>
-                    <div class="team-sidebar-body" id="teamSidebarPanel"
-                         data-team-id="{{ team.id }}"
-                         data-team-panel-url="{% url 'totp:team_actions_panel' team.id %}">
-                        <div class="text-muted small">加载中…</div>
-                    </div>
-            </div>
-        </aside>
-    </div>
+            {% endif %}
+        </div>
+        {% empty %}<p class="text-center text-muted my-4">没有匹配的成员</p>{% endfor %}
+        {% include 'totp/_pagination.html' with pagination_label='成员分页' %}
+    </section>
+    <nav class="team-tools" aria-label="团队工具">
+        <a href="{% url 'totp:team_assets' team.id %}"><i class="bi bi-folder"></i>团队资产</a>
+        {% if can_manage %}
+        <a href="{% url 'totp:list' %}?space=team:{{ team.id }}"><i class="bi bi-key"></i>管理账号</a>
+        <button type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check"></i>分享与安全</button>
+        <a href="{% url 'totp:team_audit' team.id %}"><i class="bi bi-clock-history"></i>审计记录</a>
+        {% endif %}
+    </nav>
+    {% if membership.role == 'owner' %}
+    <details class="team-directory team-danger">
+        <summary class="text-danger">解散团队</summary>
+        <form method="post" action="{% url 'totp:team_ownership' team.pk %}">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="dissolve">
+            <input type="hidden" name="team_version" value="{{ team.updated_at.isoformat }}">
+            <p>所有成员将失去访问权限，邀请与团队分享链接立即失效。团队数据和审计记录归档，个人账号保留。此操作无法自行撤销。</p>
+            <label for="confirmTeam" class="form-label">输入团队名称「{{ team.name }}」确认</label>
+            <input class="form-control" name="confirm_name" autocapitalize="off" spellcheck="false" id="confirmTeam" required autocomplete="off">
+            <button type="submit" class="btn btn-danger mt-3" id="dissolveTeam">确认解散</button>
+        </form>
+    </details>
+    {% else %}
+    <form method="post" action="{% url 'totp:team_remove_member' team.id membership.id %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="leave">
+        <input type="hidden" name="previous_role" value="{{ membership.role }}">
+        <button class="btn btn-outline-danger" data-confirm="退出「{{ team.name }}」？" data-confirm-hint="将失去团队访问权限，你的个人账号共享、分享链接和待确认邀请都会撤销。团队密钥会保留。" data-confirm-title="退出团队" data-confirm-ok="退出">退出团队</button>
+    </form>
+    {% endif %}
 </div>
-{% endwith %}
-
-<div class="offcanvas offcanvas-end" tabindex="-1" id="teamActionsOffcanvas" aria-labelledby="teamActionsOffcanvasLabel">
+{% if can_manage %}
+{% include 'totp/_team_name_modal.html' with modal_id="renameTeamModal" title="修改团队名称" %}
+<aside class="offcanvas offcanvas-end" tabindex="-1" id="teamActionsOffcanvas" aria-labelledby="securityTitle">
     <div class="offcanvas-header">
-        <h5 class="offcanvas-title" id="teamActionsOffcanvasLabel">治理与操作</h5>
+        <h2 id="securityTitle" class="fs-5 mb-0">分享与安全 · {{ team.name }}</h2>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
     </div>
-    <div class="offcanvas-body" id="teamActionsOffcanvasBody">
-        <div class="text-muted small">加载中…</div>
-    </div>
-</div>
-
-<div class="modal fade" id="renameTeamModal" tabindex="-1" aria-labelledby="renameTeamModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
-        <div class="modal-content app-modal-shell border-0 shadow">
-            <form method="post" action="" id="renameTeamForm">
-                {% csrf_token %}
-                <div class="modal-header app-modal-header">
-                    <div class="app-modal-title-wrap">
-                        <div class="app-modal-kicker">团队设置</div>
-                        <h5 class="modal-title app-modal-title" id="renameTeamModalLabel">修改团队名称</h5>
-                        <div class="app-modal-copy">团队名称会同步显示在工作台、成员列表和协作入口中。</div>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
-                </div>
-                <div class="modal-body app-modal-body">
-                    <div class="mb-3">
-                        <label class="form-label" for="renameTeamNameInput">团队名称</label>
-                        <input type="text" id="renameTeamNameInput" name="name" class="form-control" maxlength="80" required>
-                    </div>
-                </div>
-                <div class="modal-footer app-modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-                    <button class="btn btn-primary" type="submit">保存</button>
-                </div>
-            </form>
-        </div>
-    </div>
-</div>
-{% endblock %}
-
-{% block scripts %}
-{{ block.super }}
-<script src="{% static 'js/totp_teams.js' %}"></script>
+    <div {% if needs_reauth %}data-reauth="{% url 'accounts:reauth' %}"{% endif %} id="teamSidebarPanel" class="offcanvas-body" data-url="{% url 'totp:team_actions_panel' team.id %}"></div>
+</aside>
+{% endif %}
 {% endblock %}

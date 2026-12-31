@@ -3,24 +3,23 @@ from django.urls import path
 from . import api, views
 
 app_name = "totp"
-# TOTP 功能相关路由
+# 以下路径统一挂在 /totp/ 下。列表页通过 space 参数切换个人和团队空间。
 urlpatterns = [
     path("list/", views.list_view, name="list"),
+    # 团队管理、审计及按需加载的页面片段。
     path("teams/", views.teams_overview, name="teams"),
     path("teams/create/", views.team_create, name="team_create"),
+    path("teams/<int:team_id>/ownership/", views.team_ownership, name="team_ownership"),
+    path("share/team/", views.team_share, name="team_share"),
     path("teams/<int:team_id>/rename/", views.team_rename, name="team_rename"),
     path("teams/<int:team_id>/", views.team_home, name="team_home"),
     path("teams/<int:team_id>/audit/", views.team_audit, name="team_audit"),
-    path(
-        "teams/<int:team_id>/tab/<slug:tab>/",
-        views.team_tab_fragment,
-        name="team_tab_fragment",
-    ),
     path(
         "teams/<int:team_id>/panel/",
         views.team_actions_panel,
         name="team_actions_panel",
     ),
+    # 团队资产及其关联的密钥。team_id 确定团队，asset_id 确定团队内的资产。
     path("teams/<int:team_id>/assets/", views.team_assets, name="team_assets"),
     path(
         "teams/<int:team_id>/assets/options/",
@@ -51,6 +50,7 @@ urlpatterns = [
         views.team_revoke_all_share_links,
         name="team_revoke_all_share_links",
     ),
+    # 成员角色、移除操作和邀请处理。
     path(
         "teams/<int:team_id>/members/add/",
         views.team_add_member,
@@ -81,6 +81,7 @@ urlpatterns = [
         views.team_invitation_cancel,
         name="team_invitation_cancel",
     ),
+    # 添加密钥、维护个人分组及调整密钥归属。
     path("add/", views.add_entry, name="add"),
     path("group/add/", views.add_group, name="add_group"),
     path("group/<int:pk>/rename/", views.rename_group, name="rename_group"),
@@ -88,16 +89,20 @@ urlpatterns = [
     path("rename/<int:pk>/", views.rename_entry, name="rename_entry"),
     path("update-group/<int:pk>/", views.update_entry_group, name="update_group"),
     path("update-asset/<int:pk>/", views.update_entry_asset, name="update_asset"),
+    # 删除先移入回收站。批量恢复和永久删除由 trash/bulk/ 处理。
     path("delete/<int:pk>/", views.delete_entry, name="delete"),
     path("trash/", views.trash_view, name="trash"),
     path("trash/bulk/", views.trash_bulk_action, name="trash_bulk"),
     path("restore/<int:pk>/", views.restore_entry, name="restore"),
+    # 普通导入与加密备份恢复共用预览、确认写入两步流程。
     path("import/preview/", views.batch_import_preview, name="batch_import_preview"),
     path("import/apply/", views.batch_import_apply, name="batch_import_apply"),
+    # 个人空间导出，包括明文 TXT、下载引导页、加密 JSON 和离线 HTML。
     path("export/", views.export_entries, name="export"),
     path("export/download/", views.export_download, name="export_download"),
     path("export/encrypted/", views.export_encrypted_package, name="export_encrypted"),
     path("export/offline/", views.export_offline_package, name="export_offline"),
+    # 临时分享链接的审计、创建和撤销。访问链接会消耗可用查看次数。
     path(
         "share/one-time/audit/",
         views.one_time_link_audit,

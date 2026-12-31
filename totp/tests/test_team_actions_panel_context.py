@@ -18,7 +18,6 @@ class TeamActionsPanelContextTests(TestCase):
         res = self.client.get(url)
         self.assertEqual(res.status_code, 200)
         html = res.content.decode("utf-8")
-        self.assertIn(reverse("totp:team_home", args=[self.team.id]) + "?tab=members", html)
-        self.assertIn(reverse("totp:team_home", args=[self.team.id]) + "?tab=security", html)
-        self.assertIn(reverse("totp:team_home", args=[self.team.id]) + "?tab=audit", html)
-
+        self.assertIn(reverse("totp:team_home", args=[self.team.id]) + "#members", html)
+        self.assertIn(reverse("totp:one_time_team_audit", args=[self.team.id]), html)
+        self.assertIn(reverse("totp:team_audit", args=[self.team.id]), html)
