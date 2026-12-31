@@ -1,58 +1,66 @@
 {% load static %}
 <!doctype html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-csrf-cookie="{{ csrf_cookie_name }}">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <meta name="color-scheme" content="light">
-    <meta name="theme-color" content="#f3f6fc">
+    <meta name="color-scheme" content="light dark">
+    <meta name="theme-color" content="#f6f8fb" media="(prefers-color-scheme: light)">
+    <meta name="theme-color" content="#111722" media="(prefers-color-scheme: dark)">
+    <script nonce="{{ csp_nonce }}">
+        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+        function applyTheme() {
+            document.documentElement.dataset.bsTheme = systemTheme.matches ? 'dark' : 'light';
+        }
+        applyTheme();
+        systemTheme.addEventListener?.('change', applyTheme);
+    </script>
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no">
-    <title>{% block title %}TOTP 管理平台 | 个人与团队统一工作台{% endblock %}</title>
-    <meta name="keywords" content="TOTP管理平台,2FA管理,验证码工作台,团队验证码共享,一次性链接,安全审计,加密备份"/>
-    <meta name="description" content="专业的 TOTP 管理平台，支持个人与团队协同使用，统一管理验证码、共享权限、审计记录与备份恢复。"/>
+    {% if request.public_page %}
+    {% include "_public_meta.html" with page=request.public_page nonce=csp_nonce welcome=welcome only %}
+    {% else %}
+    <title>{% block title %}动态验证码{% endblock %} · totp.pro</title>
+    <meta name="robots" content="noindex, nofollow, nosnippet">
+    {% endif %}
+    <link rel="icon" type="image/svg+xml" sizes="any" href="{% url 'favicon' %}">
+    {% if welcome %}<link rel="preload" as="image" fetchpriority="high" href="{% static 'img/authenticator.svg' %}">{% endif %}
     <!-- Bootstrap CSS -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
     <link rel="dns-prefetch" href="https://cdn.jsdelivr.net">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-QWTKZyjpPEjISv5WaRU9OFeRpok6YctnYmDr5pNlyT2bRjXh0JMhjY6hW+ALEwIH" crossorigin="anonymous">
+    {% if not welcome %}
     <!-- Bootstrap Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet" integrity="sha384-XGjxtQfXaH2tnPFa9x+ruJTuLE3Aa6LhHSWRr1XeTyhezb4abCG4ccI5AkVDxqC+" crossorigin="anonymous">
+    {% endif %}
     <link rel="stylesheet" href="{% static 'css/theme.css' %}">
     <link rel="stylesheet" href="{% static 'css/mobile.css' %}" media="(max-width: 768px)">
+    {% if not welcome %}<link rel="stylesheet" href="{% static 'css/password_toggle.css' %}">{% endif %}
     {% block head %}{% endblock %}
 </head>
 <body>
 <div class="app-nav-progress" id="appNavProgress" aria-hidden="true"></div>
 {% include 'navbar.html' %}
 <main class="app-main container">
-    {% include 'messages.html' %}
+    {% block messages %}{% include 'messages.html' %}{% endblock %}
     {% block content %}{% endblock %}
 </main>
 <footer class="app-footer">
     <div class="container app-footer-shell">
-        <div class="app-footer-brand">
-            <span class="app-footer-mark"><i class="bi bi-shield-lock-fill"></i></span>
-            <div>
-                <div class="app-footer-title">TOTP 管理平台</div>
-                <p class="app-footer-copy mb-0">个人与团队统一工作台，持续管理验证码、共享与审计。</p>
-            </div>
-        </div>
-        <div class="app-footer-meta">
-            <span>&copy; {% now "Y" %} TOTP 管理平台</span>
-            <a href="{% url 'dashboard' %}" class="text-decoration-none">返回首页</a>
-        </div>
+        {% include '_footer.html' only %}
     </div>
 </footer>
+{% if not welcome or messages %}
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
+{% endif %}
+{% if not welcome %}
 <div class="toast-container position-fixed bottom-0 end-0 p-3" id="appToastContainer"></div>
 <div class="visually-hidden" id="appLiveRegion" aria-live="polite" aria-atomic="true"></div>
-<div class="modal fade" id="appConfirmModal" tabindex="-1" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
-        <div class="modal-content app-modal-shell border-0 shadow">
+<div class="modal fade" id="appConfirmModal" aria-labelledby="appConfirmTitle" aria-describedby="appConfirmMessage appConfirmHint" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content app-modal-shell">
             <div class="modal-header app-modal-header">
                 <div class="app-modal-title-wrap">
-                    <div class="app-modal-kicker">操作确认</div>
-                    <h5 class="modal-title app-modal-title" id="appConfirmTitle">请确认操作</h5>
-                    <div class="app-modal-copy">确认后将立即执行当前操作。涉及删除、导出或权限变更时，请再次核对内容。</div>
+                    <h2 class="modal-title app-modal-title" id="appConfirmTitle">请确认操作</h2>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
@@ -61,13 +69,19 @@
                 <div id="appConfirmHint" class="text-muted small mt-2 d-none"></div>
             </div>
             <div class="modal-footer app-modal-footer d-flex flex-wrap gap-2">
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="appConfirmCancelBtn">取消</button>
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal" id="appConfirmCancelBtn" data-autofocus>取消</button>
                 <button type="button" class="btn btn-danger" id="appConfirmOkBtn">确认</button>
             </div>
         </div>
     </div>
 </div>
+<script src="{% static 'js/password_toggle.js' %}"></script>
+{% endif %}
 <script src="{% static 'js/ui.js' %}"></script>
+{% if team and membership %}
+<script src="{% static 'js/totp_teams.js' %}" data-home="{% url 'totp:team_home' team.pk %}"
+        data-role="{{ membership.role }}" data-viewer="{{ user.pk }}"></script>
+{% endif %}
 {% block scripts %}{% endblock %}
 </body>
 </html>

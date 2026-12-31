@@ -1,0 +1,3 @@
+<a class="{% if navbar %}navbar-brand app-navbar-brand{% else %}app-wordmark{% endif %}"
+   {% if offline_url %}href="{{ offline_url }}" target="_blank" rel="noopener noreferrer"{% else %}href="{% url 'dashboard' %}"{% endif %}
+   aria-label="totp.pro，返回首页" title="返回首页">{% include '_brand.html' only %}{% if navbar %}<small><span>{% if welcome %}在线{% endif %}动态验证码 · </span>双重身份验证</small>{% endif %}</a>

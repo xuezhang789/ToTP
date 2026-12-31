@@ -55,7 +55,7 @@
       }
       button.disabled = true;
       button.setAttribute('aria-busy', 'true');
-      if (!button.dataset.appOriginalHtml) {
+      if (button.dataset.appOriginalHtml == null) {
         button.dataset.appOriginalHtml = button.innerHTML;
       }
       const base = label || button.dataset.appOriginalHtml || '';
@@ -70,8 +70,76 @@
     button.removeAttribute('aria-busy');
     if (button.dataset.appOriginalHtml != null) {
       button.innerHTML = button.dataset.appOriginalHtml;
+      delete button.dataset.appOriginalHtml;
     }
+    delete button.dataset.appOriginalDisabled;
   }
+
+  // 隐藏、离线及页面进入往返缓存时停止轮询，恢复时立即核对一次。
+  function appPollVisible(sync, poll = sync, intervalMs = 15000) {
+    let interval;
+    function suspend() {
+      clearInterval(interval);
+      interval = null;
+    }
+    function resume(immediate = true) {
+      if (document.hidden || !navigator.onLine || interval) return;
+      interval = setInterval(poll, intervalMs);
+      if (immediate) sync();
+    }
+    document.addEventListener('visibilitychange', () => document.hidden ? suspend() : resume());
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
+    window.addEventListener('offline', suspend);
+    window.addEventListener('online', () => {
+      if (interval) sync();
+      else resume();
+    });
+    resume(false);
+  }
+
+  // 用服务端给出的剩余时长定位截止点。后台挂起或系统时钟回拨均不会延长有效期。
+  function appCodeDeadline(ms) {
+    const wallEnd = Date.now() + ms;
+    const clockEnd = performance.now() + ms;
+    return (wall = Date.now(), clock = performance.now()) => Math.min(wallEnd - wall, clockEnd - clock);
+  }
+
+  function appCodeTimer(render, expire) {
+    let timer, remaining;
+    let previous = null;
+
+    function stop() {
+      clearTimeout(timer);
+      previous = null;
+    }
+
+    function sync() {
+      if (previous === null) return false;
+      clearTimeout(timer);
+      const ms = remaining();
+      if (!(ms > 0)) {
+        stop();
+        expire();
+        return false;
+      }
+      const seconds = Math.ceil(ms / 1000);
+      if (previous !== seconds) render(seconds);
+      previous = seconds;
+      timer = setTimeout(sync, Math.max(1, Math.ceil(ms - (seconds - 1) * 1000)));
+      return true;
+    }
+
+    function start(ms) {
+      remaining = appCodeDeadline(ms);
+      previous = 0;
+      return sync();
+    }
+
+    return { start, sync, stop };
+  }
+
+  const copyTimers = new WeakMap();
 
   function appCopyWithFeedback(
     button,
@@ -98,38 +166,28 @@
       button.dataset.appOriginalClass = button.className || '';
     }
     const value = text == null ? '' : String(text);
-    return appCopyToClipboard(value)
-      .then(() => {
-        clearClasses.forEach((cls) => button.classList.remove(cls));
-        button.classList.remove(failureClass);
-        button.classList.add(successClass);
-        button.innerHTML = successHtml;
-        if (window.appAnnounce) {
-          window.appAnnounce(successAnnounce);
-        }
-        window.setTimeout(() => {
-          button.className = button.dataset.appOriginalClass || button.className;
-          button.innerHTML = button.dataset.appOriginalHtml || button.innerHTML;
-        }, restoreMs);
-        return true;
-      })
-      .catch((err) => {
-        clearClasses.forEach((cls) => button.classList.remove(cls));
-        button.classList.remove(successClass);
-        button.classList.add(failureClass);
-        button.innerHTML = failureHtml;
-        if (toastFailure && window.appToast) {
-          window.appToast('danger', toastFailure);
-        }
-        if (window.appAnnounce) {
-          window.appAnnounce(failureAnnounce);
-        }
-        window.setTimeout(() => {
-          button.className = button.dataset.appOriginalClass || button.className;
-          button.innerHTML = button.dataset.appOriginalHtml || button.innerHTML;
-        }, Math.max(restoreMs, 1400));
-        throw err;
-      });
+    function feedback(success) {
+      clearTimeout(copyTimers.get(button));
+      clearClasses.forEach((cls) => button.classList.remove(cls));
+      button.classList.remove(success ? failureClass : successClass);
+      button.classList.add(success ? successClass : failureClass);
+      button.innerHTML = success ? successHtml : failureHtml;
+      window.appAnnounce?.(success ? successAnnounce : failureAnnounce);
+      copyTimers.set(button, setTimeout(() => {
+        button.className = button.dataset.appOriginalClass;
+        button.innerHTML = button.dataset.appOriginalHtml;
+        copyTimers.delete(button);
+      }, success ? restoreMs : Math.max(restoreMs, 1400)));
+    }
+
+    return appCopyToClipboard(value).then(() => {
+      feedback(true);
+      return true;
+    }, (err) => {
+      feedback(false);
+      if (toastFailure) window.appToast?.('danger', toastFailure);
+      throw err;
+    });
   }
 
   function appFocusFirstInvalid(form, { toastMessage = '' } = {}) {
@@ -150,7 +208,9 @@
       if (!modal) {
         return;
       }
-      const target = modal.querySelector('[data-autofocus]') || modal.querySelector('input, textarea, select, button');
+      const target = modal.querySelector('[data-autofocus]') ||
+        modal.querySelector('.modal-body input:not([type=hidden]), .modal-body select, .modal-body textarea') ||
+        modal.querySelector('.btn-close');
       appFocusElement(target, { select: true });
     });
   }
@@ -191,8 +251,9 @@
     container.appendChild(toastEl);
     const instance = new bootstrap.Toast(toastEl, { delay });
     toastEl.addEventListener('hidden.bs.toast', () => {
+      instance.dispose?.();
       toastEl.remove();
-    });
+    }, { once: true });
     instance.show();
   }
 
@@ -220,12 +281,17 @@
   }
 
   function appGetCsrfToken() {
-    const match = document.cookie.match(/(?:^|;\s*)csrftoken=([^;]+)/);
-    return match ? decodeURIComponent(match[1]) : '';
+    // 登录后令牌会轮换。旧标签页不能借用另一个账号刚收到的 Cookie 提交修改。
+    const pageToken = document.getElementById('navbarLogoutButton')?.form.elements.csrfmiddlewaretoken?.value;
+    if (pageToken) return pageToken;
+    const prefix = (document.documentElement.dataset.csrfCookie || 'csrftoken') + '=';
+    const cookie = document.cookie.split(';').map(item => item.trim()).find(item => item.startsWith(prefix));
+    return cookie ? decodeURIComponent(cookie.slice(prefix.length)) : '';
   }
 
-  function appCopyToClipboard(text) {
+  async function appCopyToClipboard(text) {
     const value = text == null ? '' : String(text);
+    if (!value) throw new Error('empty_clipboard_value');
     if (navigator.clipboard && navigator.clipboard.writeText) {
       return navigator.clipboard.writeText(value);
     }
@@ -233,15 +299,19 @@
     temp.value = value;
     temp.style.position = 'fixed';
     temp.style.opacity = '0';
-    document.body.appendChild(temp);
-    appFocusElement(temp, { select: true });
+    const focused = document.activeElement;
+    (focused?.closest('.modal') || document.body).appendChild(temp);
     try {
+      temp.focus({ preventScroll: true });
+      temp.select();
       const copied = document.execCommand('copy');
       if (!copied) {
         throw new Error('copy_command_failed');
       }
     } finally {
-      document.body.removeChild(temp);
+      temp.value = '';
+      temp.remove();
+      focused?.focus?.({ preventScroll: true });
     }
     return Promise.resolve();
   }
@@ -382,6 +452,15 @@
       return false;
     }
     form.dataset.appSubmitting = '1';
+    // 禁用提交按钮后浏览器不再提交它的 name/value，保留回收站等表单的操作类型。
+    if (submitter?.name) {
+      const value = document.createElement('input');
+      value.type = 'hidden';
+      value.name = submitter.name;
+      value.value = submitter.value;
+      value.dataset.submitValue = '1';
+      form.append(value);
+    }
     const controls = form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]');
     controls.forEach((control) => {
       if (!(control instanceof HTMLElement)) {
@@ -404,6 +483,7 @@
   function resetSubmittingForms() {
     document.querySelectorAll('form[data-app-submitting="1"]').forEach((form) => {
       delete form.dataset.appSubmitting;
+      form.querySelectorAll('[data-submit-value]').forEach(input => input.remove());
       form.querySelectorAll('[data-app-submit-managed="1"], [data-appSubmitManaged="1"]').forEach((control) => {
         if (!(control instanceof HTMLElement)) {
           return;
@@ -412,6 +492,7 @@
           appSetButtonLoading(control, false);
         } else {
           control.disabled = control.dataset.appOriginalDisabled === '1';
+          delete control.dataset.appOriginalDisabled;
         }
         control.removeAttribute('aria-disabled');
         delete control.dataset.appSubmitManaged;
@@ -586,7 +667,22 @@
   window.appNotify = appNotify;
   window.appAnnounce = appAnnounce;
   window.appFocusElement = appFocusElement;
+  document.addEventListener('change', (event) => {
+    if (event.target.id !== 'entryPage') return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('page', event.target.value);
+    for (const key of ['modal', 'remove', 'revoke']) url.searchParams.delete(key);
+    window.location.assign(url);
+  });
+  window.addEventListener('pageshow', () => {
+    const select = document.getElementById('entryPage');
+    if (select) select.value = select.querySelector('[selected]').value;
+  });
+
   window.appSetButtonLoading = appSetButtonLoading;
+  window.appPollVisible = appPollVisible;
+  window.appCodeDeadline = appCodeDeadline;
+  window.appCodeTimer = appCodeTimer;
   window.appCopyWithFeedback = appCopyWithFeedback;
   window.appFocusFirstInvalid = appFocusFirstInvalid;
   window.appGetCsrfToken = appGetCsrfToken;

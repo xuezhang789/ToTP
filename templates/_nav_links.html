@@ -1,0 +1,39 @@
+{% load static %}
+{% static 'img/welcome-icons.svg' as icons %}
+{% url 'totp:teams' as teams_url %}
+{% url 'totp:list' as personal_url %}
+{% url 'accounts:login' as login_url %}
+<ul class="navbar-nav app-navbar-nav{% if guest %} guest-nav{% else %} me-auto mb-2 mb-lg-0{% endif %}">
+    <li class="nav-item">
+        {% if guest %}
+        <a class="nav-link" href="{{ login_url }}?next={{ personal_url }}"{% if next == personal_url %} aria-current="location"{% endif %}>
+            <svg aria-hidden="true"><use href="{{ icons }}#person-lock"/></svg>个人空间
+        </a>
+        {% else %}
+        <a class="nav-link" href="{% url 'dashboard' %}"{% if current == 'dashboard' or current == 'list' %} aria-current="page"{% endif %}>
+            <i class="bi bi-stopwatch" aria-hidden="true"></i>验证码
+        </a>
+        {% endif %}
+    </li>
+    <li class="nav-item{% if not guest %} d-none d-lg-block{% endif %}">
+        <a class="nav-link" href="{% if guest %}{{ login_url }}?next={% endif %}{{ teams_url }}"
+           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' or next == teams_url %}aria-current="location"{% endif %}>
+            <svg aria-hidden="true"><use href="{{ icons }}#people"/></svg>团队空间
+        </a>
+    </li>
+    {% if external_tool_enabled %}
+    <li class="nav-item">
+        <a class="nav-link" href="{% url 'totp:external_totp_tool' %}"{% if current == 'external_totp_tool' %} aria-current="page"{% endif %}>
+            <svg aria-hidden="true"><use href="{{ icons }}#lightning-charge"/></svg>临时验证码
+        </a>
+    </li>
+    {% endif %}
+    {% if not guest %}
+    <li class="nav-item">
+        <a class="nav-link" {% if current == 'trash' %}aria-current="page"{% endif %}
+           href="{% url 'totp:trash' %}{% if selected_team or all_teams or is_team_audit or filters.space == 'team' %}?space=team{% if selected_team %}&amp;team={{ selected_team.id }}{% elif is_team_audit %}&amp;team={{ team.id }}{% endif %}{% endif %}">
+            <i class="bi bi-archive" aria-hidden="true"></i>回收站
+        </a>
+    </li>
+    {% endif %}
+</ul>

@@ -1,0 +1,3 @@
+<small class="footer-copy">© {% now "Y" %} <span>TOTP 管理平台</span></small>
+{% include '_wordmark.html' with offline_url=offline_url only %}
+<a class="footer-home" {% if offline_url %}href="{{ offline_url }}" target="_blank" rel="noopener noreferrer"{% else %}href="{% url 'dashboard' %}"{% endif %}>返回首页</a>

@@ -2,7 +2,10 @@ from django.conf import settings
 
 
 def csp_nonce(request):
-    if not getattr(settings, "CSP_ENABLED", False):
-        return {"csp_nonce": ""}
-    return {"csp_nonce": getattr(request, "csp_nonce", "")}
+    nonce = getattr(request, "csp_nonce", "") if settings.CSP_ENABLED else ""
+    return {
+        "csp_nonce": nonce,
+        "csrf_cookie_name": settings.CSRF_COOKIE_NAME,
+        "external_tool_enabled": settings.EXTERNAL_TOOL_ENABLED,
+    }
 

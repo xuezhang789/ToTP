@@ -1,53 +1,10 @@
 {% if messages %}
 <div class="app-message-stack mb-3">
     {% for message in messages %}
-    {% with tags=message.tags %}
-    {% if tags and 'error' in tags %}
-    <div class="alert alert-danger alert-dismissible fade show app-message" role="alert">
-        <div class="app-message-content">
-            <div class="app-message-icon" aria-hidden="true"><i class="bi bi-slash-circle-fill"></i></div>
-            <div class="app-message-body">
-                <div class="app-message-title">请处理以下问题</div>
-                <div class="app-message-copy">{{ message }}</div>
-            </div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="关闭"></button>
-        </div>
+    <div class="alert alert-{% if 'error' in message.tags %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} alert-dismissible show app-message" role="alert">
+        <div class="app-message-copy">{{ message }}</div>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="关闭"></button>
     </div>
-    {% elif tags and 'success' in tags %}
-    <div class="alert alert-success alert-dismissible fade show app-message" role="alert">
-        <div class="app-message-content">
-            <div class="app-message-icon" aria-hidden="true"><i class="bi bi-check-circle-fill"></i></div>
-            <div class="app-message-body">
-                <div class="app-message-title">已完成</div>
-                <div class="app-message-copy">{{ message }}</div>
-            </div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="关闭"></button>
-        </div>
-    </div>
-    {% elif tags and 'warning' in tags %}
-    <div class="alert alert-warning alert-dismissible fade show app-message" role="alert">
-        <div class="app-message-content">
-            <div class="app-message-icon" aria-hidden="true"><i class="bi bi-exclamation-triangle-fill"></i></div>
-            <div class="app-message-body">
-                <div class="app-message-title">请留意</div>
-                <div class="app-message-copy">{{ message }}</div>
-            </div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="关闭"></button>
-        </div>
-    </div>
-    {% else %}
-    <div class="alert alert-{{ message.tags|default:'info' }} alert-dismissible fade show app-message" role="alert">
-        <div class="app-message-content">
-            <div class="app-message-icon" aria-hidden="true"><i class="bi bi-info-circle-fill"></i></div>
-            <div class="app-message-body">
-                <div class="app-message-title">系统提示</div>
-                <div class="app-message-copy">{{ message }}</div>
-            </div>
-            <button type="button" class="btn-close ms-auto" data-bs-dismiss="alert" aria-label="关闭"></button>
-        </div>
-    </div>
-    {% endif %}
-    {% endwith %}
     {% endfor %}
 </div>
 {% endif %}

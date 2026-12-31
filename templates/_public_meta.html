@@ -1,0 +1,42 @@
+{% load static %}
+{% static 'img/totp-pro.png' as preview %}
+<title>{{ page.title }}</title>
+<meta name="description" content="{{ page.description }}">
+<link rel="canonical" href="{{ page.url }}">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="totp.pro">
+<meta property="og:locale" content="zh_CN">
+<meta property="og:url" content="{{ page.url }}">
+<meta property="og:title" content="{{ page.title }}">
+<meta property="og:description" content="{{ page.description }}">
+<meta property="og:image" content="{{ page.origin }}{{ preview }}">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="totp.pro 在线身份验证器">
+<meta name="twitter:card" content="summary_large_image">
+{% if welcome %}
+<meta name="robots" content="index, follow, max-image-preview:large">
+<meta name="twitter:title" content="{{ page.title }}">
+<meta name="twitter:description" content="{{ page.description }}">
+<meta name="twitter:image" content="{{ page.origin }}{{ preview }}">
+<meta name="twitter:image:alt" content="totp.pro 在线身份验证器">
+<script type="application/ld+json" nonce="{{ nonce }}">
+{
+    "@context": "https://schema.org",
+    "@type": "WebSite",
+    "name": "totp.pro",
+    "url": "{{ page.url }}",
+    "inLanguage": "zh-CN",
+    "description": "{{ page.description|escapejs }}",
+    "mainEntity": {
+        "@type": "WebApplication",
+        "name": "totp.pro",
+        "url": "{{ page.url }}",
+        "applicationCategory": "SecurityApplication",
+        "browserRequirements": "JavaScript",
+        "inLanguage": "zh-CN",
+        "featureList": ["TOTP 动态验证码生成", "多账号管理", "多设备同步", "团队验证码共享"]
+    }
+}
+</script>
+{% endif %}

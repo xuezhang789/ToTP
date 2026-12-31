@@ -1,26 +1,56 @@
 import secrets
 
 from django.conf import settings
+from django.utils.cache import patch_cache_control
+
+from .seo import public_metadata
 
 
 class CSPNonceMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
+    def process_view(self, request, view_func, view_args, view_kwargs):
+        request.public_page = public_metadata(request)
+
     def __call__(self, request):
         if getattr(settings, "CSP_ENABLED", False):
             request.csp_nonce = secrets.token_urlsafe(16)
         response = self.get_response(request)
+        # 保留本站扫码权限，不干扰剪贴板和 Google 登录。
+        response.setdefault("Permissions-Policy", "camera=(self), microphone=(), geolocation=(), payment=(), usb=()")
+        match = getattr(request, "resolver_match", None)
+        view = match.view_name if match else ""
+        # 私有 HTML、局部响应、接口和下载都默认禁止收录，避免仅靠模板保护。
+        if view not in {"robots", "sitemap", "favicon"} and response.status_code not in {301, 308}:
+            if response.status_code != 200 or not getattr(request, "public_page", None):
+                response["X-Robots-Tag"] = "noindex, nofollow, nosnippet"
+                patch_cache_control(response, private=True, no_store=True)
+        # 仅登录类页面需要允许 Google 弹窗与原窗口通信。
+        google_page = settings.GOOGLE_CLIENT_ID and view in {"accounts:login", "accounts:signup", "accounts:reauth"}
+        # URL 可能含分享令牌、密码重置令牌或旧版预填密钥。同源请求也只发送来源站点。
+        if view in {"totp:one_time_view", "totp:external_totp_tool", "accounts:password_reset_confirm"} or (
+            match and match.kwargs.get("legacy")
+        ):
+            if settings.SECURE_REFERRER_POLICY != "no-referrer":
+                response.setdefault("Referrer-Policy", "strict-origin")
+        if google_page:
+            response.setdefault("Cross-Origin-Opener-Policy", "same-origin-allow-popups")
+            response.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
         nonce = getattr(request, "csp_nonce", "")
         if getattr(settings, "CSP_ENABLED", False) and nonce:
+            allow_google = settings.DJANGO_ENV != "production" or bool(settings.GOOGLE_CLIENT_ID)
+            google_origin = " https://accounts.google.com" if allow_google else ""
+            google_scripts = google_origin + " https://ssl.gstatic.com" if allow_google else ""
+            google_style = " https://accounts.google.com/gsi/style" if google_page else ""
             parts = [
                 "default-src 'self'",
-                f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net https://accounts.google.com https://ssl.gstatic.com",
-                "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net",
-                "img-src 'self' data:",
+                f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net{google_scripts}",
+                f"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net{google_style}",
+                "img-src 'self' data: blob:",
                 "font-src 'self' https://cdn.jsdelivr.net data:",
-                "connect-src 'self' https://accounts.google.com",
-                "frame-src 'self' https://accounts.google.com",
+                f"connect-src 'self'{google_origin}",
+                f"frame-src 'self'{google_origin}",
                 "base-uri 'self'",
                 "form-action 'self'",
                 "object-src 'none'",

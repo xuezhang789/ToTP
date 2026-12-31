@@ -1,0 +1,15 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrahead %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/password_toggle.css' %}">
+{% endblock %}
+
+{% block extrabody %}
+{{ block.super }}
+<template id="admin-password-toggle">
+    {% include 'accounts/_password_toggle.html' with multiple=True only %}
+</template>
+<script src="{% static 'js/password_toggle.js' %}"></script>
+{% endblock %}

@@ -1,59 +1,25 @@
-<nav class="navbar navbar-expand-lg navbar-light app-navbar">
+<nav class="navbar navbar-expand-lg navbar-light app-navbar" aria-label="主导航">
     <div class="container app-navbar-shell">
-        <a class="navbar-brand app-navbar-brand" href="{% url 'dashboard' %}">
-            <span class="app-navbar-brand-mark"><i class="bi bi-shield-lock-fill"></i></span>
-            <span class="app-navbar-brand-copy">
-                <span class="app-navbar-brand-title">TOTP 管理平台</span>
-                <span class="app-navbar-brand-subtitle">个人与团队统一工作台</span>
-            </span>
+        {% include '_wordmark.html' with navbar=True welcome=welcome only %}
+        {% if request.user.is_authenticated %}
+        {% with current=request.resolver_match.url_name %}
+        <a class="nav-link app-team-shortcut d-lg-none ms-auto" href="{% url 'totp:teams' %}"
+           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' %}aria-current="location"{% endif %}>
+            <i class="bi bi-people" aria-hidden="true"></i>团队空间
         </a>
         <button class="navbar-toggler app-navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
-                aria-expanded="false" aria-label="展开导航">
+                aria-expanded="false" aria-label="切换导航">
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse app-navbar-collapse" id="nav">
-            {% with current=request.resolver_match.url_name %}
-            <ul class="navbar-nav app-navbar-nav me-auto mb-2 mb-lg-0">
-                <li class="nav-item">
-                    <a class="nav-link {% if current == 'dashboard' %}active{% endif %}"
-                       href="{% url 'dashboard' %}">
-                        <i class="bi bi-house-door"></i>
-                        <span>工作台</span>
-                    </a>
-                </li>
-                {% if request.user.is_authenticated %}
-                <li class="nav-item">
-                    <a class="nav-link {% if current == 'list' %}active{% endif %}"
-                       href="{% url 'totp:list' %}">
-                        <i class="bi bi-grid"></i>
-                        <span>个人空间</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link {% if current == 'teams' or current == 'team_home' or current == 'team_audit' or current == 'team_assets' or current == 'team_asset_detail' or current == 'team_asset_create' or current == 'team_asset_edit' %}active{% endif %}"
-                       href="{% url 'totp:teams' %}">
-                        <i class="bi bi-people"></i>
-                        <span>团队空间</span>
-                    </a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link {% if current == 'trash' %}active{% endif %}"
-                       href="{% url 'totp:trash' %}">
-                        <i class="bi bi-archive"></i>
-                        <span>回收站</span>
-                    </a>
-                </li>
-                {% endif %}
-            </ul>
-            {% endwith %}
+            {% include '_nav_links.html' %}
             <div class="navbar-actions app-navbar-actions d-flex flex-column flex-lg-row gap-2 align-items-stretch align-items-lg-center mt-2 mt-lg-0">
-                {% if request.user.is_authenticated %}
-                <span class="navbar-text app-navbar-user d-none d-lg-inline">
+                <span class="navbar-text app-navbar-user d-none d-xl-flex">
                     <span class="app-navbar-user-dot">{{ request.user.username|slice:":1"|upper }}</span>
-                    <span>{{ request.user.username }}</span>
+                    <span class="text-truncate" title="{{ request.user.username }}">{{ request.user.username }}</span>
                 </span>
-                <a class="btn btn-outline-primary app-navbar-action {% if request.resolver_match and request.resolver_match.url_name == 'profile' %}active{% endif %}"
-                   href="{% url 'accounts:profile' %}">个人资料</a>
+                <a class="btn btn-outline-primary app-navbar-action{% if current == 'profile' %} active{% endif %}"
+                   href="{% url 'accounts:profile' %}"{% if current == 'profile' %} aria-current="page"{% endif %}>账号设置</a>
                 <form method="post" action="{% url 'accounts:logout' %}">
                     {% csrf_token %}
                     <button class="btn btn-outline-secondary app-navbar-action" type="submit" id="navbarLogoutButton"
@@ -61,13 +27,21 @@
                             data-confirm-title="退出登录"
                             data-confirm-ok="安全退出"
                             data-confirm-variant="warning"
-                            data-confirm-hint="退出后会回到登录页，当前设备上的工作会话将立即结束。">退出</button>
+                            data-confirm-hint="退出后需要重新登录。">退出</button>
                 </form>
-                {% else %}
-                <a class="btn btn-primary app-navbar-action" href="{% url 'accounts:login' %}">登录</a>
-                <a class="btn btn-outline-secondary app-navbar-action" href="{% url 'accounts:signup' %}">注册</a>
-                {% endif %}
             </div>
         </div>
+        {% endwith %}
+        {% else %}
+        {% include '_nav_links.html' with guest=True current=request.resolver_match.url_name %}
+        <div class="guest-actions">
+            {% if request.resolver_match.url_name != 'login' %}
+            <a class="btn" href="{% url 'accounts:login' %}{% if next and next != '/' %}?next={{ next|urlencode }}{% endif %}">登录</a>
+            {% endif %}
+            {% if request.resolver_match.url_name != 'signup' %}
+            <a class="btn btn-primary" href="{% url 'accounts:signup' %}{% if next and next != '/' %}?next={{ next|urlencode }}{% endif %}">注册</a>
+            {% endif %}
+        </div>
+        {% endif %}
     </div>
 </nav>
