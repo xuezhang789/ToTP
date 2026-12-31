@@ -74,12 +74,13 @@ flowchart TB
   - 登录/注册/登出、二次确认（reauth 页面与 JSON API）、Google One Tap、个人资料与密码设置/修改。
 - **对外接口（URLs）**
   - `/auth/login/`、`/auth/signup/`、`/auth/logout/`
-  - `/auth/reauth/`（页面）、`/auth/reauth/api`（JSON）、`/auth/reauth/google`
-  - `/auth/profile/`
-  - `/auth/google/onetap`
+  - `/auth/reauth/`（页面）、`/auth/api/reauth/`（JSON）、`/auth/api/reauth/google/`
+  - `/auth/profile/`、`/auth/password-reset/`、`/auth/api/captcha/`
+  - `/auth/api/google/one-tap/`
 - **核心类/函数**
   - 视图：`login_view`、`signup_view`、`reauth_view`、`reauth_api`、`reauth_google`、`profile_view`、`google_onetap`
   - 表单：`ProfileForm`、`PasswordUpdateForm`、`PasswordSetForm`、`password_strength_errors`
+  - 绑定与复验由 `GoogleIdentity`、`_get_or_create_google_user`、`_confirm_google` 处理。`google_session_guard` 核对当前 Google 会话与持久绑定。
   - 限流：`_rate_limit_allow`
 - **依赖关系**
   - `google-auth`（Google One Tap token 校验）
@@ -89,14 +90,14 @@ flowchart TB
   - `GOOGLE_CLIENT_ID`
   - 登录/注册限流常量（代码内常量，可考虑配置化）
 - **测试覆盖**
-  - `accounts/tests/`：One Tap、reauth_api、reauth_google、profile、管理命令覆盖。
+  - `accounts/tests/`：One Tap、账号绑定、身份冲突、旧账号补绑、reauth_api、reauth_google、profile、管理命令覆盖。
 
 ### 2.3 TOTP 核心（密钥与分组）
 
 - **职责**
   - 个人/团队密钥条目管理、分组、回收站、列表页渲染与 tokens API。
 - **对外接口**
-  - `/totp/list/`（密钥列表）
+  - 登录后，`/` 与 `/totp/list/` 共用验证码列表。默认仅显示个人验证码（`space=personal`），旧链接 `space=all` 也回到个人列表。`space=teams` 只读汇总已加入团队的验证码，`space=team:<id>` 进入指定团队。
   - `/totp/api/tokens/`（返回当前周期 token）
   - 条目 CRUD 与分组：`/totp/add/`、`/totp/rename/<id>/`、`/totp/delete/<id>/`、`/totp/group/*`、`/totp/update-*`
   - 回收站：`/totp/trash/`、`/totp/restore/<id>/` 等
@@ -116,22 +117,21 @@ flowchart TB
 ### 2.4 团队（Team/成员/邀请/治理）
 
 - **职责**
-  - 团队空间、成员与角色、邀请流、团队工作台（team_home）、治理面板（actions panel）、团队审计（TeamAudit）。
+  - 团队空间、成员与角色、邀请流、成员管理（team_home）、分享与安全面板（actions panel）、团队审计（TeamAudit）。
 - **对外接口**
   - `/totp/teams/`（团队列表）
-  - `/totp/teams/<id>/home/`（团队工作台）
+  - `/totp/teams/<id>/`（成员与团队管理）
   - `/totp/teams/<id>/audit/`（团队审计） + `/export/`
-  - `/totp/teams/<id>/tab/<name>/`（tab fragment）
-  - `/totp/teams/<id>/panel/`（actions panel fragment）
+  - `/totp/teams/<id>/panel/`（拥有者和管理员按需加载分享与安全面板）
 - **核心类/函数**
   - 模型：`Team`、`TeamMembership`、`TeamInvitation`、`TeamAudit`
-  - 视图：`teams_overview`、`team_home`、`team_actions_panel`、`team_tab_fragment`、`team_audit`、`team_audit_export`
+  - 视图：`teams_overview`、`team_home`、`team_actions_panel`、`team_audit`、`team_audit_export`
 - **依赖关系**
   - RBAC：`_get_team_membership(require_manage=...)`（在 views 中统一校验）
 - **配置项**
   - 无独立 settings；更多为代码常量与权限规则。
 - **测试覆盖**
-  - `totp/tests/test_team_*`（teams page、home、tab fragments、audit/export、invitation、rename 等）。
+  - `totp/tests/test_team_*`（团队列表、成员分页、权限回收、审计导出、邀请、重命名等）。
 
 ### 2.5 团队资产（TeamAsset）
 
@@ -152,8 +152,8 @@ flowchart TB
 - **对外接口**
   - 创建/失效：`/totp/share/one-time/<entry_id>/create/`、`/totp/share/one-time/<id>/invalidate/`
   - 访问页：`/totp/link/<token>/`
-  - 审计页：`/totp/share/one-time/audit/`、`/totp/teams/<id>/share/one-time/audit/`
-  - 批量：`/totp/share/one-time/batch/invalidate/`、团队 batch invalidate/remind
+  - 审计页：`/totp/share/one-time/audit/`、`/totp/share/one-time/audit/team/<id>/`
+  - 批量：`/totp/share/one-time/batch-invalidate/`、团队 batch invalidate/remind
 - **核心类/函数**
   - 模型：`OneTimeLink`
   - 视图：`create_one_time_link`、`invalidate_one_time_link`、`one_time_view`
@@ -184,9 +184,25 @@ flowchart TB
 - **职责**
   - 对外提供一个“外部工具页/接口”用于计算 TOTP（受配置与限流影响）。
 - **对外接口**
-  - `/totp/external/tool/`、`/totp/external/otp/`
+  - `/totp/generator/`、`/totp/api/generate/`
 - **测试覆盖**
   - `totp/tests/test_external_totp.py`
+
+### 2.9 公开页面与 URL 兼容
+
+| 原路径 | 当前路径 | 旧地址处理 |
+| --- | --- | --- |
+| `/totp/external/tool/` | `/totp/generator/` | 功能开启后 301，仅保留有效的位数和周期 |
+| `/totp/external/otp/` | `/totp/api/generate/` | 原 POST 视图 |
+| `/auth/captcha/` | `/auth/api/captcha/` | 原 POST 视图 |
+| `/auth/reauth/api` | `/auth/api/reauth/` | 原 POST 视图 |
+| `/auth/reauth/google` | `/auth/api/reauth/google/` | 原 POST 视图 |
+| `/auth/google/onetap` | `/auth/api/google/one-tap/` | 原 POST 视图 |
+
+- `/` 的访客首页和已登录工作台使用各自的收录规则。认证、团队、个人、分享和下载页面不进入站点地图。服务端继续执行认证和权限检查。
+- 快速验证关闭时新旧页面均返回 404。仅当部署显式允许历史密钥预填且链接携带密钥时，旧页面原地处理并清除浏览器地址中的密钥，不把密钥写进跳转地址。
+- 规范域名、公开页说明和站点地图由 `project/seo.py` 统一维护。登录、注册和找回密码允许爬虫读取 noindex，一次性链接和重置链接限制抓取。
+- 回归检查使用 `python manage.py test project.test_seo`。
 
 ## 3. 关键业务流程（时序图）
 
@@ -202,7 +218,7 @@ sequenceDiagram
 
   U->>UI: 点击“生成一次性访问链接”
   UI->>UI: 打开 modal，填写参数
-  UI->>A: POST /auth/reauth/api 或 /auth/reauth/google
+  UI->>A: POST /auth/api/reauth/ 或 /auth/api/reauth/google/
   A->>A: 校验密码/Google credential
   A-->>UI: {ok:true} + session reauth_at
   UI->>T: POST /totp/share/one-time/<entry>/create/
