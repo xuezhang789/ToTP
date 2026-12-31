@@ -231,7 +231,8 @@ a:focus {
   }
 }
 
-.app-navbar-nav {
+.navbar-nav.app-navbar-nav {
+  flex-direction: row;
   gap: .35rem;
   flex-wrap: wrap;
 }
@@ -259,15 +260,10 @@ a:focus {
   background: var(--app-primary-soft);
 }
 
-.guest-nav.navbar-nav {
-  flex-direction: row;
-  margin-inline: auto;
-}
 .guest-nav .nav-link {
   min-height: 44px;
-  padding-inline: .75rem;
+  padding-inline: .5rem;
 }
-.guest-nav + .guest-actions { margin-left: 0; }
 @media (min-width: 769px) and (max-width: 991.98px) {
   .guest-nav .nav-link { padding-inline: .35rem; }
   .app-navbar-shell:has(.guest-nav) .app-navbar-brand small span { display: none; }

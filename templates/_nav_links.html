@@ -3,7 +3,7 @@
 {% url 'totp:teams' as teams_url %}
 {% url 'totp:list' as personal_url %}
 {% url 'accounts:login' as login_url %}
-<ul class="navbar-nav app-navbar-nav{% if guest %} guest-nav{% else %} me-auto mb-2 mb-lg-0{% endif %}">
+<ul class="navbar-nav app-navbar-nav{% if guest %} guest-nav{% else %} mb-2 mb-lg-0{% endif %}">
     <li class="nav-item">
         {% if guest %}
         <a class="nav-link" href="{{ login_url }}?next={{ personal_url }}"{% if next == personal_url %} aria-current="location"{% endif %}>

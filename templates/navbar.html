@@ -1,19 +1,19 @@
 <nav class="navbar navbar-expand-lg navbar-light app-navbar" aria-label="主导航">
-    <div class="container app-navbar-shell">
+    <div class="container app-navbar-shell justify-content-start">
         {% include '_wordmark.html' with navbar=True welcome=welcome only %}
         {% if request.user.is_authenticated %}
         {% with current=request.resolver_match.url_name %}
-        <a class="nav-link app-team-shortcut d-lg-none ms-auto" href="{% url 'totp:teams' %}"
+        <a class="nav-link app-team-shortcut d-lg-none" href="{% url 'totp:teams' %}"
            {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' %}aria-current="location"{% endif %}>
             <i class="bi bi-people" aria-hidden="true"></i>团队空间
         </a>
-        <button class="navbar-toggler app-navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
+        <button class="navbar-toggler app-navbar-toggler ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
                 aria-expanded="false" aria-label="切换导航">
             <span class="navbar-toggler-icon"></span>
         </button>
         <div class="collapse navbar-collapse app-navbar-collapse" id="nav">
             {% include '_nav_links.html' %}
-            <div class="navbar-actions app-navbar-actions d-flex flex-column flex-lg-row gap-2 align-items-stretch align-items-lg-center mt-2 mt-lg-0">
+            <div class="navbar-actions app-navbar-actions d-flex flex-column flex-md-row gap-2 align-items-stretch align-items-md-center mt-2 mt-lg-0">
                 <span class="navbar-text app-navbar-user d-none d-xl-flex">
                     <span class="app-navbar-user-dot">{{ request.user.username|slice:":1"|upper }}</span>
                     <span class="text-truncate" title="{{ request.user.username }}">{{ request.user.username }}</span>

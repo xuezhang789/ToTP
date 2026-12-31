@@ -42,23 +42,12 @@
     .app-navbar-shell:has(.guest-nav) { row-gap: 0; }
     .app-navbar-nav.guest-nav {
         order: 1;
-        flex-wrap: nowrap;
         background: none;
         padding: 0;
-        gap: 0;
     }
-    .guest-nav .nav-item { flex: 1 1 auto; min-width: 0; }
-    .app-navbar-nav:not(.guest-nav) { flex-direction: row; }
-    .app-navbar-nav:not(.guest-nav) .nav-item { flex: 1 1 auto; }
-    .navbar .navbar-nav .nav-link,
-    .app-navbar-nav .nav-link {
-        width: 100%;
-        justify-content: center;
-        padding: .75rem .2rem;
+    .navbar .app-navbar-nav .nav-link {
+        padding: .5rem .45rem;
         border-radius: var(--app-radius-md);
-    }
-    .navbar .guest-nav .nav-link {
-        padding: .5rem .15rem;
         font-size: .9rem;
         gap: .35rem;
     }
