@@ -18,6 +18,7 @@ class Team(models.Model):
         User, on_delete=models.CASCADE, related_name="owned_totp_teams"
     )
     name = models.CharField(max_length=80)
+    dissolved_at = models.DateTimeField(null=True, blank=True, editable=False)
     created_at = models.DateTimeField(auto_now_add=True, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -32,7 +33,7 @@ class Team(models.Model):
     def get_membership(self, user):
         """返回指定用户在团队中的成员记录。"""
 
-        if not user or not getattr(user, "is_authenticated", False):
+        if self.dissolved_at or not user or not getattr(user, "is_authenticated", False):
             return None
         memberships = getattr(self, "_prefetched_memberships", None)
         if memberships is None:
@@ -139,9 +140,22 @@ class TeamInvitation(models.Model):
     def __str__(self):
         return f"{self.inviter} -> {self.invitee} @ {self.team} ({self.get_status_display()})"
 
+    valid_for = timedelta(days=7)
+
+    @classmethod
+    def pending(cls, **filters):
+        return cls.objects.filter(
+            status=cls.Status.PENDING, created_at__gt=timezone.now() - cls.valid_for,
+            team__dissolved_at__isnull=True, inviter__is_active=True, **filters,
+        )
+
+    @property
+    def expires_at(self):
+        return self.created_at + self.valid_for
+
     @property
     def is_pending(self) -> bool:
-        return self.status == self.Status.PENDING
+        return self.status == self.Status.PENDING and self.expires_at > timezone.now()
 
 
 class TeamAudit(models.Model):
@@ -149,7 +163,17 @@ class TeamAudit(models.Model):
 
     class Action(models.TextChoices):
         TEAM_CREATED = "team_created", "创建团队"
+        TRANSFERRED = "transferred", "转让团队"
+        DISSOLVED = "dissolved", "解散团队"
+        ACCOUNT_SHARED = "account_shared", "共享个人账号"
+        ACCOUNT_UNSHARED = "account_unshared", "取消账号共享"
         TEAM_RENAMED = "team_renamed", "修改团队名称"
+        ASSET_CREATED = "asset_created", "创建资产"
+        ASSET_UPDATED = "asset_updated", "更新资产"
+        ASSET_DELETED = "asset_deleted", "删除资产"
+        ASSET_CHANGED = "asset_changed", "调整密钥归属"
+        LINK_CREATED = "one_time_link_created", "创建分享链接"
+        LINK_REVOKED = "one_time_link_revoked", "撤销分享链接"
         INVITE_SENT = "invite_sent", "发送邀请"
         INVITE_UPDATED = "invite_updated", "更新邀请"
         INVITE_CANCELLED = "invite_cancelled", "取消邀请"
@@ -189,8 +213,8 @@ class TeamAudit(models.Model):
     class Meta:
         ordering = ["-created_at"]
         indexes = [
-            models.Index(fields=["team", "created_at"]),
-            models.Index(fields=["team", "action", "created_at"]),
+            models.Index(fields=["team", "created_at"], name="totp_teama_team_id_7d6676_idx"),
+            models.Index(fields=["team", "action", "created_at"], name="totp_teama_team_id_620bf1_idx"),
         ]
 
     def __str__(self):
@@ -243,8 +267,8 @@ class TeamAsset(models.Model):
         unique_together = (("team", "name"),)
         ordering = ["name"]
         indexes = [
-            models.Index(fields=["team", "name"]),
-            models.Index(fields=["team", "created_at"]),
+            models.Index(fields=["team", "name"], name="totp_teamas_team_id_4cdb14_idx"),
+            models.Index(fields=["team", "created_at"], name="totp_teamas_team_id_182e8f_idx"),
         ]
 
     def __str__(self):
@@ -257,17 +281,27 @@ class ActiveTOTPEntryManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().filter(is_deleted=False)
 
-    def for_user(self, user):
-        """返回用户可访问的个人与团队条目。"""
-
-        return (
-            self.get_queryset()
-            .filter(
-                Q(team__isnull=True, user=user)
-                | Q(team__isnull=False, team__memberships__user=user)
-            )
-            .distinct()
+    def in_team(self, team, *, viewer):
+        """读取时同时检查成员资格，覆盖团队密钥和共享来的个人密钥。"""
+        membership = TeamMembership.objects.filter(team=team, user=viewer, team__dissolved_at__isnull=True)
+        shared_ids = self.model.shared_teams.through.objects.filter(team=team).values("totpentry_id")
+        return self.get_queryset().filter(
+            models.Exists(membership),
+            Q(team=team) | Q(team__isnull=True, pk__in=shared_ids),
         )
+
+    def _team_scope(self, user):
+        # 子查询避免一条密钥共享给多个团队时放大列表、分页计数和验证码查询。
+        teams = TeamMembership.objects.filter(user=user, team__dissolved_at__isnull=True).values("team_id")
+        shared_ids = self.model.shared_teams.through.objects.filter(team_id__in=teams).values("totpentry_id")
+        return Q(team_id__in=teams) | Q(team__isnull=True, pk__in=shared_ids)
+
+    def team_codes(self, user):
+        return self.get_queryset().filter(self._team_scope(user))
+
+    def for_user(self, user):
+        """返回本人拥有或经团队授权使用的验证码。"""
+        return self.get_queryset().filter(Q(team__isnull=True, user=user) | self._team_scope(user))
 
 
 class AllTOTPEntryManager(models.Manager):
@@ -281,7 +315,7 @@ class AllTOTPEntryManager(models.Manager):
             self.get_queryset()
             .filter(
                 Q(team__isnull=True, user=user)
-                | Q(team__isnull=False, team__memberships__user=user)
+                | Q(team__isnull=False, team__memberships__user=user, team__dissolved_at__isnull=True)
             )
             .distinct()
         )
@@ -309,6 +343,8 @@ class TOTPEntry(models.Model):
         related_name="entries",
     )
     name = models.CharField(max_length=64)
+    # 只授权使用验证码。原始密钥、分组及管理权限仍属于个人。
+    shared_teams = models.ManyToManyField(Team, related_name="shared_entries", blank=True, editable=False)
     secret_encrypted = models.TextField()
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -383,6 +419,7 @@ class TOTPEntry(models.Model):
         if user is not None:
             team_ids = TeamMembership.objects.filter(
                 user=user,
+                team__dissolved_at__isnull=True,
                 role__in=TeamMembership.Role.manager_roles(),
             ).values_list(
                 "team_id", flat=True
@@ -450,9 +487,7 @@ class TOTPEntryAudit(models.Model):
 
 
 def log_entry_audit(entry: TOTPEntry, actor, action: str, *, old_value="", new_value="", metadata=None):
-    """创建一条审计记录。"""
-
-
+    """记录密钥操作。团队审计只同步必要字段，不复制链接、备注或密钥。"""
     metadata = metadata or {}
     actor_obj = None
     if actor and getattr(actor, "is_authenticated", False):
@@ -465,6 +500,13 @@ def log_entry_audit(entry: TOTPEntry, actor, action: str, *, old_value="", new_v
         new_value=new_value or "",
         metadata=metadata,
     )
+    if entry.team_id and action in (TeamAudit.Action.LINK_CREATED, TeamAudit.Action.LINK_REVOKED, TeamAudit.Action.ASSET_CHANGED):
+        details = {"entry_id": entry.pk}
+        if action == TeamAudit.Action.ASSET_CHANGED:
+            details["entry_name"] = entry.name
+        else:
+            details["link_id"] = metadata.get("one_time_link_id")
+        log_team_audit(entry.team, actor_obj, action, old_value=old_value, new_value=new_value, metadata=details)
 
 
 class ActiveOneTimeLinkManager(models.Manager):

@@ -138,8 +138,21 @@ def parse_otpauth(uri: str):
         return "", ""
     u = urlparse(uri)
     label = unquote((u.path or "").lstrip("/"))
-    secret = parse_qs(u.query).get("secret", [""])[0]
-    return label, secret
+    params = parse_qs(u.query, keep_blank_values=True)
+    # 避免大小写混用时忽略自定义参数或接受重复的密钥。
+    if any(key != key.lower() and key.lower() in {"secret", "algorithm", "digits", "period", "counter"} for key in params):
+        return "", ""
+    secrets = params.get("secret", [])
+    # 工作区尚未存储非默认参数，不能静默生成不同的验证码。
+    if (
+        len(secrets) != 1
+        or [a.upper() for a in params.get("algorithm", ["SHA1"])] != ["SHA1"]
+        or params.get("digits", ["6"]) != ["6"]
+        or params.get("period", ["30"]) != ["30"]
+        or "counter" in params
+    ):
+        return "", ""
+    return label or params.get("issuer", [""])[0], secrets[0]
 
 
 def _b32_clean(s: str) -> str:
@@ -152,7 +165,12 @@ def normalize_google_secret(secret: str) -> str:
 
     返回清理后的密钥；若密钥无效则返回空字符串。
     """
-    s = _b32_clean(secret)
+    if not isinstance(secret, str):
+        return ""
+    s = "".join(secret.split()).replace("-", "").rstrip("=")
+    if not s.isascii():
+        return ""
+    s = s.upper()
     if len(s) < 16 or any(c not in _B32_ALPHABET for c in s):
         return ""
     try:
