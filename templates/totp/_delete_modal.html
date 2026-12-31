@@ -1,0 +1,44 @@
+<div class="modal fade" id="deleteEntryModal" tabindex="-1" aria-labelledby="deleteTitle" aria-describedby="deleteMessage deleteHint" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form method="post" class="modal-content app-modal-shell" data-app-no-nav>
+            <div class="modal-header app-modal-header">
+                <h2 class="modal-title app-modal-title" id="deleteTitle">删除密钥</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                <div>
+                    <p class="fw-semibold mb-1 text-break" id="deleteMessage"></p>
+                    <ul id="deleteSelection" class="list-unstyled small text-break mb-2" tabindex="0" aria-label="待删除密钥" hidden></ul>
+                    <div class="text-muted small" id="deleteHint"></div>
+                </div>
+                {% if user.has_usable_password %}
+                <div>
+                    <label class="form-label" for="deletePassword">本站密码</label>
+                    <input type="text" value="{{ user.username }}" autocomplete="username" hidden>
+                    <div class="access-input">
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <input id="deletePassword" type="password" class="form-control" autocomplete="current-password"
+                               spellcheck="false" autocapitalize="off" enterkeyhint="go" placeholder="请输入本站密码"
+                               aria-describedby="deleteError" required data-autofocus>
+                        {% include 'accounts/_password_toggle.html' with field_id='deletePassword' multiple=True only %}
+                    </div>
+                </div>
+                {% elif GOOGLE_CLIENT_ID %}
+                <div>
+                    <p class="small mb-2 text-break">请使用 {{ user.email }} 验证身份。</p>
+                    <a id="deleteGoogle" class="btn btn-outline-primary w-100" data-url="{% url 'accounts:reauth' %}"
+                       target="_blank" rel="noopener" data-app-no-nav data-autofocus>使用 Google 验证身份</a>
+                    <div class="small mt-2" id="deleteGoogleStatus" role="status"></div>
+                </div>
+                {% else %}
+                <p class="text-danger mb-0">当前账号没有本地密码，Google 验证暂不可用。请联系管理员。</p>
+                {% endif %}
+                <div id="deleteError" class="text-danger small" role="alert" hidden></div>
+            </div>
+            <div class="modal-footer app-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" id="deleteSubmit" class="btn btn-danger"{% if not user.has_usable_password %} disabled{% endif %}>确认删除</button>
+            </div>
+        </form>
+    </div>
+</div>

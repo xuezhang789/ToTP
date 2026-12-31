@@ -1,20 +1,26 @@
-from datetime import datetime, time, timedelta
+import json
+from datetime import timedelta
 from hashlib import blake2s
 from importlib import import_module
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, F, Max, Prefetch, Q
-from django.http import Http404, JsonResponse
+from django.db.models import Count, F, Max, Prefetch, Q, prefetch_related_objects
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.http import require_POST, require_safe
+
+from accounts import auth_service
+from accounts.models import AuthAudit
 
 from .models import (
     Group,
@@ -27,6 +33,7 @@ from .models import (
     TOTPEntry,
     TOTPEntryAudit,
     log_entry_audit,
+    log_team_audit,
 )
 from .querysets import entries_queryset_for_list
 from .utils import (
@@ -92,7 +99,7 @@ def _has_recent_reauth(request) -> bool:
     except (TypeError, ValueError):
         return False
     now_ts = int(timezone.now().timestamp())
-    return now_ts - value <= EXPORT_REAUTH_MAX_AGE_SECONDS
+    return 0 <= now_ts - value <= EXPORT_REAUTH_MAX_AGE_SECONDS
 
 
 def _reauth_redirect(request, *, next_url: str | None = None, fallback: str | None = None):
@@ -176,17 +183,6 @@ def _resolve_import_target(user, space_value, *, for_update=False):
     return "personal", None, "个人空间"
 
 
-def _record_space(params):
-    # 旧链接可能只提供 team 参数，明确选择个人空间时忽略残留团队筛选。
-    team = params.get("team", "").strip()
-    space = params.get("space", "").strip()
-    if space == "personal" or (not team and space not in ("team", "teams")):
-        return "personal", ""
-    if team and (not team.isdecimal() or len(team) > 19 or not 0 < int(team) < 2**63):
-        raise Http404("团队不存在")
-    return "team", str(int(team)) if team else ""
-
-
 def _get_entry_for_user(user, pk, *, include_deleted=False, require_manage=False):
     """获取当前用户可访问的条目，必要时校验管理权限。"""
 
@@ -225,107 +221,42 @@ def _active_one_time_links_queryset(queryset, *, now=None):
     )
 
 
+@require_safe
 def dashboard(request):
-    """展示仪表盘，可匿名访问。"""
-
-    stats = {}
-    recent_entries = []
-    recent_audits = []
-    memberships = []
-    groups = []
     if request.user.is_authenticated:
-        memberships = _team_memberships_for_user(request.user)
-        team_ids = {m.team_id for m in memberships}
-        # 登录用户访问仪表盘时也清理一次回收站，保证数据实时。
-        _purge_trash_throttled(request.user)
-        accessible_entries = (
-            TOTPEntry.objects.for_user(request.user)
-            .select_related("team", "group")
-            .distinct()
-        )
-        today = timezone.localdate()
-        today_start = timezone.make_aware(
-            datetime.combine(today, time.min),
-            timezone.get_current_timezone(),
-        )
-        tomorrow_start = today_start + timedelta(days=1)
-        group_list = list(Group.objects.filter(user=request.user).order_by("name"))
-        agg = accessible_entries.aggregate(
-            total_entries=Count("id", distinct=True),
-            personal_entries=Count(
-                "id",
-                filter=Q(team__isnull=True),
-                distinct=True,
-            ),
-            shared_entries=Count(
-                "id",
-                filter=Q(team__isnull=False),
-                distinct=True,
-            ),
-            today_added_total=Count(
-                "id",
-                filter=Q(created_at__gte=today_start, created_at__lt=tomorrow_start),
-                distinct=True,
-            ),
-        )
-        stats = {
-            "total_entries": agg["total_entries"] or 0,
-            "personal_entries": agg["personal_entries"] or 0,
-            "shared_entries": agg["shared_entries"] or 0,
-            "group_count": len(group_list),
-            "team_count": len(team_ids),
-            "today_added": agg["today_added_total"] or 0,
-        }
-
-        cycle_total = 30
-        now = timezone.now()
-        stats["current_cycle_total"] = cycle_total
-        stats["current_cycle_remaining"] = cycle_total - (int(now.timestamp()) % cycle_total)
-        groups = group_list
-
-        recent_entries = list(
-            accessible_entries.order_by("-created_at")
-            .values(
-                "name",
-                "created_at",
-                group_name=F("group__name"),
-                team_name=F("team__name"),
-            )[:5]
-        )
-
-        audit_qs = (
-            TOTPEntryAudit.objects.filter(entry__in=accessible_entries.values("pk"))
-            .select_related("entry", "entry__team", "actor")
-            .order_by("-created_at")[:10]
-        )
-        recent_audits = list(audit_qs)
-
-    return render(
-        request,
-        "totp/dashboard.html",
-        {
-            "stats": stats,
-            "recent_entries": recent_entries,
-            "team_memberships": memberships,
-            "recent_audits": recent_audits,
-            "groups": groups,
-        },
-    )
-
+        return list_view(request)
+    if request.session.get("login_ended"):
+        return redirect("accounts:login")
+    return render(request, "totp/dashboard.html", {"welcome": True})
 
 
 @login_required
+@never_cache
 def list_view(request):
     """列出用户的所有 TOTP 条目。"""
+    fragment = request.headers.get("X-Requested-With") == "entry-search"
+    viewer = request.headers.get("X-List-Viewer")
+    if fragment and viewer is not None and viewer != str(request.user.pk):
+        return JsonResponse({"ok": False}, status=403)
     # 在展示列表前先顺带清理一下过期的回收站数据，保证统计准确。
     _purge_trash_throttled(request.user)
 
     memberships = _team_memberships_for_user(request.user)
-
     q = (request.GET.get("q") or "").strip()
-    group_id = (request.GET.get("group") or "").strip()
-    asset_id = (request.GET.get("asset") or "").strip()
-    space = (request.GET.get("space") or "personal").strip()
+    space = request.GET.get("space", "personal").strip()
+    # 仅在重新打开首页时恢复空间。旧书签和操作返回地址继续按显式参数解析。
+    if not fragment and not request.GET and request.path == reverse("dashboard"):
+        last = request.session.get("totp_space")
+        if last and last in {f"team:{m.team_id}" for m in memberships}:
+            space = last
+        elif last == "teams" and memberships:
+            space = last
+        elif last and last != "personal":
+            messages.info(request, "上次使用的团队已不可访问，已返回个人空间。")
+        if space != "personal":
+            # 分页、表单及身份复验返回地址也要保留恢复的空间。
+            request.GET = request.GET.copy()
+            request.GET["space"] = space
     selected_team = None
     selected_membership = None
 
@@ -334,50 +265,144 @@ def list_view(request):
             team_id = int(space.split(":", 1)[1])
         except (ValueError, IndexError):
             raise Http404("Team not found")
-        selected_membership = _get_team_membership(
-            request.user, team_id, require_manage=False
-        )
+        selected_membership = next((m for m in memberships if m.team_id == team_id), None)
+        if selected_membership is None:
+            raise Http404("Team not found")
         selected_team = selected_membership.team
-    else:
+        space = f"team:{team_id}"
+    elif space != "teams":
         space = "personal"
+    can_manage = space == "personal" or bool(selected_membership and selected_membership.can_manage_entries)
+    if request.headers.get("X-Requested-With") == "entry-activity":
+        if not can_manage or request.headers.get("X-List-Viewer") != str(request.user.pk):
+            raise Http404
+        scope = {"entry__team": selected_team} if selected_team else {
+            "entry__team__isnull": True, "entry__user": request.user,
+        }
+        recent_audits = (
+            TOTPEntryAudit.objects.filter(entry__is_deleted=False, **scope)
+            .select_related("entry", "actor")
+            .only("action", "old_value", "new_value", "created_at", "entry__name", "actor__username")
+            .order_by("-created_at")[:10]
+        )
+        return render(request, "totp/_activity.html", {"recent_audits": recent_audits})
+
+    # 未加入团队时也可查看团队空状态，下次打开首页不应提示团队访问权丢失。
+    remembered_space = space if memberships else "personal"
+    if not fragment and request.session.get("totp_space") != remembered_space:
+        request.session["totp_space"] = remembered_space
+    writable = [m for m in memberships if m.can_manage_entries]
+    category_id = "" if space == "teams" else request.GET.get("asset" if selected_team else "group", "").strip()
+    if category_id and (not category_id.isdecimal() or len(category_id) > 19 or int(category_id) >= 2**63):
+        raise Http404("分类不存在")
+    if category_id:
+        category_id = str(int(category_id))
+    group_id = "" if selected_team else category_id
+    asset_id = category_id if selected_team else ""
     entry_qs, groups = entries_queryset_for_list(
         user=request.user,
         selected_team=selected_team,
+        space=space,
         q=q,
         group_id=group_id,
         asset_id=asset_id,
     )
+    if space == "personal" and writable:
+        entry_qs = entry_qs.prefetch_related(Prefetch("shared_teams", queryset=Team.objects.only("pk")))
     available_team_assets = []
     if selected_team is not None:
         available_team_assets = list(
-            TeamAsset.objects.filter(team=selected_team).order_by("name")
+            TeamAsset.objects.filter(team=selected_team).only("name").order_by("name")
         )
+
+    categories = available_team_assets if selected_team else groups
+    missing_category = category_id not in ("", "0") and not any(
+        str(item.pk) == category_id for item in categories
+    )
+    pending_link = None
+    revoke_id = request.GET.get("revoke", "")
+    if not fragment and revoke_id.isdecimal() and len(revoke_id) <= 19 and int(revoke_id) < 2**63 and _has_recent_reauth(request):
+        pending_link = _active_one_time_links_queryset(
+            _creator_accessible_one_time_links(request.user)
+        ).filter(pk=revoke_id).values("id", "entry__name").first()
 
     paginator = Paginator(entry_qs, 10)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
-    for entry in page_obj.object_list:
-        entry.can_manage = entry.user_can_manage(request.user)
-        entry.current_membership = entry.membership_for(request.user)
+    if space == "teams":
+        # 团队自有条目已经带有来源，仅共享的个人条目需要查询可见团队。
+        prefetch_related_objects(
+            [entry for entry in page_obj if entry.team_id is None],
+            Prefetch("shared_teams", to_attr="visible_teams", queryset=Team.objects.filter(
+                memberships__user=request.user, dissolved_at=None,
+            ).only("name")),
+        )
+    invitations = TeamInvitation.pending(invitee=request.user).select_related("team", "inviter").only(
+        "role", "created_at", "team__name", "inviter__username",
+    )
+    options = _page_revision(
+        request.user.username, request.user.has_usable_password(),
+        _membership_options(memberships, invitations),
+        [(c.pk, c.name) for c in categories],
+    )
+    # 复用分页、筛选和共享预取结果。即使列表为空也检查权限和新增记录。
+    known_rows = set(request.headers.get("X-List-Rows", "").split(",")) if fragment else set()
+    rows = []
+    for entry in page_obj:
+        if space == "personal" and writable:
+            shares = entry.shared_teams.all()
+        else:
+            shares = getattr(entry, "visible_teams", ())
+        source = entry.user.username if selected_team and not entry.team_id else None
+        # 仅在本次授权查询命中后比较版本。共享范围、来源或权限改变时不复用旧行。
+        entry.row_revision = _page_revision(
+            request.user.pk, space, options, entry.pk, entry.name, entry.updated_at, entry.team_id,
+            entry.group_id if space == "personal" else entry.asset_id, source, sorted(t.pk for t in shares),
+        )
+        entry.unchanged = entry.row_revision in known_rows
+        rows.append(entry.row_revision)
+    counts = {group.pk: group.entry_count for group in groups}
+    revision = _page_revision(request.user.pk, space, options, counts, paginator.count, page_obj.number, rows)
+    if fragment and request.headers.get("X-List-Revision") == revision:
+        return HttpResponse(status=204)
 
+    pagination_key = f"{page_obj.number}/{paginator.num_pages}"
     return render(
         request,
-        "totp/list.html",
+        "totp/_results.html" if fragment else "totp/list.html",
         {
             "entries": page_obj,
+            "fragment": fragment,
+            "pagination_key": pagination_key,
+            "keep_pagination": fragment and request.headers.get("X-List-Page") == pagination_key,
+            "can_manage": can_manage,
+            "pending_link": pending_link,
+            "add_groups": Group.objects.filter(user=request.user).order_by("name") if selected_team else groups,
             "page_obj": page_obj,
+            "page_range": paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1),
             "q": q,
             "groups": groups,
             "group_id": group_id,
+            "missing_category": missing_category,
             "asset_id": asset_id,
             "team_assets": available_team_assets,
             "team_memberships": memberships,
+            "writable_teams": writable,
+            "incoming_invitations": invitations,
+            "list_revision": revision,
+            "list_options": options,
+            "group_counts": json.dumps(counts),
             "selected_space": space,
+            "team_space": f"team:{memberships[0].team_id}" if len(memberships) == 1 else "teams",
+            "all_teams": space == "teams",
+            "needs_reauth": not _has_recent_reauth(request),
             "selected_team": selected_team,
             "selected_membership": selected_membership,
             "has_password": request.user.has_usable_password(),
         },
     )
+
+
 def _team_active_link_panel_stats(*, team: Team):
     """聚合风险面板所需的分享链接统计，避免对同一 queryset 多次往返。"""
 
@@ -438,52 +463,46 @@ def _team_audit_ui_meta(action: str):
     return {"group": "其他", "variant": "secondary", "priority": "normal", "icon": "bi-info-circle"}
 
 
-def _team_audit_ui_meta(action: str):
-    if action in {
-        TeamAudit.Action.LINKS_REVOKED_ALL,
-        TeamAudit.Action.LINKS_REVOKE_REMINDER_SENT,
-    }:
-        return {"group": "链接", "variant": "danger", "priority": "high", "icon": "bi-link-45deg"}
-    if action in {
-        TeamAudit.Action.MEMBER_ROLE_CHANGED,
-        TeamAudit.Action.MEMBER_REMOVED,
-        TeamAudit.Action.MEMBER_LEFT,
-    }:
-        return {"group": "成员", "variant": "warning", "priority": "high", "icon": "bi-people"}
-    if action in {
-        TeamAudit.Action.INVITE_SENT,
-        TeamAudit.Action.INVITE_UPDATED,
-        TeamAudit.Action.INVITE_CANCELLED,
-        TeamAudit.Action.INVITE_ACCEPTED,
-        TeamAudit.Action.INVITE_DECLINED,
-    }:
-        return {"group": "邀请", "variant": "info", "priority": "normal", "icon": "bi-envelope"}
-    if action in {TeamAudit.Action.TEAM_CREATED, TeamAudit.Action.TEAM_RENAMED}:
-        return {"group": "团队", "variant": "secondary", "priority": "normal", "icon": "bi-building"}
-    return {"group": "其他", "variant": "secondary", "priority": "normal", "icon": "bi-info-circle"}
 @login_required
+@never_cache
+@sensitive_post_parameters("secret")
+@sensitive_variables()
 def add_entry(request):
     """添加单个 TOTP 条目。"""
+    inline = request.headers.get("X-Requested-With") == "fetch"
+
+    def invalid(message, field):
+        if inline:
+            return JsonResponse({"ok": False, "message": message, "field": field}, status=400)
+        messages.error(request, message)
+        return redirect("totp:list")
+
     if request.method == "POST":
         name = (request.POST.get("name") or "").strip()
         group_id = request.POST.get("group_id") or ""
         team_id = (request.POST.get("team_id") or "").strip()
         asset_id = (request.POST.get("asset_id") or "").strip()
         secret = (request.POST.get("secret") or "").strip()
+        # 旧表单仅传 team_id。新表单同时校验空间，避免漏选团队时保存到个人空间。
+        target = request.POST.get("target_space")
+        if target is not None and target != ("team" if team_id else "personal"):
+            return invalid("请重新选择保存空间和团队。", "team_id")
 
         if secret.lower().startswith("otpauth://"):
             # 兼容扫描二维码导出的 otpauth URL，自动解析名称与密钥
             label, s = parse_otpauth(secret)
+            if not s:
+                return invalid("设置链接无效。仅支持 SHA1、6 位、30 秒的 TOTP。", "secret")
             if not name and label:
                 name = label
             secret = s
         secret = normalize_google_secret(secret)
-        if not name or not secret:
-            messages.error(request, "名称和密钥必填且需符合要求")
-            return redirect("totp:list")
+        if not name or "\x00" in name:
+            return invalid("请输入有效的名称。", "name")
+        if not secret:
+            return invalid("密钥无效，请核对 Base32 密钥或重新选择二维码。", "secret")
         if len(name) > ENTRY_NAME_MAX_LENGTH:
-            messages.error(request, "名称过长")
-            return redirect("totp:list")
+            return invalid("名称不能超过 64 个字符。", "name")
 
         team = None
         group = None
@@ -496,17 +515,13 @@ def add_entry(request):
             if asset_id:
                 try:
                     asset = TeamAsset.objects.get(pk=int(asset_id), team=team)
-                except (TeamAsset.DoesNotExist, ValueError, TypeError):
-                    asset = None
-        if group_id:
+                except (TeamAsset.DoesNotExist, ValueError, TypeError, OverflowError):
+                    return invalid("资产已不可用，请重新选择。", "asset_id")
+        if group_id and team is None:
             try:
                 group = Group.objects.get(pk=int(group_id), user=request.user)
-            except (Group.DoesNotExist, ValueError, TypeError):
-                group = None
-        if team is not None:
-            group = None  # 团队空间下不复用个人分组
-            if asset is None:
-                asset = None
+            except (Group.DoesNotExist, ValueError, TypeError, OverflowError):
+                return invalid("分组已不可用，请重新选择。", "group_id")
 
         if team is None:
             duplicate_qs = TOTPEntry.objects.filter(
@@ -516,12 +531,15 @@ def add_entry(request):
             duplicate_qs = TOTPEntry.objects.filter(team=team, name=name)
         if duplicate_qs.exists():
             # 针对同一用户维持名称唯一，避免后续展示或分享时产生混淆
-            messages.error(request, "相同空间内名称需唯一")
-            return redirect("totp:list")
+            return invalid("此空间已有同名密钥，请换一个名称。", "name")
 
         enc = encrypt_str(secret)
         try:
             with transaction.atomic():
+                if team and not TeamMembership.objects.select_for_update().filter(
+                    team=team, user=request.user, team__dissolved_at=None, role__in=TEAM_MANAGER_ROLES,
+                ).exists():
+                    return invalid("团队权限已变化，请重新选择空间。", "team_id")
                 entry = TOTPEntry.objects.create(
                     user=request.user,
                     team=team,
@@ -531,8 +549,7 @@ def add_entry(request):
                     secret_encrypted=enc,
                 )
         except IntegrityError:
-            messages.error(request, "相同空间内名称需唯一")
-            return redirect("totp:list")
+            return invalid("此空间已有同名密钥，请换一个名称。", "name")
         log_entry_audit(
             entry,
             request.user,
@@ -544,7 +561,15 @@ def add_entry(request):
                 "asset": asset.name if asset else "",
             },
         )
-        messages.success(request, "已添加")
+        destination = f"team:{entry.team_id}" if entry.team_id else "personal"
+        if inline and request.headers.get("X-List-Space") == destination:
+            return JsonResponse({"ok": True, "refresh": True, "message": "密钥已添加"})
+        messages.success(request, "密钥已添加")
+        if inline:
+            url = reverse("totp:list")
+            if entry.team_id:
+                url += f"?space=team:{entry.team_id}"
+            return JsonResponse({"ok": True, "redirect": url})
         if entry.team_id:
             return redirect(f"{reverse('totp:list')}?space=team:{entry.team_id}")
         return redirect("totp:list")
@@ -652,17 +677,104 @@ def delete_group(request, pk: int):
     })
 
 
+def _revoke_trashed_links(entry_ids, now):
+    # 恢复旧数据时也执行，避免历史分享链接随条目恢复而重新生效。
+    return OneTimeLink.objects.filter(
+        entry_id__in=entry_ids,
+        revoked_at__isnull=True,
+        expires_at__gt=now,
+        view_count__lt=F("max_views"),
+    ).update(revoked_at=now, updated_at=now)
+
+
+@sensitive_variables("password")
+def _verify_deletion(request, target):
+    # 每次删除单独验证，不读取或续期通用的五分钟免验证状态。
+    def error(message, status=403):
+        return JsonResponse({"ok": False, "message": message}, status=status)
+
+    if not request.user.has_usable_password():
+        if not auth_service.google_client_id() or not auth_service.consume_action_token(
+            request, target, "ticket", request.POST.get("delete_ticket")
+        ):
+            return error("请重新使用当前 Google 账号验证。")
+        return None
+    password = request.POST.get("password")
+    if not password:
+        return error("请输入当前账号密码。")
+    key = auth_service.reauth_rate_limit_key(request)
+    if not auth_service.rate_limit_allow(
+        key, limit=auth_service.REAUTH_RATE_LIMIT, window_seconds=auth_service.REAUTH_RATE_WINDOW_SECONDS,
+    ):
+        status = AuthAudit.Status.RATE_LIMITED
+    elif request.user.check_password(password):
+        auth_service.reset_rate_limit(key)
+        status = AuthAudit.Status.SUCCESS
+    else:
+        status = AuthAudit.Status.FAILED
+    auth_service.audit_auth_event(
+        AuthAudit.Action.REAUTH, request, user=request.user, method=AuthAudit.Method.PASSWORD,
+        identifier=request.user.username, status=status, metadata={"purpose": "delete"},
+    )
+    if status == AuthAudit.Status.RATE_LIMITED:
+        return error("验证次数过多，请 5 分钟后再试。", 429)
+    if status != AuthAudit.Status.SUCCESS:
+        return error("密码错误，请重新输入。")
+    return None
+
+
+def _delete_result(request, url, *, conflict=""):
+    if conflict:
+        messages.warning(request, conflict)
+    if request.headers.get("X-Requested-With") == "fetch":
+        if conflict:
+            return JsonResponse({"ok": False, "message": conflict, "redirect": url}, status=409)
+        return JsonResponse({"ok": True, "redirect": url})
+    return redirect(url)
+
+
 @login_required
 @require_POST
+@never_cache
+@sensitive_post_parameters()
 def delete_entry(request, pk: int):
+    entry = _get_entry_for_user(request.user, pk, include_deleted=True, require_manage=True)
+    error = _verify_deletion(request, f"trash-{pk}")
+    if error:
+        return error
+    return _move_to_trash(request, pk, request.POST.get("version", entry.updated_at.isoformat()))
+
+
+@transaction.atomic
+def _move_to_trash(request, pk, version):
     """删除指定的 TOTP 条目。"""
-    if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再删除")
-        return _reauth_redirect(request)
-    e = _get_entry_for_user(request.user, pk, require_manage=True)
-    # 改为软删除：仅做标记并记录删除时间，数据进入回收站。
+    # 另一台设备可能在确认身份期间删除又恢复了同名记录。
+    e = get_object_or_404(TOTPEntry.all_objects.select_for_update().defer("secret_encrypted"), pk=pk)
+    if not e.user_can_manage(request.user):
+        raise Http404("Entry not found")
+    filters = request.GET.copy()
+    for key in list(filters):
+        if key not in {"q", "page", "group", "asset"}:
+            del filters[key]
+    if e.team_id:
+        filters["space"] = f"team:{e.team_id}"
+    elif request.GET.get("space") == "personal":
+        filters["space"] = "personal"
+    return_url = reverse("totp:list")
+    if filters:
+        return_url += f"?{filters.urlencode(safe=':')}"
+    if e.is_deleted:
+        return _delete_result(request, return_url, conflict="密钥已移入回收站，无需重复删除。")
+    if request.POST.get("previous", e.name) != e.name or version != e.updated_at.isoformat():
+        return _delete_result(request, return_url, conflict="密钥已发生变化，本次未删除。请核对最新列表。")
     e.is_deleted = True
     e.deleted_at = timezone.now()
+    revoked = _revoke_trashed_links([e.pk], e.deleted_at)
+    if not e.team_id:
+        for team in e.shared_teams.all():
+            log_team_audit(team, request.user, TeamAudit.Action.ACCOUNT_UNSHARED,
+                           old_value=e.name, metadata={"entry_id": e.id, "reason": "trash"})
+        e.shared_teams.clear()
     e.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
     log_entry_audit(
         e,
@@ -671,90 +783,161 @@ def delete_entry(request, pk: int):
         old_value=e.name,
         metadata={
             "space": "team" if e.team_id else "personal",
+            "revoked_links": revoked,
         },
     )
+    if request.headers.get("X-List-Space") == (f"team:{e.team_id}" if e.team_id else "personal"):
+        return JsonResponse({"ok": True, "refresh": True, "message": "已移入回收站，可在 30 天内恢复"})
     messages.success(request, "已移入回收站，可在 30 天内恢复")
-    if e.team_id:
-        return redirect(f"{reverse('totp:list')}?space=team:{e.team_id}")
-    return redirect("totp:list")
+    return _delete_result(request, return_url)
+
+
+def _record_space(params):
+    # 旧链接可能只提供 team 参数，明确选择个人空间时忽略残留团队筛选。
+    team = params.get("team", "").strip()
+    space = params.get("space", "").strip()
+    if space == "personal" or (not team and space not in ("team", "teams")):
+        return "personal", ""
+    if team and (not team.isdecimal() or len(team) > 19 or not 0 < int(team) < 2**63):
+        raise Http404("团队不存在")
+    return "team", str(int(team)) if team else ""
+
+
+def _trash_entries(user, space, team_id):
+    managed = TeamMembership.objects.filter(
+        user=user, role__in=TEAM_MANAGER_ROLES, team__dissolved_at__isnull=True,
+    ).values("team_id")
+    entries = TOTPEntry.all_objects.filter(is_deleted=True)
+    if space == "personal":
+        entries = entries.filter(user=user, team__isnull=True)
+    else:
+        entries = entries.filter(team_id__in=managed)
+        if team_id:
+            entries = entries.filter(team_id=team_id)
+    return (
+        entries
+        .exclude(deleted_at__lt=timezone.now() - timedelta(days=30))
+        .order_by("-deleted_at", "-pk")
+    )
+
+
+def _trash_version(entry):
+    # 同一主键可多次进入回收站，每次删除必须单独确认。
+    return _page_revision(entry.pk, entry.deleted_at, entry.name, entry.team_id, entry.asset_id, entry.group_id)
 
 
 @login_required
+@never_cache
 def trash_view(request):
-    """展示当前用户的回收站列表。"""
+    """展示回收站，后台同步只返回当前页版本。"""
+    syncing = request.headers.get("X-Requested-With") == "trash-sync"
+    if not syncing:
+        TOTPEntry.purge_expired_trash(user=request.user)
 
-    # 每次打开回收站时清理超过 30 天的条目，确保自动过期策略生效。
-    TOTPEntry.purge_expired_trash(user=request.user)
-
-    entry_qs = (
-        TOTPEntry.all_objects.filter(is_deleted=True)
-        .filter(
-            Q(user=request.user, team__isnull=True)
-            | Q(
-                team__memberships__user=request.user,
-                team__memberships__role__in=TEAM_MANAGER_ROLES,
-            )
-        )
-        .select_related("group", "team")
-        .prefetch_related(
-            Prefetch(
-                "team__memberships",
-                queryset=TeamMembership.objects.filter(user=request.user),
-            )
-        )
-        .order_by("-deleted_at")
-        .distinct()
-    )
+    space, team_id = _record_space(request.GET)
+    teams = [m for m in _team_memberships_for_user(request.user) if m.can_manage_entries] if space == "team" else []
+    entry_qs = _trash_entries(request.user, space, team_id).select_related("group", "team", "asset").defer("secret_encrypted")
     paginator = Paginator(entry_qs, 15)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
-    for entry in page_obj.object_list:
-        entry.can_manage = entry.user_can_manage(request.user)
+    rows = []
+    for entry in page_obj:
+        entry.trash_version = _trash_version(entry)
+        rows.append((
+            entry.trash_version, entry.recycle_remaining_days,
+            entry.team and entry.team.name, entry.asset and entry.asset.name, entry.group and entry.group.name,
+        ))
+    access = _page_revision(request.user.pk, request.user.has_usable_password(), space, team_id, [(m.team_id, m.team.name) for m in teams])
+    revision = _page_revision(access, page_obj.number, paginator.count, rows)
+    if syncing:
+        headers = {"X-Trash-Revision": revision, "X-Trash-Access": access}
+        if request.headers.get("X-Trash-Revision", revision) != revision:
+            # 只返回当前页可见的版本摘要，供弹窗判断所选记录是否仍有效。
+            headers["X-Trash-Versions"] = ",".join(e.trash_version for e in page_obj)
+        return HttpResponse(status=204, headers=headers)
+
+    selected = []
+    # 个人、团队和分页分别保留待核对的恢复选择，其他标签页不能提前取走。
+    pending = request.session.get("trash_reviews", {})
+    scope = _page_revision(space, team_id, page_obj.number)
+    if scope in pending and _has_recent_reauth(request):
+        selection = pending.pop(scope)
+        request.session["trash_reviews"] = pending
+        selected = [
+            e.pk for e in page_obj if str(e.pk) in selection
+            and selection[str(e.pk)] in (None, e.trash_version)
+        ]
+        if len(selected) != len(selection):
+            selected = []
+            messages.warning(request, "所选密钥或权限已变化，请重新选择要恢复的密钥。")
     return render(
         request,
         "totp/trash.html",
-        {"entries": page_obj, "page_obj": page_obj},
+        {
+            "entries": page_obj,
+            "page_obj": page_obj,
+            "page_range": paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1),
+            "selected": selected,
+            "trash_access": access,
+            "revision": revision,
+            "space": space,
+            "team_id": team_id,
+            "team_memberships": teams,
+            "missing_team": team_id and not any(str(m.team_id) == team_id for m in teams),
+        },
     )
 
 
 @login_required
 @require_POST
+@never_cache
+@sensitive_post_parameters()
 def trash_bulk_action(request):
+    action = request.POST.get("action", "").strip()
+    ids = request.POST.getlist("selected")
+    if (action not in {"restore", "delete"} or not 1 <= len(ids) <= 15 or len(set(ids)) != len(ids)
+            or any(not pk.isascii() or not pk.isdecimal() or len(pk) > 19 or pk.startswith("0")
+                   or int(pk) >= 2**63 for pk in ids)):
+        return JsonResponse({"ok": False, "message": "请重新选择当前页的密钥。"}, status=400)
+    if action == "delete":
+        error = _verify_deletion(request, "purge-" + ",".join(ids))
+        if error:
+            return error
+    return _apply_trash_action(request, action, [int(pk) for pk in ids])
+
+
+@transaction.atomic
+def _apply_trash_action(request, action, selected_ids):
     """针对回收站条目执行批量操作。"""
 
-    if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再执行此操作")
-        return _reauth_redirect(request)
-
-    action = (request.POST.get("action") or "").strip()
-    raw_ids = request.POST.getlist("selected")
-    try:
-        selected_ids = [int(pk) for pk in raw_ids if pk]
-    except (TypeError, ValueError):
-        selected_ids = []
-
-    if not selected_ids:
-        messages.info(request, "请先选择至少一条记录")
-        return redirect("totp:trash")
+    page = request.POST.get("page", "")
+    space, team_id = _record_space(request.POST)
+    params = {"space": "team"} if space == "team" else {}
+    if team_id:
+        params["team"] = team_id
+    if page.isdecimal() and len(page) <= 9 and int(page) > 1:
+        params["page"] = int(page)
+    trash_url = reverse("totp:trash") + ("?" + urlencode(params) if params else "")
 
     entries = list(
-        TOTPEntry.all_objects.filter(is_deleted=True, pk__in=selected_ids)
-        .filter(
-            Q(user=request.user, team__isnull=True)
-            | Q(
-                team__memberships__user=request.user,
-                team__memberships__role__in=TEAM_MANAGER_ROLES,
-            )
-        )
-        .select_related("team")
-        .distinct()
+        _trash_entries(request.user, space, team_id).select_for_update().filter(pk__in=selected_ids)
+        .only("pk", "team_id", "name", "deleted_at", "asset_id", "group_id")
     )
-
-    if not entries:
-        messages.info(request, "所选记录不存在或已处理")
-        return redirect("totp:trash")
+    if len(entries) != len(selected_ids) or any(
+        request.POST.get(f"version_{entry.pk}") not in (None, _trash_version(entry))
+        for entry in entries
+    ):
+        return _delete_result(request, trash_url, conflict="所选密钥或权限已变化，本次未操作。请重新选择。")
 
     if action == "restore":
+        if not _has_recent_reauth(request):
+            pending = request.session.get("trash_reviews", {})
+            scope = _page_revision(space, team_id, params.get("page", 1))
+            pending.pop(scope, None)
+            pending[scope] = {str(e.pk): _trash_version(e) for e in entries}
+            request.session["trash_reviews"] = dict(list(pending.items())[-4:])
+            messages.info(request, "请先确认身份，返回后核对勾选的密钥再恢复。")
+            return _reauth_redirect(request, next_url=trash_url)
         conflicts = []
         now = timezone.now()
         personal_names = {e.name for e in entries if not e.team_id}
@@ -792,6 +975,10 @@ def trash_bulk_action(request):
             if duplicate_exists:
                 conflicts.append(entry.name)
                 continue
+            if entry.team_id:
+                team_conflicts.add((entry.team_id, entry.name))
+            else:
+                personal_conflicts.add(entry.name)
             ids_to_restore.append(entry.pk)
             audit_rows.append(
                 TOTPEntryAudit(
@@ -809,6 +996,7 @@ def trash_bulk_action(request):
         restored = 0
         if ids_to_restore:
             with transaction.atomic():
+                _revoke_trashed_links(ids_to_restore, now)
                 restored = (
                     TOTPEntry.all_objects.filter(pk__in=ids_to_restore, is_deleted=True)
                     .update(is_deleted=False, deleted_at=None, updated_at=now)
@@ -825,7 +1013,7 @@ def trash_bulk_action(request):
                 request,
                 f"{len(conflicts)} 条因名称冲突未恢复：{displayed}{suffix}",
             )
-        return redirect("totp:trash")
+        return _delete_result(request, trash_url)
 
     if action == "delete":
         ids = [entry.pk for entry in entries]
@@ -846,21 +1034,19 @@ def trash_bulk_action(request):
         with transaction.atomic():
             if audit_rows:
                 TOTPEntryAudit.objects.bulk_create(audit_rows)
-            TOTPEntry.all_objects.filter(pk__in=ids).delete()
+            TOTPEntry.all_objects.filter(pk__in=ids, is_deleted=True).delete()
         messages.success(request, f"已永久删除 {count} 条密钥")
-        return redirect("totp:trash")
-
-    messages.error(request, "未知操作")
-    return redirect("totp:trash")
+        return _delete_result(request, trash_url)
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def restore_entry(request, pk: int):
     """从回收站恢复指定的 TOTP 条目。"""
 
     if not _has_recent_reauth(request):
-        messages.info(request, "为保障安全，请先确认密码后再恢复")
+        messages.info(request, "请先确认身份，再恢复密钥。")
         return _reauth_redirect(request)
 
     entry = _get_entry_for_user(
@@ -871,6 +1057,10 @@ def restore_entry(request, pk: int):
         if entry.team_id:
             return redirect(f"{reverse('totp:list')}?space=team:{entry.team_id}")
         return redirect("totp:list")
+
+    if entry.deleted_at and entry.deleted_at < timezone.now() - timedelta(days=30):
+        messages.info(request, "已超过 30 天保留期，无法恢复。")
+        return redirect("totp:trash")
 
     # 如果已有同名有效密钥，恢复会因唯一性约束失败，这里提前做校验并给出提示。
     if entry.is_team_entry:
@@ -888,6 +1078,7 @@ def restore_entry(request, pk: int):
         messages.error(request, "已存在同名密钥，无法恢复，请先修改现有密钥的名称")
         return redirect("totp:trash")
 
+    _revoke_trashed_links([entry.pk], timezone.now())
     entry.is_deleted = False
     entry.deleted_at = None
     entry.save(update_fields=["is_deleted", "deleted_at", "updated_at"])
@@ -904,15 +1095,30 @@ def restore_entry(request, pk: int):
     if entry.team_id:
         return redirect(f"{reverse('totp:list')}?space=team:{entry.team_id}")
     return redirect("totp:list")
-def _secret_preview(secret: str) -> str:
-    """隐藏中间字符，仅展示密钥的头尾片段。"""
 
-    if not secret:
-        return ""
-    if len(secret) <= 8:
-        return secret
-    return f"{secret[:4]}...{secret[-4:]}"
+
+def _edit_conflict():
+    return JsonResponse({"ok": False, "message": "账号已在其他页面变更，请刷新后再编辑。"}, status=409)
+
+
+def _save_entry_change(request, entry, field, value):
+    """兼容旧客户端。按原值更新单个字段，避免覆盖其他设备的改动。"""
+    current = getattr(entry, field)
+    if request.POST.get("previous", str(current or "")) != str(current or ""):
+        return False
+    previous_version = entry.updated_at
+    if request.POST.get("version", previous_version.isoformat()) != previous_version.isoformat():
+        return False
+    if current == value:
+        return True
+    entry.updated_at = timezone.now()
+    return TOTPEntry.objects.filter(pk=entry.pk, updated_at=previous_version, **{field: current}).update(
+        **{field: value}, updated_at=entry.updated_at,
+    )
+
+
 @login_required
+@transaction.atomic
 def update_entry_group(request, pk: int):
     """更新指定条目的分组。"""
 
@@ -930,30 +1136,33 @@ def update_entry_group(request, pk: int):
     if group_id:
         try:
             group = Group.objects.get(pk=int(group_id), user=request.user)
-        except (Group.DoesNotExist, ValueError, TypeError):
+        except (Group.DoesNotExist, ValueError, TypeError, OverflowError):
             return JsonResponse({"error": "invalid_group"}, status=400)
 
     old_group = entry.group.name if entry.group else ""
-    entry.group = group
-    entry.save(update_fields=["group", "updated_at"])
-    log_entry_audit(
-        entry,
-        request.user,
-        TOTPEntryAudit.Action.GROUP_CHANGED,
-        old_value=old_group,
-        new_value=group.name if group else "",
-        metadata={"space": "personal"},
-    )
+    if not _save_entry_change(request, entry, "group_id", group.pk if group else None):
+        return _edit_conflict()
+    if entry.group_id != (group.pk if group else None):
+        log_entry_audit(
+            entry,
+            request.user,
+            TOTPEntryAudit.Action.GROUP_CHANGED,
+            old_value=old_group,
+            new_value=group.name if group else "",
+            metadata={"space": "personal"},
+        )
 
     return JsonResponse(
         {
             "success": True,
             "group_name": group.name if group else "未分组",
+            "version": entry.updated_at.isoformat(),
         }
     )
 
 
 @login_required
+@transaction.atomic
 def update_entry_asset(request, pk: int):
     if request.method != "POST":
         return JsonResponse({"error": "method_not_allowed"}, status=405)
@@ -969,30 +1178,33 @@ def update_entry_asset(request, pk: int):
     if asset_id:
         try:
             asset = TeamAsset.objects.get(pk=int(asset_id), team=entry.team)
-        except (TeamAsset.DoesNotExist, ValueError, TypeError):
+        except (TeamAsset.DoesNotExist, ValueError, TypeError, OverflowError):
             return JsonResponse({"error": "invalid_asset"}, status=400)
 
     old_asset = entry.asset.name if entry.asset else ""
-    entry.asset = asset
-    entry.save(update_fields=["asset", "updated_at"])
-    log_entry_audit(
-        entry,
-        request.user,
-        TOTPEntryAudit.Action.ASSET_CHANGED,
-        old_value=old_asset,
-        new_value=asset.name if asset else "",
-        metadata={"space": "team", "team_id": entry.team_id},
-    )
+    if not _save_entry_change(request, entry, "asset_id", asset.pk if asset else None):
+        return _edit_conflict()
+    if entry.asset_id != (asset.pk if asset else None):
+        log_entry_audit(
+            entry,
+            request.user,
+            TOTPEntryAudit.Action.ASSET_CHANGED,
+            old_value=old_asset,
+            new_value=asset.name if asset else "",
+            metadata={"space": "team", "team_id": entry.team_id},
+        )
     return JsonResponse(
         {
             "success": True,
             "asset_name": asset.name if asset else "未归属",
+            "version": entry.updated_at.isoformat(),
         }
     )
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def rename_entry(request, pk: int):
     """修改指定 TOTP 条目的名称。"""
 
@@ -1054,10 +1266,10 @@ def rename_entry(request, pk: int):
         )
 
     old_name = entry.name
-    entry.name = new_name
     try:
         with transaction.atomic():
-            entry.save(update_fields=["name", "updated_at"])
+            if not _save_entry_change(request, entry, "name", new_name):
+                return _edit_conflict()
     except IntegrityError:
         return JsonResponse(
             {
@@ -1078,7 +1290,7 @@ def rename_entry(request, pk: int):
         },
     )
 
-    return JsonResponse({"ok": True, "name": entry.name})
+    return JsonResponse({"ok": True, "name": new_name, "version": entry.updated_at.isoformat()})
 
 _views_assets = import_module(".views_assets", __package__)
 team_asset_assign_entries = _views_assets.team_asset_assign_entries

@@ -1,0 +1,67 @@
+<div class="token-heading">
+    <h2><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
+    {% if not fragment %}
+    {% if selected_team and team_assets or asset_id %}
+    <select form="searchForm" id="asset" name="asset" class="form-select entry-filter-select" aria-label="按资产筛选">
+        <option value="">全部资产</option>
+        <option value="0" {% if asset_id == '0' %}selected{% endif %}>未归属资产</option>
+        {% if missing_category %}<option selected disabled>资产已不可用</option>{% endif %}
+        {% for item in team_assets %}
+        <option value="{{ item.pk }}" {% if item.pk|stringformat:'s' == asset_id %}selected{% endif %}>{{ item.name }}</option>
+        {% endfor %}
+    </select>
+    {% endif %}
+    {% if selected_team and can_manage %}
+    <a class="manage-team small text-decoration-none d-inline-flex align-items-center gap-1" href="{% url 'totp:team_home' selected_team.id %}">
+        <i class="bi bi-people" aria-hidden="true"></i>团队管理
+    </a>
+    {% endif %}
+    {% include 'totp/_refresh.html' %}
+    {% endif %}
+</div>
+<table class="token-table" id="totpTable" aria-label="动态验证码">
+    <tbody id="tbody" data-manage="{{ can_manage|yesno:'1,0' }}" data-space="{{ selected_space }}" data-role="{{ selected_membership.role }}" data-viewer="{{ user.pk }}"
+           data-page="{{ pagination_key }}" data-options="{{ list_options }}" data-revision="{{ list_revision }}"
+           data-counts="{{ group_counts }}" data-tokens-url="{% url 'totp:api_tokens' %}">
+        {% for e in entries %}
+            {% if e.unchanged %}
+                <tr data-id="{{ e.pk }}" data-keep="{{ e.row_revision }}"></tr>
+            {% elif selected_team and not e.team_id %}
+                {% include 'totp/_entry_row.html' with borrowed=True %}
+            {% else %}
+                {% include 'totp/_entry_row.html' %}
+            {% endif %}
+        {% empty %}
+        <tr class="no-data">
+            <td colspan="3" class="text-center text-muted py-5">
+                <div class="token-empty">
+                    {% if q or group_id or asset_id %}
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <strong>没有匹配的密钥</strong>
+                        <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space={{ selected_space|urlencode }}">清除筛选</a>
+                    {% elif all_teams %}
+                        <i class="bi bi-people" aria-hidden="true"></i>
+                        <strong>还没有可用的团队验证码</strong>
+                        <a class="btn btn-outline-primary" href="{% url 'totp:teams' %}">查看团队</a>
+                    {% elif selected_team and not can_manage %}
+                        <i class="bi bi-people" aria-hidden="true"></i>
+                        <strong>团队暂无验证码</strong>
+                        <p>请联系团队管理员添加密钥。</p>
+                    {% else %}
+                        {% include '_brand.html' with variant='icon' only %}
+                        <strong>{% if selected_team %}添加第一个团队验证码{% else %}添加第一个 TOTP 动态验证码{% endif %}</strong>
+                        <p>选择二维码图片或输入密钥，<br>生成双重身份验证所需的验证码。</p>
+                        <div class="d-flex flex-wrap justify-content-center gap-2">
+                            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">
+                                <i class="bi bi-plus-lg" aria-hidden="true"></i>{% if selected_team %}添加团队账号{% else %}添加账号{% endif %}
+                            </button>
+                            {% if selected_team %}<a class="btn btn-outline-secondary" href="{% url 'totp:team_home' selected_team.id %}#invite">邀请成员</a>{% endif %}
+                        </div>
+                    {% endif %}
+                </div>
+            </td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% if not keep_pagination %}{% include 'totp/_pagination.html' with pagination_label='密钥分页' %}{% endif %}

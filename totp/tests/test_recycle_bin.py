@@ -1,11 +1,14 @@
+import json
 from datetime import timedelta
+from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from totp.models import TOTPEntry
+from accounts.models import GoogleIdentity
+from totp.models import OneTimeLink, Team, TeamMembership, TOTPEntry
 from totp.utils import encrypt_str
 
 
@@ -20,6 +23,109 @@ class RecycleBinTests(TestCase):
         session.save()
         self.secret = encrypt_str("JBSWY3DPEHPK3PXP")
 
+    def test_recent_reauth_does_not_authorize_deletion(self):
+        entry = TOTPEntry.objects.create(user=self.user, name="Mail", secret_encrypted=self.secret)
+        url = reverse("totp:delete", args=[entry.pk])
+        for data in ({}, {"password": "incorrect"}, {"delete_ticket": "a" * 48}):
+            self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
+        self.client.post(url, {"password": "password"})
+        data = {"action": "delete", "selected": [entry.pk]}
+        self.assertEqual(self.client.post(reverse("totp:trash_bulk"), data).status_code, 403)
+        self.assertTrue(TOTPEntry.all_objects.filter(pk=entry.pk, is_deleted=True).exists())
+
+    @override_settings(GOOGLE_CLIENT_ID="test.apps.googleusercontent.com")
+    @patch("accounts.views.id_token.verify_oauth2_token")
+    def test_google_delete_proof_is_fresh_scoped_and_single_use(self, verify):
+        self.user.set_unusable_password()
+        self.user.email = "bob@example.org"
+        self.user.save()
+        GoogleIdentity.objects.create(user=self.user, sub="bob-id")
+        self.client.force_login(self.user)
+        session = self.client.session
+        session["google_sub"] = "bob-id"
+        session.save()
+        first, second = [TOTPEntry.objects.create(user=self.user, name=n, secret_encrypted=self.secret)
+                         for n in ("Mail", "Other")]
+        url = reverse("totp:delete", args=[first.pk])
+        self.assertEqual(self.client.post(url, {"password": "password"}).status_code, 403)
+        target = f"trash-{first.pk}"
+        page = self.client.get(reverse("accounts:reauth"), {"delete": target})
+        nonce = page.context["google_nonce"]
+        claims = {"email": self.user.email, "email_verified": True, "sub": "bob-id", "nonce": nonce}
+        verify.side_effect = [dict(claims, sub="other"), dict(claims, nonce="wrong"), claims, claims]
+
+        def confirm():
+            return self.client.post(reverse("accounts:reauth_google"), json.dumps({
+                "credential": "test", "delete_target": target,
+            }), content_type="application/json")
+
+        self.assertEqual(confirm().status_code, 403)
+        self.assertEqual(confirm().status_code, 403)
+        data = {"delete_ticket": confirm().json()["delete_ticket"]}
+        self.assertEqual(confirm().status_code, 403)
+        self.assertEqual(self.client.post(reverse("totp:delete", args=[second.pk]), data).status_code, 403)
+        self.assertEqual(self.client.post(url, data).status_code, 302)
+        self.assertEqual(self.client.post(url, data).status_code, 403)
+        self.assertTrue(TOTPEntry.all_objects.get(pk=first.pk).is_deleted)
+        self.assertFalse(TOTPEntry.all_objects.get(pk=second.pk).is_deleted)
+
+    def test_restore_does_not_reactivate_share_links(self):
+        entry = TOTPEntry.objects.create(user=self.user, name="Mail", secret_encrypted=self.secret)
+        link = OneTimeLink.objects.create(
+            entry=entry, created_by=self.user, token_hash="example",
+            expires_at=timezone.now() + timedelta(hours=1),
+        )
+        self.client.post(reverse("totp:delete", args=[entry.pk]), {"password": "password"})
+        link.refresh_from_db()
+        self.assertIsNotNone(link.revoked_at)
+        self.client.post(reverse("totp:restore", args=[entry.pk]))
+        self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
+        self.assertFalse(OneTimeLink.active.filter(pk=link.pk).exists())
+
+    def test_stale_delete_form_cannot_trash_a_restored_entry(self):
+        entry = TOTPEntry.objects.create(user=self.user, name="Mail", secret_encrypted=self.secret)
+        url = reverse("totp:delete", args=[entry.pk])
+        data = {"previous": entry.name, "version": entry.updated_at.isoformat(), "password": "password"}
+        page = self.client.get(reverse("totp:list"))
+        self.assertContains(page, f'name="version" value="{data["version"]}"')
+        response = self.client.post(url, data, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertTrue(response.json()["ok"])
+        self.assertFalse(TOTPEntry.objects.filter(pk=entry.pk).exists())
+        duplicate = self.client.post(url, data, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(duplicate.status_code, 409)
+        self.assertFalse(duplicate.json()["ok"])
+        self.client.post(reverse("totp:trash_bulk"), {"action": "restore", "selected": [entry.pk]})
+        stale = self.client.post(url, data, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(stale.status_code, 409)
+        self.assertFalse(stale.json()["ok"])
+        self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
+        renamed = self.client.post(reverse("totp:rename_entry", args=[entry.pk]), {"name": "New"}).json()
+        self.client.post(url, {**data, "previous": renamed["name"], "version": renamed["version"]})
+        self.assertFalse(TOTPEntry.objects.filter(pk=entry.pk).exists())
+
+    def test_bulk_restore_same_name_keeps_older_copy_and_revokes_legacy_link(self):
+        now = timezone.now()
+        old, new = [
+            TOTPEntry.all_objects.create(
+                user=self.user, name="Repeated", secret_encrypted=self.secret,
+                is_deleted=True, deleted_at=now - timedelta(hours=age),
+            )
+            for age in (2, 1)
+        ]
+        link = OneTimeLink.objects.create(
+            entry=new, created_by=self.user, token_hash="old-link",
+            expires_at=now + timedelta(hours=1),
+        )
+        response = self.client.post(
+            reverse("totp:trash_bulk"), {"action": "restore", "selected": [old.pk, new.pk]}
+        )
+        self.assertEqual(response.status_code, 302)
+        self.assertTrue(TOTPEntry.all_objects.get(pk=old.pk).is_deleted)
+        self.assertTrue(TOTPEntry.objects.filter(pk=new.pk).exists())
+        link.refresh_from_db()
+        self.assertIsNotNone(link.revoked_at)
+
     def test_delete_moves_entry_to_trash_and_restore(self):
         entry = TOTPEntry.objects.create(
             user=self.user,
@@ -27,7 +133,7 @@ class RecycleBinTests(TestCase):
             secret_encrypted=self.secret,
         )
 
-        response = self.client.post(reverse("totp:delete", args=[entry.pk]), follow=True)
+        response = self.client.post(reverse("totp:delete", args=[entry.pk]), {"password": "password"}, follow=True)
         self.assertEqual(response.status_code, 200)
 
         trash_entry = TOTPEntry.all_objects.get(pk=entry.pk)
@@ -78,7 +184,7 @@ class RecycleBinTests(TestCase):
             name="Sample",
             secret_encrypted=self.secret,
         )
-        resp1 = self.client.post(reverse("totp:delete", args=[first.pk]), follow=True)
+        resp1 = self.client.post(reverse("totp:delete", args=[first.pk]), {"password": "password"}, follow=True)
         self.assertEqual(resp1.status_code, 200)
 
         second = TOTPEntry.objects.create(
@@ -87,13 +193,36 @@ class RecycleBinTests(TestCase):
             secret_encrypted=self.secret,
         )
 
-        resp2 = self.client.post(reverse("totp:delete", args=[second.pk]), follow=True)
+        resp2 = self.client.post(reverse("totp:delete", args=[second.pk]), {"password": "password"}, follow=True)
         self.assertEqual(resp2.status_code, 200)
 
         trashed = TOTPEntry.all_objects.filter(
             user=self.user, name="Sample", is_deleted=True
         )
         self.assertEqual(trashed.count(), 2)
+
+    def test_bulk_reauth_preserves_page_and_selection_without_restoring(self):
+        TOTPEntry.all_objects.bulk_create([
+            TOTPEntry(user=self.user, name=f"Mail {idx}", secret_encrypted=self.secret,
+                      is_deleted=True, deleted_at=timezone.now())
+            for idx in range(18)
+        ])
+        session = self.client.session
+        session.pop("reauth_at")
+        session.save()
+        url = reverse("totp:trash") + "?page=2"
+        pk = self.client.get(url).context["entries"][0].pk
+        payload = {"action": "restore", "page": "2", "selected": [pk]}
+        response = self.client.post(reverse("totp:trash_bulk"), payload)
+        self.assertIn(reverse("accounts:reauth"), response.url)
+        session = self.client.session
+        session["reauth_at"] = int(timezone.now().timestamp())
+        session.save()
+        self.assertEqual(self.client.get(url).context["selected"], [pk])
+        self.assertFalse(TOTPEntry.objects.filter(pk=pk).exists())
+        response = self.client.post(reverse("totp:trash_bulk"), payload)
+        self.assertRedirects(response, url)
+        self.assertTrue(TOTPEntry.objects.filter(pk=pk).exists())
 
     def test_purge_expired_trash_on_visit(self):
         expired = TOTPEntry.all_objects.create(
@@ -109,6 +238,42 @@ class RecycleBinTests(TestCase):
         self.assertFalse(TOTPEntry.all_objects.filter(pk=expired.pk).exists())
         # 页面提示回收站为空
         self.assertIn("回收站为空", response.content.decode())
+
+    def test_restore_review_is_scoped_and_never_partially_preselected(self):
+        team = Team.objects.create(owner=self.user, name="Work")
+        TeamMembership.objects.create(team=team, user=self.user, role="owner")
+        first, second, shared = [
+            TOTPEntry.all_objects.create(
+                user=self.user, team=scope, name=name, is_deleted=True,
+                deleted_at=timezone.now(), secret_encrypted=self.secret,
+            ) for scope, name in ((None, "A"), (None, "B"), (team, "A"))
+        ]
+        session = self.client.session
+        session.pop("reauth_at")
+        session.save()
+        review = {"space": "team", "team": str(team.pk)}
+        for scope, ids in ((review, [shared.pk]), ({}, [first.pk, second.pk])):
+            response = self.client.post(reverse("totp:trash_bulk"), {"action": "restore", "selected": ids, **scope})
+            self.assertIn(reverse("accounts:reauth"), response.url)
+        TOTPEntry.all_objects.filter(pk=second.pk).update(deleted_at=timezone.now() - timedelta(seconds=1))
+        self.client.post(reverse("accounts:reauth"), {"password": "password"})
+        url = reverse("totp:trash")
+        self.assertEqual(self.client.get(url, {"space": "team"}).context["selected"], [])
+        self.assertEqual(self.client.get(url, review).context["selected"], [shared.pk])
+        page = self.client.get(url)
+        self.assertEqual(page.context["selected"], [])
+        self.assertContains(page, "请重新选择要恢复的密钥")
+        self.assertFalse(TOTPEntry.objects.exists())
+
+    def test_invalid_batch_does_not_apply_a_subset(self):
+        entry = TOTPEntry.all_objects.create(
+            user=self.user, name="Mail", secret_encrypted=self.secret, is_deleted=True, deleted_at=timezone.now()
+        )
+        for action in ("restore", "delete"):
+            for invalid in ("invalid", "0", str(entry.pk), "01"):
+                payload = {"action": action, "password": "password", "selected": [entry.pk, invalid]}
+                self.assertEqual(self.client.post(reverse("totp:trash_bulk"), payload).status_code, 400)
+                self.assertTrue(TOTPEntry.all_objects.get(pk=entry.pk).is_deleted)
 
     def test_bulk_restore_with_conflicts(self):
         ok_entry = TOTPEntry.all_objects.create(
@@ -169,7 +334,7 @@ class RecycleBinTests(TestCase):
         response = self.client.post(
             reverse("totp:trash_bulk"),
             {
-                "action": "delete",
+                "action": "delete", "password": "password",
                 "selected": [str(entry_a.pk), str(entry_b.pk)],
             },
             follow=True,
@@ -178,3 +343,76 @@ class RecycleBinTests(TestCase):
         self.assertFalse(TOTPEntry.all_objects.filter(pk__in=[entry_a.pk, entry_b.pk]).exists())
         messages = list(response.context["messages"])
         self.assertTrue(any("已永久删除 2 条" in str(msg) for msg in messages))
+
+    def test_stale_trash_confirmation_cannot_delete_newer_version_or_partial_batch(self):
+        first, second = [
+            TOTPEntry.all_objects.create(
+                user=self.user, name=name, is_deleted=True, deleted_at=timezone.now(), secret_encrypted=self.secret
+            ) for name in ("Mail", "Docs")
+        ]
+        page = self.client.get(reverse("totp:trash"))
+        payload = {"action": "delete", "password": "password", "selected": [first.pk, second.pk]}
+        for row in page.context["entries"]:
+            payload[f"version_{row.pk}"] = row.trash_version
+            self.assertContains(page, f'name="version_{row.pk}" value="{row.trash_version}"')
+
+        self.client.post(reverse("totp:restore", args=[first.pk]))
+        self.client.post(reverse("totp:delete", args=[first.pk]), {"password": "password"})
+        result = self.client.post(reverse("totp:trash_bulk"), payload, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(result.status_code, 409)
+        self.assertFalse(result.json()["ok"])
+        self.assertEqual(result.json()["redirect"], reverse("totp:trash"))
+        self.assertEqual(TOTPEntry.all_objects.filter(is_deleted=True).count(), 2)
+
+    def test_expired_entries_cannot_be_restored_from_old_pages(self):
+        entry = TOTPEntry.all_objects.create(
+            user=self.user, name="Old", secret_encrypted=self.secret,
+            is_deleted=True, deleted_at=timezone.now() - timedelta(days=31),
+        )
+        self.client.post(reverse("totp:trash_bulk"), {"action": "restore", "selected": [entry.pk]})
+        self.client.post(reverse("totp:restore", args=[entry.pk]))
+        self.assertFalse(TOTPEntry.objects.exists())
+
+    def test_trash_scopes_do_not_mix_in_view_or_bulk_delete(self):
+        team = Team.objects.create(owner=self.user, name="Work")
+        TeamMembership.objects.create(team=team, user=self.user, role="owner")
+        personal, shared = [
+            TOTPEntry.all_objects.create(user=self.user, team=scope, name=name, is_deleted=True,
+                                         deleted_at=timezone.now(), secret_encrypted=self.secret)
+            for scope, name in ((None, "Private"), (team, "Company"))
+        ]
+        url = reverse("totp:trash")
+        self.assertNotContains(self.client.get(url), shared.name)
+        result = self.client.get(url, {"space": "team", "team": team.pk})
+        self.assertContains(result, shared.name)
+        self.assertNotContains(result, personal.name)
+        self.client.post(reverse("totp:trash_bulk"), {
+            "selected": [personal.pk, shared.pk], "space": "team", "team": team.pk,
+            "password": "password", "action": "delete",
+        })
+        self.assertEqual(TOTPEntry.all_objects.filter(is_deleted=True).count(), 2)
+
+    def test_trash_sync_and_post_recheck_manager_access(self):
+        owner = get_user_model().objects.create_user(username="owner")
+        team = Team.objects.create(owner=owner, name="Team")
+        member = TeamMembership.objects.create(team=team, user=self.user, role="admin")
+        entry = TOTPEntry.all_objects.create(
+            user=self.user, team=team, name="Team mail", secret_encrypted=self.secret,
+            is_deleted=True, deleted_at=timezone.now(),
+        )
+        url = reverse("totp:trash") + "?space=team"
+        page = self.client.get(url)
+        self.assertContains(page, entry.name)
+        headers = {"HTTP_X_REQUESTED_WITH": "trash-sync", "HTTP_X_TRASH_REVISION": page.context["revision"]}
+        self.assertNotIn("X-Trash-Versions", self.client.get(url, **headers))
+        member.role = "member"
+        member.save()
+        sync = self.client.get(url, **headers)
+        self.assertEqual(sync.status_code, 204)
+        self.assertNotEqual(sync["X-Trash-Revision"], page.context["revision"])
+        self.assertNotEqual(sync["X-Trash-Access"], page.context["trash_access"])
+        self.assertEqual(sync["X-Trash-Versions"], "")
+        self.assertNotContains(self.client.get(url), entry.name)
+        for action in ("restore", "delete"):
+            self.client.post(reverse("totp:trash_bulk"), {"action": action, "selected": [entry.pk], "password": "password", "space": "team"})
+            self.assertTrue(TOTPEntry.all_objects.get(pk=entry.pk).is_deleted)

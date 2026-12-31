@@ -1,0 +1,7 @@
+{% for audit in recent_audits %}
+<div class="home-event">
+    <div><strong>{{ audit.entry.name }}</strong> · {{ audit.get_action_display }}</div>
+    <small>{{ audit.actor.username|default:"系统" }} · {{ audit.created_at|date:"Y-m-d H:i" }}</small>
+    {% if audit.old_value and audit.new_value %}<small>{{ audit.old_value }} → {{ audit.new_value }}</small>{% endif %}
+</div>
+{% empty %}<p class="text-muted mt-3 mb-0 small">暂无操作记录</p>{% endfor %}

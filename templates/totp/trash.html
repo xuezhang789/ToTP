@@ -1,93 +1,58 @@
 {% extends 'base.html' %}
-{% block title %}回收站-TOTP管理平台{% endblock %}
+{% load static %}
+{% block title %}{% if space == "team" %}团队{% else %}个人{% endif %}回收站{% endblock %}
 {% block content %}
 <div class="team-page">
     <section class="team-page-header">
         <div class="team-page-header-bar">
             <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:list' %}">密钥工作台</a>
-                    <span>/</span>
-                    <span class="fw-semibold">回收站</span>
-                </div>
                 <div class="team-page-title-row">
                     <h1 class="app-section-title mb-0">回收站</h1>
                 </div>
-                <p class="team-page-summary mb-0">集中处理误删条目，支持批量恢复和永久删除。回收站内容会在 30 天后自动清理。</p>
+                <p class="team-page-summary mb-0">密钥保留 30 天。永久删除后无法恢复。</p>
             </div>
             <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}">
-                    <i class="bi bi-arrow-left me-1"></i> 返回密钥列表
+                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space={% if team_id and not missing_team %}team:{{ team_id }}{% elif space == 'team' %}teams{% else %}personal{% endif %}">
+                    <i class="bi bi-arrow-left me-1"></i> 返回验证码
                 </a>
             </div>
         </div>
 
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi" data-state="{% if page_obj.paginator.count %}warning{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">待处理条目</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-trash3"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ page_obj.paginator.count }}</div>
-                <div class="team-page-kpi-meta">{% if page_obj.paginator.count %}建议尽快恢复或清理{% else %}当前为空{% endif %}</div>
-            </div>
-            <div class="team-page-kpi" data-state="primary">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前页条目</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-layout-text-window-reverse"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ entries|length }}</div>
-                <div class="team-page-kpi-meta">支持单条或批量操作</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">保留策略</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-clock-history"></i></span>
-                </div>
-                <div class="team-page-kpi-value">30 天</div>
-                <div class="team-page-kpi-meta">到期后自动彻底删除</div>
-            </div>
-            <div class="team-page-kpi" data-state="safe">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">恢复入口</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-arrow-counterclockwise"></i></span>
-                </div>
-                <div class="team-page-kpi-value">批量</div>
-                <div class="team-page-kpi-meta">可先筛选、再统一处理</div>
-            </div>
-        </div>
     </section>
 
-    <section class="team-page-panel">
-        <div class="team-page-panel-head">
-            <div>
-                <div class="team-section-kicker">说明</div>
-                <div class="team-page-panel-title">恢复与清理</div>
-            </div>
-            <div class="team-page-panel-note">永久删除会要求再次确认密码</div>
-        </div>
-        <div class="alert alert-info mb-0" role="alert">
-            回收站中的密钥会在 30 天后自动彻底删除，请在到期前完成恢复操作。
-        </div>
-    </section>
-
+    <div class="record-scopes">
+        {% include 'totp/_space_tabs.html' with personal_url='?space=personal' teams_url='?space=team' %}
+        {% if space == 'team' %}
+        <form method="get">
+            <input type="hidden" name="space" value="team">
+            <select class="form-select space-select" id="trashTeam" name="team" aria-label="按团队筛选">
+                <option value="">全部团队</option>
+                {% if missing_team %}<option disabled selected>团队已不可用</option>{% endif %}
+                {% for m in team_memberships %}
+                <option value="{{ m.team_id }}"{% if team_id == m.team_id|stringformat:'s' %} selected{% endif %}>{{ m.team.name }}</option>
+                {% endfor %}
+            </select>
+        </form>
+        {% endif %}
+    </div>
     <div class="card app-table-card entry-list-card trash-list-card">
-        <form method="post" action="{% url 'totp:trash_bulk' %}" id="trashForm">
+        <form method="post" action="{% url 'totp:trash_bulk' %}" id="trashForm" data-revision="{{ revision }}" data-access="{{ trash_access }}" autocomplete="off">
             {% csrf_token %}
+            <input type="hidden" name="space" value="{{ space }}">
+            <input type="hidden" name="team" value="{{ team_id }}">
+            <input type="hidden" name="page" value="{{ page_obj.number }}">
             <div class="card-header entry-list-head trash-list-head">
                 <div class="entry-list-head-main">
                     <div class="entry-list-title-row">
                         <div>
-                            <div class="entry-list-kicker">回收站密钥</div>
-                            <div class="entry-list-title">等待恢复或清理的密钥</div>
+                            <div class="entry-list-title">已删除密钥</div>
                         </div>
                         <div class="entry-list-chip-row">
                             <span class="team-page-chip">{{ page_obj.paginator.count }} 条</span>
-                            <span class="team-page-chip">保留 30 天</span>
                         </div>
                     </div>
-                    <div class="trash-list-summary">优先恢复仍需使用的密钥，再清理无效条目。</div>
                 </div>
+                {% if entries %}
                 <div class="trash-list-tools">
                     <div class="form-check mb-0 trash-list-toggle">
                         <input class="form-check-input" type="checkbox" id="trashSelectAll">
@@ -97,16 +62,12 @@
                         <button class="btn btn-outline-primary trash-action-btn" type="submit" name="action" value="restore" disabled>
                             批量恢复
                         </button>
-                        <button class="btn btn-outline-danger trash-action-btn" type="submit" name="action" value="delete" disabled
-                                data-confirm="确认永久删除选中的密钥？此操作不可恢复。"
-                                data-confirm-title="永久删除"
-                                data-confirm-ok="永久删除"
-                                data-confirm-variant="danger"
-                                data-confirm-hint="此操作会要求你先进行二次确认密码。">
+                        <button class="btn btn-outline-danger trash-action-btn" type="button" name="action" value="delete" data-delete-entry disabled>
                             永久删除
                         </button>
                     </div>
                 </div>
+                {% endif %}
             </div>
             <div class="table-responsive table-cardify-wrapper entry-list-table-wrap">
                 <table class="table table-hover table-striped mb-0 align-middle table-cardify entry-list-table trash-list-table">
@@ -124,28 +85,24 @@
                     {% for e in entries %}
                     <tr>
                         <td class="trash-cell-select">
-                            <input class="form-check-input trash-checkbox" type="checkbox" name="selected" value="{{ e.id }}" aria-label="选择 {{ e.name }}">
+                            <input type="hidden" name="version_{{ e.pk }}" value="{{ e.trash_version }}">
+                            <label><input class="form-check-input trash-checkbox" type="checkbox" name="selected" value="{{ e.id }}"{% if e.pk in selected %} checked{% endif %} aria-label="选择 {{ e.name }}"></label>
                         </td>
                         <td class="trash-cell-name">
                             <div class="entry-main trash-entry-main">
                                 <div class="entry-main-top">
                                     <div class="entry-title-row">
-                                        <span class="entry-name text-truncate" title="{{ e.name }}">{{ e.name }}</span>
+                                        <span class="entry-name">{{ e.name }}</span>
                                     </div>
                                     {% if e.team %}
                                     <span class="entry-space-badge">{{ e.team.name }}</span>
                                     {% endif %}
                                 </div>
-                                <div class="entry-meta-row">
-                                    <span class="entry-meta-copy">{% if e.team %}团队密钥{% else %}个人密钥{% endif %}</span>
-                                    <span class="entry-meta-sep" aria-hidden="true">•</span>
-                                    <span class="entry-meta-copy">删除于 {{ e.deleted_at|date:'m-d H:i' }}</span>
-                                </div>
                             </div>
                         </td>
-                        <td class="trash-cell-group" data-label="{% if e.team %}归属{% else %}分组{% endif %}">
+                        <td class="trash-cell-group" data-label="{% if e.team %}资产{% else %}分组{% endif %}">
                             {% if e.team %}
-                            <span class="entry-assignment-pill">团队共享</span>
+                            <span class="entry-assignment-pill">{{ e.asset.name|default:"未归属资产" }}</span>
                             {% else %}
                             <span class="entry-assignment-pill {% if not e.group %}is-muted{% endif %}">{{ e.group.name|default:'未分组' }}</span>
                             {% endif %}
@@ -169,7 +126,7 @@
                                     恢复
                                 </button>
                                 <button type="button" class="btn btn-sm btn-outline-danger delete-single-btn" data-entry-id="{{ e.id }}">
-                                    删除
+                                    永久删除
                                 </button>
                             </div>
                         </td>
@@ -183,58 +140,32 @@
                 </table>
             </div>
         </form>
-        {% if page_obj.has_other_pages %}
-        <div class="card-footer">
-            <nav aria-label="Page navigation">
-                <ul class="pagination justify-content-center mb-0">
-                    {% if page_obj.has_previous %}
-                    <li class="page-item">
-                        <a class="page-link" href="?page={{ page_obj.previous_page_number }}" aria-label="Previous">
-                            <span aria-hidden="true">&laquo;</span>
-                        </a>
-                    </li>
-                    {% else %}
-                    <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
-                    {% endif %}
-                    {% for num in page_obj.paginator.page_range %}
-                    {% if num == page_obj.number %}
-                    <li class="page-item active" aria-current="page"><span class="page-link">{{ num }}</span></li>
-                    {% else %}
-                    <li class="page-item"><a class="page-link" href="?page={{ num }}">{{ num }}</a></li>
-                    {% endif %}
-                    {% endfor %}
-                    {% if page_obj.has_next %}
-                    <li class="page-item">
-                        <a class="page-link" href="?page={{ page_obj.next_page_number }}" aria-label="Next">
-                            <span aria-hidden="true">&raquo;</span>
-                        </a>
-                    </li>
-                    {% else %}
-                    <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
-                    {% endif %}
-                </ul>
-            </nav>
-        </div>
-        {% endif %}
+        {% include 'totp/_pagination.html' with pagination_label='回收站分页' %}
     </div>
 </div>
+{% include 'totp/_delete_modal.html' %}
+{% endblock %}
 {% block scripts %}
 {{ block.super }}
+<script src="{% static 'js/delete_entry.js' %}"></script>
 <script nonce="{{ csp_nonce }}">
 (function () {
   const form = document.getElementById('trashForm');
   if (!form) {
     return;
   }
+  document.getElementById('trashTeam')?.addEventListener('change', event => event.target.form.requestSubmit());
   const selectAll = document.getElementById('trashSelectAll');
   const actionButtons = form.querySelectorAll('.trash-action-btn');
   const restoreBtn = form.querySelector('button[name="action"][value="restore"]');
-  const deleteBtn = form.querySelector('button[name="action"][value="delete"]');
 
   const getCheckboxes = () => Array.from(form.querySelectorAll('.trash-checkbox'));
 
   function updateButtons() {
     const checkedCount = getCheckboxes().filter((cb) => cb.checked).length;
+    if (restoreBtn) {
+      restoreBtn.textContent = checkedCount ? '恢复所选（' + checkedCount + '）' : '批量恢复';
+    }
     actionButtons.forEach((btn) => {
       btn.disabled = checkedCount === 0;
     });
@@ -279,71 +210,68 @@
     });
   }
 
-  syncControls();
-
-  async function performSingleAction(action, entryId) {
-    const checkboxes = getCheckboxes();
-    let targetFound = false;
-    checkboxes.forEach((cb) => {
-      const match = String(cb.value) === String(entryId);
-      cb.checked = match;
-      if (match) {
-        targetFound = true;
-      }
-    });
-    syncControls();
-    if (!targetFound) {
-      return;
+  // 自动刷新只在当前历史记录中暂存版本摘要，不保存名称、密钥或验证凭据。
+  const versionOf = cb => form.elements['version_' + cb.value].value;
+  const review = history.state?.trashReview;
+  if (review) {
+    const { trashReview, ...rest } = history.state;
+    history.replaceState(rest, '');
+    const matched = getCheckboxes().filter(cb => review.versions.includes(versionOf(cb)));
+    const intact = review.access === form.dataset.access && matched.length === review.versions.length;
+    if (intact) {
+      matched.forEach(cb => { cb.checked = true; });
     }
-
-    if (action === 'delete') {
-      const confirmMessage = deleteBtn ? deleteBtn.dataset.confirm : null;
-      if (confirmMessage) {
-        const ok = window.appConfirm
-          ? await window.appConfirm({
-              title: '永久删除',
-              message: confirmMessage,
-              confirmText: '永久删除',
-              confirmVariant: 'danger',
-              hint: '此操作会要求你先进行二次确认密码。',
-            })
-          : window.confirm(confirmMessage);
-        if (!ok) {
-          return;
-        }
-      }
+    if (!intact || review.confirming) {
+      window.appToast('warning', '所选密钥或权限已变化，请重新核对。');
     }
-
-    const submitButton = action === 'restore' ? restoreBtn : deleteBtn;
-    if (!submitButton) {
-      return;
-    }
-    if (typeof form.requestSubmit === 'function') {
-      form.requestSubmit(submitButton);
-      return;
-    }
-    const hidden = document.createElement('input');
-    hidden.type = 'hidden';
-    hidden.name = submitButton.name;
-    hidden.value = submitButton.value;
-    form.appendChild(hidden);
-    form.submit();
   }
+  syncControls();
+  let checking = false;
+  let deferred = false;
+  const modal = document.getElementById('deleteEntryModal');
+  async function syncTrash() {
+    if (checking || document.hidden || form.dataset.appSubmitting) return;
+    checking = true;
+    try {
+      const response = await fetch(location.href, {
+        headers: { 'X-Requested-With': 'trash-sync', 'X-Trash-Revision': form.dataset.revision },
+        cache: 'no-store', signal: AbortSignal.timeout(10000),
+      });
+      if (response.redirected) return location.reload();
+      if (response.status !== 204 || response.headers.get('X-Trash-Revision') === form.dataset.revision) return;
+      if (form.dataset.appSubmitting || modal.querySelector('[aria-busy="true"]')) return;
+      const confirming = modal.classList.contains('show');
+      const allowed = response.headers.get('X-Trash-Access') === form.dataset.access;
+      const current = new Set((response.headers.get('X-Trash-Versions') || '').split(','));
+      if (confirming && allowed && modal.dataset.versions?.split(',').every(v => current.has(v))) {
+        deferred = true;
+        return;
+      }
+      const versions = getCheckboxes().filter(cb => cb.checked).map(versionOf);
+      if (versions.length || confirming) {
+        history.replaceState({ ...history.state, trashReview: { access: form.dataset.access, versions, confirming } }, '');
+      }
+      location.reload();
+    } catch {
+      // 恢复网络后重新核对，提交时服务端也会校验权限与记录版本。
+    } finally {
+      checking = false;
+    }
+  }
+  modal.addEventListener('hidden.bs.modal', () => {
+    if (deferred) syncTrash();
+    deferred = false;
+  });
+  window.addEventListener('pageshow', syncControls);
+  window.appPollVisible(syncTrash);
 
-  form.addEventListener('click', (event) => {
-    const restoreTrigger = event.target.closest('.restore-single-btn');
-    if (restoreTrigger) {
-      event.preventDefault();
-      performSingleAction('restore', restoreTrigger.dataset.entryId);
-      return;
-    }
-    const deleteTrigger = event.target.closest('.delete-single-btn');
-    if (deleteTrigger) {
-      event.preventDefault();
-      performSingleAction('delete', deleteTrigger.dataset.entryId);
-    }
+  form.addEventListener('click', event => {
+    const restore = event.target.closest('.restore-single-btn');
+    if (!restore) return;
+    for (const cb of getCheckboxes()) cb.checked = cb.value === restore.dataset.entryId;
+    syncControls();
+    form.requestSubmit(restoreBtn);
   });
 })();
 </script>
-{% endblock %}
 {% endblock %}

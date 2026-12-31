@@ -5,61 +5,46 @@
                 {% csrf_token %}
                 <div class="modal-header app-modal-header">
                     <div class="app-modal-title-wrap">
-                        <div class="app-modal-kicker">密钥工作台</div>
-                        <h5 class="modal-title app-modal-title" id="addModalLabel">添加密钥</h5>
-                        <div class="app-modal-copy">填写名称和密钥后即可保存到个人空间或可管理的团队空间。</div>
+                        <h5 class="modal-title app-modal-title" id="addModalLabel">添加账号</h5>
+                        <div class="app-modal-copy">二维码仅在浏览器内识别。支持 SHA1、6 位、30 秒。</div>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body app-modal-body">
                     <div id="addEntryAlert" class="alert alert-danger d-none" role="alert"></div>
-                    <div class="mb-2">
+                    <input type="file" id="qrFile" accept="image/*" hidden>
+                    <button type="button" id="pickFromGallery" data-autofocus class="btn btn-outline-primary w-100">
+                        <i class="bi bi-qr-code-scan"></i>选择二维码图片
+                    </button>
+                    <div>
+                        <label class="form-label" for="secretInput">密钥或设置链接</label>
+                        <div class="access-input">
+                            <i class="bi bi-key" aria-hidden="true"></i>
+                            <input type="password" id="secretInput" name="secret" autocomplete="off" spellcheck="false" autocapitalize="off"
+                                   class="form-control" placeholder="粘贴密钥或 otpauth:// 链接" required>
+                            {% include 'accounts/_password_toggle.html' with field_id='secretInput' toggle_label='密钥' multiple=True only %}
+                        </div>
+                    </div>
+                    <div>
                         <label class="form-label" for="addEntryName">名称</label>
-                        <input id="addEntryName" name="name" class="form-control" placeholder="如：GitHub @me" required data-autofocus>
+                        <input id="addEntryName" name="name" maxlength="64" class="form-control" placeholder="例如 GitHub · 工作邮箱" required>
                     </div>
-                    <div class="mb-2">
-                        <label class="form-label" for="entryTeamSelect">空间</label>
-                        <select name="team_id" class="form-select" id="entryTeamSelect">
-                            <option value="">个人空间</option>
-                            {% for m in team_memberships %}
-                                {% if m.can_manage_entries %}
-                                    <option value="{{ m.team_id }}" {% if selected_team and selected_team.id == m.team_id %}selected{% endif %}>
-                                        {{ m.team.name }}{% if m.role != 'member' %} · {{ m.get_role_display }}{% endif %}
-                                    </option>
-                                {% endif %}
-                            {% endfor %}
-                        </select>
-                        <div class="form-text">选择保存到个人或具有管理权限的团队空间。</div>
-                    </div>
+                    {% include 'totp/_space_select.html' with field_id='entryTeamSelect' label='保存到' field_name='team_id' team_prefix='' %}
                     <input type="hidden" id="teamAssetOptionsUrl" value="{% url 'totp:team_asset_options' 0 %}">
-                    <div class="mb-2 d-none" data-asset-field>
+                    <div class="d-none" data-asset-field>
                         <label class="form-label" for="entryAssetSelect">资产（可选）</label>
                         <select id="entryAssetSelect" name="asset_id" class="form-select">
                             <option value="">未归属</option>
                         </select>
-                        <div class="form-text">仅团队空间可用，用于将密钥归档到系统/项目。</div>
                     </div>
-                    <div class="mb-2" data-group-field>
+                    <div data-group-field>
                         <label class="form-label" for="entryGroupSelect">分组（可选）</label>
                         <select id="entryGroupSelect" name="group_id" class="form-select">
                             <option value="">未分组</option>
                             {% for g in groups %}
-                            <option value="{{ g.id }}">{{ g.name }}</option>
+                            <option value="{{ g.id }}"{% if group_id == g.id|stringformat:"s" %} selected{% endif %}>{{ g.name }}</option>
                             {% endfor %}
                         </select>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label" for="secretInput">密钥（Base32）或 otpauth:// URI</label>
-                        <textarea id="secretInput" name="secret" rows="2" class="form-control"
-                                  placeholder="JBSWY3DPEHPK3PXP 或 otpauth://totp/..." required></textarea>
-                        <div class="form-text">可上传二维码图片自动识别；仅解析 label→名称、secret→密钥，忽略 issuer。</div>
-                    </div>
-                    <div class="mb-2">
-                        <label class="form-label" for="qrFile">二维码图片（可选）</label>
-                        <div class="d-flex flex-wrap gap-2">
-                            <input type="file" id="qrFile" accept="image/*" class="form-control flex-grow-1"/>
-                            <button type="button" id="pickFromGallery" class="btn btn-outline-primary w-100 w-md-auto">从相册导入</button>
-                        </div>
                     </div>
                 </div>
                 <div class="modal-footer app-modal-footer">
@@ -70,283 +55,3 @@
         </div>
     </div>
 </div>
-<script nonce="{{ csp_nonce }}">
-    (function () {
-      const addForm = document.getElementById('addEntryForm');
-      const addSubmitBtn = document.getElementById('addEntrySubmitBtn');
-      const addAlert = document.getElementById('addEntryAlert');
-      const teamSelect = document.getElementById('entryTeamSelect');
-      const groupField = document.querySelector('[data-group-field]');
-      const groupSelect = document.getElementById('entryGroupSelect');
-      const assetField = document.querySelector('[data-asset-field]');
-      const assetSelect = document.getElementById('entryAssetSelect');
-      const assetUrlTemplateInput = document.getElementById('teamAssetOptionsUrl');
-
-      function buildAssetUrl(teamId) {
-        const template = assetUrlTemplateInput?.value || '';
-        if (!template) {
-          return '';
-        }
-        return template.replace('/0/', `/${teamId}/`);
-      }
-
-      function setAssetOptions(items) {
-        if (!assetSelect) {
-          return;
-        }
-        assetSelect.replaceChildren();
-        const emptyOption = document.createElement('option');
-        emptyOption.value = '';
-        emptyOption.textContent = '未归属';
-        assetSelect.appendChild(emptyOption);
-        (items || []).forEach((item) => {
-          const opt = document.createElement('option');
-          opt.value = String(item.id);
-          opt.textContent = item.name;
-          assetSelect.appendChild(opt);
-        });
-      }
-
-      function refreshTeamFields() {
-        const teamId = (teamSelect?.value || '').trim();
-        const isTeam = Boolean(teamId);
-        if (groupField) {
-          groupField.classList.toggle('d-none', isTeam);
-        }
-        if (groupSelect && isTeam) {
-          groupSelect.value = '';
-        }
-        if (assetField) {
-          assetField.classList.toggle('d-none', !isTeam);
-        }
-        if (!isTeam) {
-          if (assetSelect) {
-            assetSelect.value = '';
-          }
-          setAssetOptions([]);
-          return;
-        }
-        const url = buildAssetUrl(teamId);
-        if (!url) {
-          return;
-        }
-        fetch(url, { headers: { 'X-Requested-With': 'fetch' }, credentials: 'same-origin' })
-          .then((resp) => resp.json())
-          .then((data) => {
-            if (!data || !data.ok) {
-              return;
-            }
-            setAssetOptions(data.assets || []);
-          })
-          .catch(() => {});
-      }
-
-      teamSelect?.addEventListener('change', refreshTeamFields);
-      refreshTeamFields();
-      addForm?.addEventListener('submit', (event) => {
-        if (typeof addForm.checkValidity === 'function' && !addForm.checkValidity()) {
-          event.preventDefault();
-          addForm.classList.add('was-validated');
-          if (window.appFocusFirstInvalid) {
-            window.appFocusFirstInvalid(addForm, { toastMessage: '请检查填写内容后再提交。' });
-          }
-          if (window.appNotify) {
-            window.appNotify({ alertEl: addAlert, variant: 'warning', message: '请检查填写内容后再提交。' });
-          }
-          return;
-        }
-        if (window.appSetButtonLoading) {
-          window.appSetButtonLoading(addSubmitBtn, true, { label: '保存中' });
-        }
-      });
-
-      const ZXING_SRC = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js';
-      const ZXING_INTEGRITY = 'sha384-DOP3OlIzNeWpufSZMxZihUYSqCAZFirsVmSAVg8ItvU9ac1FcQF6ZHjQ9CbCznNS';
-      let readerPromise = null;
-
-      function loadScriptOnce(src) {
-        return new Promise((resolve, reject) => {
-          if (window.ZXing?.BrowserQRCodeReader) {
-            resolve(window.ZXing);
-            return;
-          }
-          const existing = document.getElementById('zxing-script');
-          if (existing) {
-            existing.addEventListener('load', () => resolve(window.ZXing), { once: true });
-            existing.addEventListener('error', () => reject(new Error('ZXing 加载失败')), { once: true });
-            return;
-          }
-          const script = document.createElement('script');
-          script.id = 'zxing-script';
-          script.src = src;
-          script.integrity = ZXING_INTEGRITY;
-          script.crossOrigin = 'anonymous';
-          script.async = true;
-          script.onload = () => resolve(window.ZXing);
-          script.onerror = () => reject(new Error('ZXing 加载失败'));
-          document.head.appendChild(script);
-        });
-      }
-
-      function ensureCodeReader() {
-        if (readerPromise) {
-          return readerPromise;
-        }
-        readerPromise = loadScriptOnce(ZXING_SRC).then((ZXing) => {
-          if (!ZXing?.BrowserQRCodeReader) {
-            throw new Error('未找到二维码识别器');
-          }
-          return new ZXing.BrowserQRCodeReader();
-        });
-        return readerPromise;
-      }
-
-      function parseOtpAuth(text) {
-        if (!text || typeof text !== 'string' || !text.startsWith('otpauth://')) {
-          return null;
-        }
-        try {
-          const url = new URL(text);
-          if (url.protocol !== 'otpauth:') return null;
-          const rawLabel = decodeURIComponent(url.pathname.replace(/^\/+/, ''));
-          const labelParts = rawLabel.split(':');
-          const label = (labelParts.length > 1 ? labelParts.slice(1).join(':') : rawLabel).trim();
-          const secret = (url.searchParams.get('secret') || '').trim();
-          return { label, secret };
-        } catch (err) {
-          console.error('无法解析 otpauth URI', err);
-          return null;
-        }
-      }
-
-      function readFileAsDataURL(file) {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const dataUrl = typeof reader.result === 'string' ? reader.result : '';
-            resolve(dataUrl);
-          };
-          reader.onerror = () => reject(reader.error || new Error('读取文件失败'));
-          reader.readAsDataURL(file);
-        });
-      }
-
-      async function decodeQrFile(file, qrInput) {
-        const addAlert = document.getElementById('addEntryAlert');
-        const pickFromGallery = document.getElementById('pickFromGallery');
-        function showError(message) {
-          if (window.appNotify) {
-            window.appNotify({ alertEl: addAlert, variant: 'danger', message });
-            return;
-          }
-          if (!addAlert) return;
-          addAlert.textContent = message;
-          addAlert.classList.remove('d-none');
-        }
-        function clearError() {
-          if (!addAlert) return;
-          addAlert.textContent = '';
-          addAlert.classList.add('d-none');
-        }
-        function setLoading(flag) {
-          if (qrInput) {
-            qrInput.disabled = flag;
-          }
-          if (pickFromGallery) {
-            pickFromGallery.disabled = flag;
-          }
-        }
-        try {
-          clearError();
-          setLoading(true);
-          const codeReader = await ensureCodeReader();
-          const dataUrl = await readFileAsDataURL(file);
-          if (!dataUrl) {
-            showError('未识别到二维码内容');
-            return;
-          }
-          const result = await codeReader.decodeFromImageUrl(dataUrl);
-          const text =
-            typeof result?.getText === 'function' ? result.getText() : result?.text || '';
-          if (!text) {
-            showError('未识别到二维码内容');
-            return;
-          }
-          const secretInput = document.getElementById('secretInput');
-          const nameInput = document.querySelector('input[name="name"]');
-          const parsed = parseOtpAuth(text);
-          if (secretInput) {
-            secretInput.value = parsed?.secret || text;
-          }
-          if (parsed?.label && nameInput) {
-            nameInput.value = parsed.label;
-          }
-        } catch (err) {
-          showError('解析二维码失败，请尝试更清晰的二维码图片或手动粘贴 otpauth:// URI');
-          console.error(err);
-        } finally {
-          setLoading(false);
-          if (qrInput) {
-            qrInput.value = '';
-          }
-        }
-      }
-
-      function attachListener() {
-        const qrInput = document.getElementById('qrFile');
-        const pickFromGallery = document.getElementById('pickFromGallery');
-        if (!qrInput || !pickFromGallery) {
-          return;
-        }
-
-        qrInput.addEventListener('change', async (event) => {
-          const file = event.target.files?.[0];
-          if (!file) {
-            return;
-          }
-          await decodeQrFile(file, qrInput);
-        });
-
-        pickFromGallery.addEventListener('click', () => {
-          ensureCodeReader().catch((err) => console.error(err));
-          qrInput.click();
-        });
-      }
-
-      if (document.readyState === 'complete') {
-        attachListener();
-      } else {
-        window.addEventListener('load', attachListener, { once: true });
-      }
-
-      const addModalEl = document.getElementById('addModal');
-      function syncSpaceControls() {
-        if (!addModalEl) return;
-        const teamSelect = addModalEl.querySelector('#entryTeamSelect');
-        const groupField = addModalEl.querySelector('[data-group-field]');
-        if (!teamSelect || !groupField) return;
-        const groupSelect = groupField.querySelector('select');
-        const isTeam = teamSelect.value !== '';
-        if (groupSelect) {
-          groupSelect.disabled = isTeam;
-        }
-        groupField.classList.toggle('d-none', isTeam);
-      }
-
-      if (addModalEl) {
-        addModalEl.addEventListener('shown.bs.modal', () => {
-          const addAlert = document.getElementById('addEntryAlert');
-          if (addAlert) {
-            addAlert.textContent = '';
-            addAlert.classList.add('d-none');
-          }
-          syncSpaceControls();
-        });
-        const teamSelect = addModalEl.querySelector('#entryTeamSelect');
-        if (teamSelect) {
-          teamSelect.addEventListener('change', syncSpaceControls);
-        }
-        syncSpaceControls();
-      }
-    })();
-</script>

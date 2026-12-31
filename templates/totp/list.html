@@ -1,436 +1,174 @@
 {% extends 'base.html' %}
 {% load static %}
-{% block title %}我的密钥-TOTP管理平台{% endblock %}
+{% block title %}{% if all_teams or selected_team %}团队验证码{% else %}个人验证码{% endif %}{% endblock %}
+
+{% block head %}
+<script defer src="{% static 'js/tokens.js' %}"></script>
+{% if can_manage %}
+<script defer src="{% static 'js/delete_entry.js' %}"></script>
+<script defer src="{% static 'js/import_modal.js' %}"></script>
+<script defer src="{% static 'js/add_modal.js' %}"></script>
+{% endif %}
+<script defer src="{% static 'js/totp_list.js' %}"></script>
+{% endblock %}
 
 {% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <span class="fw-semibold">{% if selected_team %}团队空间{% else %}个人空间{% endif %}</span>
-                    {% if selected_team %}
-                    <span>/</span>
-                    <a class="text-decoration-none" href="{% url 'totp:team_home' selected_team.id %}">{{ selected_team.name }}</a>
-                    {% endif %}
-                    <span>/</span>
-                    <span class="fw-semibold">密钥工作台</span>
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">
-                        {% if selected_team %}
-                        {{ selected_team.name }} 密钥
-                        {% else %}
-                        我的密钥
-                        {% endif %}
-                    </h1>
-                </div>
-                <p class="team-page-summary mb-0">
-                    {% if selected_team %}
-                    在同一页里查看团队密钥、当前权限和分享操作，保持资产归属、协作分享与审计入口一致。
-                    {% else %}
-                    用统一工作台管理个人密钥、分组、导入导出、分享链接和回收站。
-                    {% endif %}
-                </p>
-            </div>
-            <div class="team-page-header-actions">
-                {% if selected_space == 'personal' %}
-                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal" type="button">
-                    <i class="bi bi-plus-lg me-1"></i> 添加密钥
-                </button>
-                {% elif selected_membership and selected_membership.can_manage_entries %}
-                <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal" type="button">
-                    <i class="bi bi-plus-lg me-1"></i> 添加密钥
-                </button>
-                {% else %}
-                <button class="btn btn-primary disabled" type="button" disabled title="仅团队管理员可添加">
-                    <i class="bi bi-plus-lg me-1"></i> 添加密钥
-                </button>
-                {% endif %}
-                {% if selected_space == 'personal' %}
-                <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#importModal"
-                        type="button">
-                    <i class="bi bi-upload me-1"></i> 批量导入
-                </button>
-                {% elif selected_membership and selected_membership.can_manage_entries %}
-                <button class="btn btn-outline-primary" data-bs-toggle="modal" data-bs-target="#importModal"
-                        type="button">
-                    <i class="bi bi-upload me-1"></i> 批量导入
-                </button>
-                {% endif %}
-
-                <div class="dropdown">
-                    <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown" aria-expanded="false">
-                        <i class="bi bi-three-dots me-1"></i> 更多
-                    </button>
-                    <ul class="dropdown-menu dropdown-menu-end shadow">
-                        {% if selected_space == 'personal' %}
-                        <li>
-                            <a class="dropdown-item"
-                               href="{% url 'totp:export_download' %}?kind=plain&amp;return={{ request.get_full_path|urlencode }}"
-                               id="exportPlainBtn"
-                               data-confirm="导出文件会包含所有密钥明文，请确认当前环境安全，是否继续？"
-                               data-confirm-title="导出密钥"
-                               data-confirm-ok="继续导出"
-                               data-confirm-variant="warning">导出密钥</a>
-                        </li>
-                        <li>
-                            <a class="dropdown-item"
-                               href="{% url 'totp:export_download' %}?kind=offline&amp;return={{ request.get_full_path|urlencode }}"
-                               id="exportOfflineBtn"
-                               data-confirm="导出离线包会在本地保存全部密钥明文，使用完毕后请及时销毁文件。确认生成吗？"
-                               data-confirm-title="离线导出"
-                               data-confirm-ok="确认生成"
-                               data-confirm-variant="warning">离线导出</a>
-                        </li>
-                        <li>
-                            <button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#exportEncryptedModal" type="button">加密导出</button>
-                        </li>
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addGroupModal" type="button">添加分组</button>
-                        </li>
-                        {% else %}
-                        <li>
-                            <a class="dropdown-item" href="{% url 'totp:teams' %}">团队管理</a>
-                        </li>
-                        {% endif %}
-                        <li><hr class="dropdown-divider"></li>
-                        <li>
-                            <a class="dropdown-item" href="{% url 'totp:one_time_audit' %}">链接审计</a>
-                        </li>
-                    </ul>
-                </div>
-
-                <a class="btn btn-outline-danger" href="{% url 'totp:trash' %}">
-                    <i class="bi bi-trash3 me-1"></i> 回收站
-                </a>
-            </div>
-        </div>
-
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi" data-state="{% if q %}primary{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前条目</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-key"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ page_obj.paginator.count }}</div>
-                <div class="team-page-kpi-meta">{% if q %}已按名称筛选{% else %}当前空间可见的全部密钥{% endif %}</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if selected_team %}primary{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前空间</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-grid"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if selected_team %}团队{% else %}个人{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if selected_team %}{{ selected_team.name }}{% else %}仅自己可见{% endif %}</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">{% if selected_team %}资产目录{% else %}分组数量{% endif %}</span>
-                    <span class="team-page-kpi-icon"><i class="bi {% if selected_team %}bi-diagram-3{% else %}bi-collection{% endif %}"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if selected_team %}{{ team_assets|length }}{% else %}{{ groups|length }}{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if selected_team %}可用于归属团队密钥{% else %}帮助整理个人密钥{% endif %}</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if selected_membership and not selected_membership.can_manage_entries %}warning{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前权限</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-shield-lock"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if selected_membership %}{{ selected_membership.get_role_display }}{% else %}完全管理{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if selected_membership and not selected_membership.can_manage_entries %}当前仅可查看与复制{% else %}可管理导入、导出和条目调整{% endif %}</div>
-            </div>
-        </div>
-    </section>
-
-    <section class="team-page-panel entry-list-filter-panel">
-        <div class="team-page-panel-head">
-            <div>
-                <div class="team-page-panel-title-wrap">
-                    <span class="team-page-panel-title-icon" aria-hidden="true">
-                        <i class="bi bi-arrow-left-right"></i>
-                    </span>
-                    <div class="team-page-panel-title">筛选与切换</div>
-                </div>
-            </div>
-            <div class="team-page-panel-note">支持在个人空间与团队空间之间切换，并按名称快速定位密钥</div>
-        </div>
-        <div class="row g-3 align-items-center">
-            <div class="col-12 col-lg-6">
-                <form id="spaceFilterForm" class="d-flex flex-wrap align-items-center gap-2" method="get"
-                      action="{% url 'totp:list' %}" aria-label="空间筛选">
-                    <input type="hidden" id="spaceFilterInput" name="space" value="{{ selected_space }}">
-                    {% with current_label=selected_team.name|default:'个人空间' %}
-                    <div class="dropdown space-switch">
-                        <button class="btn btn-sm dropdown-toggle space-switch-toggle" type="button"
-                                id="spaceSwitchToggle" data-bs-toggle="dropdown" data-bs-auto-close="true"
-                                aria-expanded="false">
-                            <span class="space-switch-indicator" aria-hidden="true"></span>
-                            <span class="space-switch-label">{{ current_label }}</span>
-                        </button>
-                        <ul class="dropdown-menu space-switch-menu shadow" aria-labelledby="spaceSwitchToggle">
-                            <li>
-                                <button type="button"
-                                        class="dropdown-item d-flex align-items-center justify-content-between space-option {% if selected_space == 'personal' %}active{% endif %}"
-                                        data-value="personal">
-                                    <span class="fw-semibold">个人空间</span>
-                                    {% if selected_space == 'personal' %}
-                                    <span class="text-primary fw-semibold" aria-hidden="true">✓</span>
-                                    {% endif %}
-                                </button>
-                            </li>
-                            {% for m in team_memberships %}
-                                {% with team_id_str=m.team_id|stringformat:'s' %}
-                                {% with space_value='team:'|add:team_id_str %}
-                                <li>
-                                    <button type="button"
-                                            class="dropdown-item d-flex align-items-center justify-content-between space-option {% if selected_space == space_value %}active{% endif %}"
-                                            data-value="{{ space_value }}">
-                                        <span class="fw-semibold">{{ m.team.name }}</span>
-                                        {% if selected_space == space_value %}
-                                        <span class="text-primary fw-semibold" aria-hidden="true">✓</span>
-                                        {% endif %}
-                                    </button>
-                                </li>
-                                {% endwith %}
-                                {% endwith %}
-                            {% endfor %}
-                        </ul>
-                    </div>
-                    {% endwith %}
-                    <div class="team-page-chip-row">
-                        <span class="team-page-chip">{% if selected_team %}{{ selected_team.name }}{% else %}个人空间{% endif %}</span>
-                        {% if selected_membership %}
-                        <span class="team-page-chip team-page-chip-primary">{{ selected_membership.get_role_display }}</span>
-                        {% endif %}
-                    </div>
-                    <noscript>
-                        <label class="form-label mb-0 small text-muted" for="spaceSelect">空间</label>
-                        <select id="spaceSelect" class="form-select form-select-sm w-auto" name="space">
-                            <option value="personal" {% if selected_space == 'personal' %}selected{% endif %}>个人空间</option>
-                            {% for m in team_memberships %}
-                                {% with team_id_str=m.team_id|stringformat:'s' %}
-                                {% with space_value='team:'|add:team_id_str %}
-                                <option value="{{ space_value }}" {% if selected_space == space_value %}selected{% endif %}>
-                                    {{ m.team.name }}
-                                </option>
-                                {% endwith %}
-                                {% endwith %}
-                            {% endfor %}
-                        </select>
-                        <button class="btn btn-primary btn-sm" type="submit">切换</button>
-                    </noscript>
-                </form>
-            </div>
-            <div class="col-12 col-lg-6">
-                <form id="searchForm" class="d-flex flex-wrap justify-content-lg-end gap-2 align-items-center" method="get" role="search"
-                      aria-label="按名称搜索">
-                    <input type="hidden" name="space" value="{{ selected_space }}">
-                    <div class="input-group flex-nowrap w-100 search-group ms-lg-auto">
-                        <span class="input-group-text bg-transparent">
-                            <svg width="18" height="18" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7" stroke="currentColor" fill="none" stroke-width="2"/><path d="M20 20l-3.5-3.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
-                        </span>
-                        <input id="q" name="q" value="{{ q|default_if_none:'' }}" class="form-control search-input"
-                               type="search" placeholder="仅按名称搜索" autocomplete="off" enterkeyhint="search"
-                               spellcheck="false" maxlength="64">
-                        <button class="btn btn-outline-secondary d-none" id="clearBtn" type="button" aria-label="清空搜索">
-                            清空
-                        </button>
-                        <button class="btn btn-primary" type="submit" id="searchBtn"><span
-                                class="spinner-border spinner-border-sm me-1 d-none" id="searchSpinner" role="status"
-                                aria-hidden="true"></span>搜索
-                        </button>
-                        {% if q %}
-                        <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space={{ selected_space|urlencode }}">重置</a>
-                        {% endif %}
-                    </div>
-                </form>
-            </div>
-        </div>
-    </section>
-
-    <div class="card app-table-card entry-list-card">
-        <div class="card-header entry-list-head">
-            <div class="entry-list-head-main">
-                <div class="entry-list-title-row">
-                    <div>
-                        <div class="entry-list-kicker">密钥列表</div>
-                        <div class="entry-list-title">
-                            {% if selected_team %}
-                            {{ selected_team.name }} 中的密钥
-                            {% else %}
-                            个人空间密钥
-                            {% endif %}
-                        </div>
-                    </div>
-                    <div class="entry-list-chip-row">
-                        <span class="team-page-chip">{{ page_obj.paginator.count }} 条</span>
-                        {% if selected_team and selected_membership %}
-                        <span class="team-page-chip team-page-chip-primary">{{ selected_membership.get_role_display }}</span>
-                        {% endif %}
-                    </div>
-                </div>
-            </div>
-            <div class="entry-list-refresh">
-                <div class="entry-list-refresh-copy">
-                    <div class="entry-list-refresh-value">
-                        <span class="fw-semibold text-dark" id="countdown">--</span>
-                        <span class="entry-list-refresh-unit">秒后自动刷新</span>
-                    </div>
-                </div>
-                <div class="entry-list-refresh-actions">
-                    <span class="badge rounded-pill bg-light text-muted entry-list-refresh-badge" id="refreshStatus" role="button" tabindex="0">自动刷新中</span>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" id="manualRefreshBtn">
-                        立即刷新
-                    </button>
-                </div>
-            </div>
-        </div>
-        <div class="table-responsive table-cardify-wrapper entry-list-table-wrap">
-            <table class="table table-hover table-striped mb-0 align-middle table-cardify entry-list-table" id="totpTable">
-                <thead>
-                <tr>
-                    <th>名称</th>
-                    <th>{% if selected_team %}资产{% else %}分组{% endif %}</th>
-                    <th class="text-nowrap">验证码</th>
-                    <th class="text-nowrap d-none d-md-table-cell">有效期</th>
-                    <th class="text-nowrap">操作</th>
-                </tr>
-                </thead>
-                <tbody id="tbody">
-                {% for e in entries %}
-                {% include 'totp/_entry_row.html' with e=e groups=groups assets=team_assets %}
-                {% empty %}
-                <tr class="no-data">
-                    <td colspan="5" class="text-center text-muted py-5">
-                        <div class="d-flex flex-column align-items-center gap-3">
-                            <div class="fw-semibold">暂无数据</div>
-                            {% if selected_team %}
-                                <div class="small text-muted">该团队空间暂无可查看的密钥。</div>
-                                <div class="d-flex flex-wrap gap-2 justify-content-center">
-                                    {% if selected_membership and selected_membership.can_manage_entries %}
-                                        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">添加密钥</button>
-                                        <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#importModal">批量导入</button>
-                                    {% endif %}
-                                    <a class="btn btn-outline-primary" href="{% url 'totp:list' %}">返回个人空间</a>
-                                </div>
-                            {% else %}
-                                <div class="small text-muted">先添加一个密钥，或批量导入已有数据。</div>
-                                <div class="d-flex flex-wrap gap-2 justify-content-center">
-                                    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">添加密钥</button>
-                                    <button type="button" class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#importModal">批量导入</button>
-                                </div>
-                            {% endif %}
-                        </div>
-                    </td>
-                </tr>
-                {% endfor %}
-                </tbody>
-            </table>
-        </div>
-        {% if page_obj.has_other_pages %}
-        <div class="card-footer" id="entryListPagination">
-            <nav aria-label="Page navigation">
-                <ul class="pagination justify-content-center mb-0">
-                    {% if page_obj.has_previous %}
-                    <li class="page-item">
-                        <a class="page-link"
-                           href="?space={{ selected_space|urlencode }}&amp;{% if q %}q={{ q|urlencode }}&amp;{% endif %}{% if group_id %}group={{ group_id }}&amp;{% endif %}{% if asset_id %}asset={{ asset_id }}&amp;{% endif %}page={{ page_obj.previous_page_number }}"
-                           aria-label="Previous">
-                            <span aria-hidden="true">&laquo;</span>
-                        </a>
-                    </li>
-                    {% else %}
-                    <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
-                    {% endif %}
-
-                    {% for num in page_obj.paginator.page_range %}
-                    {% if num == page_obj.number %}
-                    <li class="page-item active" aria-current="page"><span class="page-link">{{ num }}</span></li>
-                    {% else %}
-                    <li class="page-item"><a class="page-link"
-                                             href="?space={{ selected_space|urlencode }}&amp;{% if q %}q={{ q|urlencode }}&amp;{% endif %}{% if group_id %}group={{ group_id }}&amp;{% endif %}{% if asset_id %}asset={{ asset_id }}&amp;{% endif %}page={{ num }}">{{ num }}</a></li>
-                    {% endif %}
-                    {% endfor %}
-
-                    {% if page_obj.has_next %}
-                    <li class="page-item">
-                        <a class="page-link"
-                           href="?space={{ selected_space|urlencode }}&amp;{% if q %}q={{ q|urlencode }}&amp;{% endif %}{% if group_id %}group={{ group_id }}&amp;{% endif %}{% if asset_id %}asset={{ asset_id }}&amp;{% endif %}page={{ page_obj.next_page_number }}"
-                           aria-label="Next">
-                            <span aria-hidden="true">&raquo;</span>
-                        </a>
-                    </li>
-                    {% else %}
-                    <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
-                    {% endif %}
-                </ul>
-            </nav>
-        </div>
+<div class="entry-workspace{% if selected_team or all_teams %} team-selected{% endif %}">
+    <h1 class="visually-hidden">{% if all_teams %}团队{% elif selected_team %}{{ selected_team.name }}{% else %}个人{% endif %}验证码</h1>
+    {% if incoming_invitations %}{% include 'totp/_incoming_invites.html' %}{% endif %}
+    <form id="searchForm" autocomplete="off" class="token-search" method="get" role="search" aria-label="筛选与切换">
+        {% include 'totp/_space_tabs.html' with space=selected_space personal_url='?space=personal' teams_url='?space='|add:team_space %}
+        {% if selected_space != 'personal' and team_memberships %}
+        <select id="space" class="form-select space-select" name="space" aria-label="按团队筛选">
+            {% include 'totp/_space_options.html' with switcher=True choices=team_memberships team_prefix='team:' %}
+        </select>
+        {% else %}
+        <input type="hidden" name="space" id="space" value="{{ selected_space }}">
         {% endif %}
+        {% if selected_space == 'personal' and groups or group_id %}
+        <select id="group" name="group" class="form-select entry-filter-select" aria-label="按分组筛选">
+            <option value="">全部分组</option>
+            <option value="0" {% if group_id == '0' %}selected{% endif %}>未分组</option>
+            {% if missing_category %}<option selected disabled>分组已不可用</option>{% endif %}
+            {% for item in groups %}
+            <option value="{{ item.pk }}" {% if item.pk|stringformat:'s' == group_id %}selected{% endif %}>{{ item.name }}</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+        <div class="input-group flex-nowrap">
+            <input id="q" name="q" value="{{ q }}" class="form-control" type="search"
+                   placeholder="{% if all_teams %}账号、团队或资产{% else %}搜索账号或{% if selected_team %}资产{% else %}分组{% endif %}{% endif %}" aria-label="搜索密钥" aria-keyshortcuts="/"
+                   autocomplete="off" enterkeyhint="search" spellcheck="false" maxlength="80">
+            <button class="btn btn-outline-secondary d-none" id="clearBtn" type="button" aria-label="清除筛选" title="清除筛选"><i class="bi bi-x-lg"></i></button>
+            <button class="btn btn-outline-secondary" type="submit" id="searchBtn" aria-label="搜索" title="搜索">
+                <i class="bi bi-search"></i>
+            </button>
+        </div>
+        {% if can_manage %}
+        <button class="btn btn-primary" aria-label="添加账号" title="添加账号" data-bs-toggle="modal" data-bs-target="#addModal" type="button">
+            <i class="bi bi-plus-lg"></i><span>添加<span class="d-none d-md-inline">账号</span></span>
+        </button>
+        <div class="dropdown">
+            <button class="btn btn-outline-secondary dropdown-toggle" aria-label="更多操作" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+                <i class="bi bi-three-dots"></i>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+                <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#importModal" type="button">导入或恢复</button></li>
+                {% if not selected_team %}
+                <li>
+                    <button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#exportEncryptedModal" type="button">加密备份</button>
+                </li>
+                <li>
+                    <a class="dropdown-item"
+                       href="{% url 'totp:export_download' %}?kind=plain&amp;return={{ request.get_full_path|urlencode }}"
+                       id="exportPlainBtn"
+                       data-confirm="将明文导出全部有效个人密钥，不受当前筛选条件限制。请妥善保管文件。"
+                       data-confirm-title="导出明文密钥"
+                       data-confirm-ok="继续导出"
+                       data-confirm-variant="warning">导出明文 TXT</a>
+                </li>
+                <li>
+                    <a class="dropdown-item"
+                       href="{% url 'totp:export_download' %}?kind=offline&amp;return={{ request.get_full_path|urlencode }}"
+                       id="exportOfflineBtn"
+                       data-confirm="离线包包含全部有效个人密钥的明文，使用后请及时销毁。"
+                       data-confirm-title="导出离线包"
+                       data-confirm-ok="确认生成"
+                       data-confirm-variant="warning">导出离线包</a>
+                </li>
+                <li><hr class="dropdown-divider"></li>
+                <li>
+                    <button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#addGroupModal" type="button">管理分组</button>
+                </li>
+                {% else %}
+                <li><a class="dropdown-item" href="{% url 'totp:team_assets' selected_team.id %}">团队资产</a></li>
+                {% endif %}
+                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#createTeamModal">创建团队</button></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#activityModal">最近操作</button></li>
+                <li>
+                    <a class="dropdown-item" href="{% if selected_team %}{% url 'totp:one_time_team_audit' selected_team.id %}{% else %}{% url 'totp:one_time_audit' %}{% endif %}">分享链接审计</a>
+                </li>
+            </ul>
+        </div>
+        {% elif all_teams %}
+        <a class="btn btn-outline-secondary" href="{% url 'totp:teams' %}">我的团队</a>
+        {% else %}
+        <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' selected_team.id %}">成员</a>
+        {% endif %}
+    </form>
+    <div class="token-panel">{% include 'totp/_results.html' %}</div>
+</div>
+
+{% if can_manage %}
+<div class="modal fade" id="activityModal" tabindex="-1" aria-labelledby="activityLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="activityLabel" class="modal-title fs-5">最近操作 · {{ selected_team.name|default:"个人空间" }}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted my-3">正在加载…</p>
+            </div>
+        </div>
     </div>
 </div>
 
 <div class="modal fade" id="shareLinkModal" tabindex="-1" aria-labelledby="shareLinkModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable mx-auto">
         <div class="modal-content app-modal-shell">
             <div class="modal-header app-modal-header">
                 <div class="app-modal-title-wrap">
-                    <div class="app-modal-kicker">只读分享</div>
-                    <h5 class="modal-title app-modal-title" id="shareLinkModalLabel">生成一次性访问链接</h5>
-                    <div class="app-modal-copy">用于临时协作和应急查看。创建后会直接显示可复制链接，并保留失效入口。</div>
+                    <h5 class="modal-title app-modal-title" id="shareLinkModalLabel">生成分享链接</h5>
+                    <div class="app-modal-copy">持有链接即可查看验证码，请谨慎分享。</div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body app-modal-body">
                 <div id="shareLinkAlert" class="alert alert-danger d-none" role="alert"></div>
-                <div class="app-modal-panel app-modal-panel-subtle">
-                    <label class="form-label">当前密钥</label>
-                    <div class="form-control-plaintext fw-semibold" id="shareLinkEntryLabel">--</div>
-                </div>
+                <div class="fw-semibold" id="shareLinkEntryLabel">--</div>
                 <form id="shareLinkForm" class="needs-validation" novalidate>
-                    <input type="hidden" name="entry_id" id="shareLinkEntryId">
-                    <div class="row g-3">
-                        <div class="col-sm-6">
-                            <label class="form-label" for="shareLinkDuration">有效期</label>
-                            <select class="form-select" id="shareLinkDuration" name="duration">
-                                <option value="5">5 分钟</option>
-                                <option value="10" selected>10 分钟</option>
-                                <option value="30">30 分钟</option>
-                                <option value="60">60 分钟</option>
-                                <option value="720">12 小时</option>
-                            </select>
+                    <div id="shareLinkOptions">
+                        <input type="hidden" name="entry_id" id="shareLinkEntryId">
+                        <div class="row g-3">
+                            <div class="col-6">
+                                <label class="form-label" for="shareLinkDuration">有效期</label>
+                                <select class="form-select" id="shareLinkDuration" name="duration">
+                                    <option value="5">5 分钟</option>
+                                    <option value="10" selected>10 分钟</option>
+                                    <option value="30">30 分钟</option>
+                                    <option value="60">60 分钟</option>
+                                    <option value="720">12 小时</option>
+                                </select>
+                            </div>
+                            <div class="col-6">
+                                <label class="form-label" for="shareLinkMaxViews">可查看次数</label>
+                                <select class="form-select" id="shareLinkMaxViews" name="max_views">
+                                    <option value="1">1 次</option>
+                                    <option value="2">2 次</option>
+                                    <option value="3" selected>3 次</option>
+                                    <option value="4">4 次</option>
+                                    <option value="5">5 次</option>
+                                    <option value="10">10 次</option>
+                                </select>
+                            </div>
                         </div>
-                        <div class="col-sm-6">
-                            <label class="form-label" for="shareLinkMaxViews">可查看次数</label>
-                            <select class="form-select" id="shareLinkMaxViews" name="max_views">
-                                <option value="1">1 次</option>
-                                <option value="2">2 次</option>
-                                <option value="3" selected>3 次</option>
-                                <option value="4">4 次</option>
-                                <option value="5">5 次</option>
-                                <option value="10">10 次</option>
-                            </select>
+                        <div class="mt-3">
+                            <label class="form-label" for="shareLinkNote">备注（可选）</label>
+                            <input class="form-control" id="shareLinkNote" name="note" maxlength="120"
+                                   placeholder="例如：值班交接">
+                            <div class="form-text">备注会写入审计记录，请勿填写敏感信息。</div>
                         </div>
                     </div>
-                    <div class="mt-3">
-                        <label class="form-label" for="shareLinkNote">备注（可选）</label>
-                        <input class="form-control" id="shareLinkNote" name="note" maxlength="120"
-                               placeholder="例如：发给值班同事，仅用于本次变更">
-                        <div class="form-text">备注会记录在审计中，建议不要填写敏感信息。</div>
-                    </div>
-                    <div class="alert alert-info mt-3 mb-0">
-                        <div class="small">点击“生成链接”后会立即创建只读分享链接，并直接显示在下方。请仅共享给可信任的对象。</div>
-                    </div>
-                    <div class="app-modal-result mt-3 d-none" id="shareLinkResult">
+                    <div class="d-none" id="shareLinkResult">
                         <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
                             <div class="fw-semibold">分享链接已生成</div>
                             <button type="button" class="btn btn-sm btn-outline-danger d-none" id="shareLinkInvalidateBtn">
-                                立即失效
+                                撤销链接
                             </button>
                         </div>
-                        <label class="form-label small text-muted" for="shareLinkUrl">可直接复制发送</label>
+                        <label class="visually-hidden" for="shareLinkUrl">分享链接</label>
                         <div class="input-group">
                             <input class="form-control" id="shareLinkUrl" type="text" readonly
                                    placeholder="生成后会显示在这里">
@@ -439,7 +177,7 @@
                                 复制
                             </button>
                         </div>
-                        <div class="form-text">链接为只读访问，打开即开始计数，可随时失效。</div>
+                        <div class="form-text">打开或刷新链接均计为一次查看。</div>
                         <ul class="small text-muted mb-0 mt-3 ps-3" id="shareLinkSummary"></ul>
                     </div>
                 </form>
@@ -460,9 +198,8 @@
         <div class="modal-content app-modal-shell">
             <div class="modal-header app-modal-header">
                 <div class="app-modal-title-wrap">
-                    <div class="app-modal-kicker">名称调整</div>
                     <h5 class="modal-title app-modal-title" id="renameModalLabel">修改密钥名称</h5>
-                    <div class="app-modal-copy">修改后会同步更新到列表、分享链接和相关审计记录。</div>
+                    <div class="app-modal-copy">同一空间内名称不能重复。</div>
                 </div>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
@@ -474,7 +211,6 @@
                         <label class="form-label" for="renameNameInput">新的显示名称</label>
                         <input type="text" class="form-control" id="renameNameInput" name="name" maxlength="64" required
                                placeholder="请输入不超过 64 个字符的名称" data-autofocus>
-                        <div class="form-text">名称将在列表和分享链接等位置同步更新。</div>
                     </div>
                 </form>
             </div>
@@ -489,57 +225,102 @@
     </div>
 </div>
 
-{% include 'totp/add_modal.html' %}
+{% include 'totp/_team_name_modal.html' with modal_id="createTeamModal" title="创建团队" %}
+{% if not selected_team and writable_teams %}
+<div class="modal fade" id="teamShareModal" tabindex="-1" aria-labelledby="teamShareTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="post" class="modal-content app-modal-shell" data-team-share data-app-no-nav action="{% url 'totp:team_share' %}">
+            {% csrf_token %}
+            <div class="modal-header">
+                <h2 class="modal-title fs-5" id="teamShareTitle"><i class="bi bi-people" aria-hidden="true"></i> 团队共享</h2>
+                <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body">
+                <input type="hidden" name="entry_id">
+                <input type="hidden" name="version">
+                <div class="small text-muted mb-1">个人账号</div>
+                <strong id="sharedEntryName" class="d-block mb-3 text-break"></strong>
+                <label class="form-label" for="shareTarget">目标团队</label>
+                <select id="shareTarget" class="form-select space-select" name="team_id" aria-describedby="shareScope" required>
+                    <button type="button"><selectedcontent></selectedcontent></button>
+                    {% for m in writable_teams %}
+                    <option value="{{ m.team_id }}"><i class="bi bi-people" aria-hidden="true"></i><span>{{ m.team.name }}</span><small></small></option>
+                    {% endfor %}
+                </select>
+                <p class="form-text mt-2 mb-0" id="shareScope" aria-live="polite"></p>
+            </div>
+            <div class="modal-footer">
+                <button type="button" data-bs-dismiss="modal" class="btn btn-outline-secondary">取消</button>
+                <button class="btn btn-primary" type="submit" name="action">确认共享</button>
+            </div>
+        </form>
+    </div>
+</div>
+{% endif %}
+{% include 'totp/_delete_modal.html' %}
+{% include 'totp/add_modal.html' with groups=add_groups %}
 {% include 'totp/import_modal.html' %}
 {% include 'totp/add_group_modal.html' %}
 <div class="modal fade" id="exportEncryptedModal" tabindex="-1" aria-labelledby="exportEncryptedModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
-        <div class="modal-content app-modal-shell border-0 shadow">
-            <form method="post" action="{% url 'totp:export_encrypted' %}">
+        <div class="modal-content app-modal-shell">
+            <form method="post" action="{% url 'totp:export_encrypted' %}" data-app-no-nav>
                 {% csrf_token %}
                 <div class="modal-header app-modal-header">
                     <div class="app-modal-title-wrap">
-                        <div class="app-modal-kicker">安全备份</div>
-                        <h5 class="modal-title app-modal-title" id="exportEncryptedModalLabel">加密导出</h5>
-                        <div class="app-modal-copy">导出前设置口令，下载后的文件可用于离线备份与迁移，请妥善保管导出文件和口令。</div>
+                        <h5 class="modal-title app-modal-title" id="exportEncryptedModalLabel">加密备份</h5>
+                        <div class="app-modal-copy">备份全部有效个人密钥及其分组，不含团队密钥和回收站。</div>
                     </div>
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
                 </div>
                 <div class="modal-body app-modal-body">
                     <div class="alert alert-warning bg-warning-subtle border-0">
-                        导出文件将使用你输入的口令加密。请妥善保管口令，遗失后无法恢复。
+                        恢复时必须输入口令，请将口令与备份文件分开保管。
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">口令</label>
-                        <input class="form-control" type="password" name="passphrase" minlength="8" autocomplete="new-password" required>
+                        <label class="form-label" for="exportPassword">口令</label>
+                        <div class="access-input">
+                            <i class="bi bi-lock" aria-hidden="true"></i>
+                            <input class="form-control" type="password" id="exportPassword" name="passphrase" minlength="8"
+                                   spellcheck="false" autocapitalize="off" autocomplete="new-password" required>
+                            {% include 'accounts/_password_toggle.html' with field_id='exportPassword' toggle_label='备份口令' multiple=True only %}
+                        </div>
                         <div class="form-text">至少 8 位，建议使用长口令。</div>
                     </div>
                     <div class="mb-0">
-                        <label class="form-label">确认口令</label>
-                        <input class="form-control" type="password" name="passphrase2" minlength="8" autocomplete="new-password" required>
+                        <label class="form-label" for="exportPasswordAgain">确认口令</label>
+                        <div class="access-input">
+                            <i class="bi bi-lock" aria-hidden="true"></i>
+                            <input class="form-control" type="password" id="exportPasswordAgain" name="passphrase2" minlength="8"
+                                   spellcheck="false" autocapitalize="off" autocomplete="new-password" required>
+                            {% include 'accounts/_password_toggle.html' with field_id='exportPasswordAgain' toggle_label='确认口令' multiple=True only %}
+                        </div>
                     </div>
                 </div>
                 <div class="modal-footer app-modal-footer d-flex flex-wrap gap-2">
                     <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-                    <button type="submit" class="btn btn-primary">下载加密包</button>
+                    <button type="submit" class="btn btn-primary">下载备份</button>
                 </div>
             </form>
         </div>
     </div>
 </div>
+{% endif %}
 {% endblock %}
 
 {% block scripts %}
-<script src="{% static 'js/import_modal.js' %}"></script>
+{% if can_manage %}
 <script nonce="{{ csp_nonce }}">
 window.TotpListConfig = {
   importPreviewUrl: "{% url 'totp:batch_import_preview' %}",
   importApplyUrl: "{% url 'totp:batch_import_apply' %}",
-  tokensUrl: "{% url 'totp:api_tokens' %}",
-  defaultSpace: "{{ selected_space|default:'personal'|escapejs }}",
+  {% if needs_reauth %}reauthUrl: "{% url 'accounts:reauth' %}",{% endif %}
+  {% if pending_link %}pendingRevoke: { id: "{{ pending_link.id }}", name: "{{ pending_link.entry__name|escapejs }}" },{% endif %}
+  defaultAsset: "{{ asset_id|escapejs }}",
+  defaultSpace: "{% if selected_team %}team:{{ selected_team.id }}{% else %}personal{% endif %}",
   oneTimeCreateUrlTemplate: "{% url 'totp:one_time_create' 0 %}",
   oneTimeInvalidateUrlTemplate: "{% url 'totp:one_time_invalidate' 0 %}"
 };
 </script>
-<script src="{% static 'js/totp_list.js' %}?v=20260404-share-link-current-domain"></script>
+{% endif %}
 {% endblock %}

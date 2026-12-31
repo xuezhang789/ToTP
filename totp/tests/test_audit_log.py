@@ -44,7 +44,7 @@ class AuditLogTests(TestCase):
         self.assertEqual(audit.old_value, "Old")
         self.assertEqual(audit.new_value, "New")
 
-    def test_dashboard_includes_recent_audits(self):
+    def test_dashboard_loads_recent_audits_on_demand(self):
         entry = TOTPEntry.objects.create(
             user=self.user,
             name="Item",
@@ -58,5 +58,11 @@ class AuditLogTests(TestCase):
         )
         response = self.client.get(reverse("dashboard"))
         self.assertEqual(response.status_code, 200)
+        self.assertNotContains(response, 'class="home-event"')
+        headers = {"HTTP_X_REQUESTED_WITH": "entry-activity"}
+        self.assertEqual(self.client.get("/", **headers, HTTP_X_LIST_VIEWER="0").status_code, 404)
+        response = self.client.get("/", **headers, HTTP_X_LIST_VIEWER=str(self.user.pk))
+        self.assertContains(response, 'class="home-event"')
+        self.assertIn("no-store", response["Cache-Control"])
         audits = response.context["recent_audits"]
         self.assertIn(log, audits)
