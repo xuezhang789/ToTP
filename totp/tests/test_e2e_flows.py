@@ -5,10 +5,20 @@ from unittest.mock import patch
 import requests
 from django.contrib.auth import get_user_model
 from django.contrib.staticfiles.testing import StaticLiveServerTestCase
+from django.test import override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from totp.models import OneTimeLink, Team, TeamAsset, TeamAudit, TeamInvitation, TeamMembership, TOTPEntry
+from accounts.tests.captcha_helpers import PuzzleFixture
+from totp.models import (
+    OneTimeLink,
+    Team,
+    TeamAsset,
+    TeamAudit,
+    TeamInvitation,
+    TeamMembership,
+    TOTPEntry,
+)
 from totp.utils import encrypt_str
 
 
@@ -38,6 +48,16 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
         token = self._extract_csrf_token(response.text)
         return url, token
 
+    def _ticket(self, session, scene, csrf):
+        url = self._absolute_url(reverse("accounts:captcha"))
+        headers = {"X-CSRFToken": csrf}
+        fixture = PuzzleFixture()
+        with patch("accounts.captcha._puzzle", fixture):
+            puzzle = session.post(url, data={"scene": scene, "action": "issue"}, headers=headers, timeout=10).json()
+        return session.post(url, data={
+            "scene": scene, "action": "verify", "challenge": puzzle["challenge"], "position": fixture.position,
+        }, headers=headers, timeout=10).json()["ticket"]
+
     def _login(self, session: requests.Session, username: str, password: str):
         login_path = reverse("accounts:login")
         login_url, csrf_token = self._fetch_csrf(session, login_path)
@@ -45,6 +65,7 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
             login_url,
             data={
                 "csrfmiddlewaretoken": csrf_token,
+                "captcha_ticket": self._ticket(session, "login", csrf_token),
                 "username": username,
                 "password": password,
                 "next": "",
@@ -55,6 +76,7 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
         )
         self.assertEqual(response.status_code, 200)
 
+    @override_settings(GOOGLE_CLIENT_ID="test-web.apps.googleusercontent.com")
     @patch("accounts.views.id_token.verify_oauth2_token")
     def test_google_onetap_http_flow_creates_session_and_profile_access(self, verify_mock):
         verify_mock.return_value = {
@@ -68,7 +90,8 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
             login_url, csrf_token = self._fetch_csrf(session, reverse("accounts:login"))
             response = session.post(
                 self._absolute_url(reverse("accounts:google_onetap")),
-                data=json.dumps({"credential": "fake-google-credential"}),
+                data=json.dumps({"credential": "fake-google-credential",
+                                 "captcha_ticket": self._ticket(session, "google", csrf_token)}),
                 headers={
                     "Content-Type": "application/json",
                     "X-CSRFToken": csrf_token,
@@ -128,7 +151,7 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
             self._login(member_session, "e2e_member", "StrongPass123!")
 
             audit_before = member_session.get(
-                self._absolute_url(reverse("totp:one_time_audit")),
+                self._absolute_url(reverse("totp:one_time_audit") + "?space=team"),
                 timeout=10,
             )
             self.assertEqual(audit_before.status_code, 200)
@@ -147,7 +170,7 @@ class EndToEndFlowTests(StaticLiveServerTestCase):
             self.assertEqual(remove_response.status_code, 200)
 
             audit_after = member_session.get(
-                self._absolute_url(reverse("totp:one_time_audit")),
+                self._absolute_url(reverse("totp:one_time_audit") + "?space=team"),
                 timeout=10,
             )
             self.assertEqual(audit_after.status_code, 200)

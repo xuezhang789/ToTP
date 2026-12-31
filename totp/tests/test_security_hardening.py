@@ -82,6 +82,7 @@ class SecurityHardeningTests(TestCase):
             secret = "ZZZZZZZTESTSECRETZZZZZZZ"
             res = self.client.get(f"{reverse('totp:external_totp_tool')}?secret={secret}")
             self.assertEqual(res.status_code, 200)
+            self.assertIn(res["Referrer-Policy"], {"strict-origin", "no-referrer"})
             self.assertNotContains(res, secret)
 
     def test_api_tokens_is_never_cached(self):
