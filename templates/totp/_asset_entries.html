@@ -1,0 +1,31 @@
+<section class="team-page-panel asset-entry-panel" data-side="{% if assigned %}assigned{% else %}available{% endif %}">
+    <div class="team-page-panel-head">
+        <h2 class="team-page-panel-title mb-0">{% if assigned %}已关联{% else %}待分配{% endif %}密钥 · {{ entries|length }}</h2>
+        {% if entries and can_manage %}
+        <button class="btn {% if assigned %}btn-outline-secondary{% else %}btn-primary{% endif %}" type="submit"
+                form="asset-{% if assigned %}remove{% else %}assign{% endif %}">{% if assigned %}移除所选{% else %}关联所选{% endif %}<span aria-live="polite"></span></button>
+        {% endif %}
+    </div>
+    {% if entries %}
+        {% if can_manage %}
+        <form method="post" id="asset-{% if assigned %}remove{% else %}assign{% endif %}" data-app-no-nav
+              action="{% if assigned %}{% url 'totp:team_asset_remove_entries' team.id asset.id %}{% else %}{% url 'totp:team_asset_assign_entries' team.id asset.id %}{% endif %}">
+            {% csrf_token %}
+            <input type="hidden" name="asset_version" value="{{ asset.updated_at.isoformat }}">
+            {% if assigned %}<p class="text-muted small mb-1">移除只解除关联，密钥仍保留在团队中。</p>{% endif %}
+        {% endif %}
+        <ul class="asset-entry-list list-unstyled mb-0">
+            {% for e in entries %}
+            <li>
+                {% if can_manage %}<label class="asset-entry-card">
+                    <input class="form-check-input m-0" type="checkbox" name="entry_ids" value="{{ e.id }}" data-version="{{ e.updated_at.isoformat }}">
+                    <span>{{ e.name }}</span>
+                </label>{% else %}<span class="asset-entry-card">{{ e.name }}</span>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% if can_manage %}</form>{% endif %}
+    {% else %}
+        <p class="text-muted small mb-0">{% if assigned %}此资产暂未关联密钥。{% else %}没有待分配的密钥。{% endif %}</p>
+    {% endif %}
+</section>

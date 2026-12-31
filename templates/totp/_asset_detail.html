@@ -1,0 +1,53 @@
+<div class="team-page asset-detail" data-asset-revision="{{ revision }}" data-directory="{% url 'totp:team_assets' team.id %}">
+    <section class="team-page-header">
+        <div class="team-page-header-bar">
+            <div class="team-page-header-main">
+                <div class="team-page-breadcrumb">
+                    <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
+                    <span>/</span>
+                    <a class="text-decoration-none" href="{% url 'totp:team_assets' team.id %}">{{ team.name }}</a>
+                </div>
+                <div class="team-page-title-row">
+                    <h1 class="app-section-title mb-0">{{ asset.name }}</h1>
+                </div>
+            </div>
+            <div class="team-page-header-actions">
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">
+                    <i class="bi bi-arrow-left me-1"></i> 资产目录
+                </a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;asset={{ asset.id }}">
+                    <i class="bi bi-box-arrow-up-right me-1"></i> 查看验证码
+                </a>
+                {% if can_manage %}
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_asset_edit' team.id asset.id %}">编辑</a>
+                <form method="post" action="{% url 'totp:team_asset_delete' team.id asset.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="revision" value="{{ asset.delete_revision }}">
+                    <button class="btn btn-outline-danger" type="submit" data-confirm-title="删除资产" data-confirm-ok="删除资产" data-confirm="确定删除资产「{{ asset.name }}」吗？" data-confirm-hint="关联的密钥将保留在团队的未归属列表中。">
+                        删除
+                    </button>
+                </form>
+                {% endif %}
+            </div>
+        </div>
+
+        <p class="team-page-summary mb-0">已关联 {{ detail_summary.entry_total }} 条 · 待分配 {{ detail_summary.unassigned_total }} 条</p>
+    </section>
+
+    <div class="team-page-layout team-page-detail-layout">
+        <div class="team-page-main-column">
+            {% if asset.description or asset.owners.all or asset.watchers.all %}
+            <section class="team-page-panel asset-people" aria-label="资产信息">
+                {% if asset.description %}<p class="mb-0">{{ asset.description|linebreaksbr }}</p>{% endif %}
+                {% if asset.owners.all %}<div><span class="text-muted">负责人</span> {{ asset.owners.all|join:"、" }}</div>{% endif %}
+                {% if asset.watchers.all %}<div><span class="text-muted">关注人</span> {{ asset.watchers.all|join:"、" }}</div>{% endif %}
+            </section>
+            {% endif %}
+            {% include 'totp/_asset_entries.html' with assigned=True %}
+        </div>
+
+        <aside class="team-page-rail">
+            {% include 'totp/_asset_entries.html' with assigned=False entries=unassigned_entries %}
+        </aside>
+    </div>
+</div>
