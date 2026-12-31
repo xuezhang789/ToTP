@@ -6,7 +6,7 @@ from django.test import TestCase
 from django.urls import reverse
 from django.utils import timezone
 
-from totp.models import OneTimeLink, TOTPEntry
+from totp.models import Group, OneTimeLink, Team, TeamAsset, TeamMembership, TOTPEntry
 from totp.utils import encrypt_str
 
 
@@ -36,6 +36,35 @@ class OneTimeLinkTests(TestCase):
         self.assertTrue(data["ok"])
         self.client.logout()
         return data
+
+    def test_disabled_creator_cannot_supply_codes(self):
+        data = self._create_link()
+        self.user.is_active = False
+        self.user.save(update_fields=["is_active"])
+        self.assertEqual(self.client.get(data["path"]).status_code, 410)
+        self.assertEqual(OneTimeLink.objects.get().view_count, 0)
+
+    def test_link_rechecks_creator_role_before_counting_a_view(self):
+        team = Team.objects.create(owner=self.user, name="Support")
+        membership = team.memberships.create(user=self.user, role="owner")
+        self.entry.team = team
+        self.entry.save()
+        data = self._create_link()
+        membership.delete()
+        self.assertEqual(self.client.get(data["path"]).status_code, 410)
+        self.assertEqual(OneTimeLink.objects.get().view_count, 0)
+
+    def test_head_does_not_consume_view_and_get_keeps_group_private(self):
+        self.entry.group = Group.objects.create(user=self.user, name="private-group")
+        self.entry.save()
+        data = self._create_link(max_views=1)
+        self.assertEqual(self.client.head(data["path"]).status_code, 405)
+        self.assertEqual(OneTimeLink.objects.get().view_count, 0)
+        response = self.client.get(data["path"])
+        self.assertNotContains(response, self.entry.group.name)
+        self.assertIn(response["Referrer-Policy"], {"strict-origin", "no-referrer"})
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(OneTimeLink.objects.get().view_count, 1)
 
     def test_create_link_persists_record(self):
         data = self._create_link(duration=10, max_views=3, note="for oncall")
@@ -155,13 +184,46 @@ class OneTimeLinkTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         content = response.content.decode("utf-8")
-        self.assertIn("一次性访问链接审计", content)
+        self.assertIn("<title>个人分享链接审计 · totp.pro</title>", content)
         self.assertIn(self.entry.name, content)
         self.assertIn("可用", content)
         self.assertIn("已用尽", content)
         self.assertIn("剩余 2 次", content)
         self.assertIn("1.2.3.4", content)
         self.assertIn("UnitTestAgent/1.0", content)
+
+    def test_audit_search_by_team_and_filtered_counts(self):
+        team = Team.objects.create(owner=self.user, name="Development")
+        TeamMembership.objects.create(team=team, user=self.user, role=TeamMembership.Role.OWNER)
+        asset = TeamAsset.objects.create(team=team, name="Build server")
+        self.entry.team = team
+        self.entry.asset = asset
+        self.entry.save()
+        data = self._create_link()
+        self.client.force_login(self.user)
+        url = reverse("totp:one_time_audit")
+        self.assertEqual(self.client.get(url, {"q": "development"}).context["total_count"], 0)
+        result = self.client.get(url, {"space": "team", "q": "development"})
+        self.assertEqual(result.context["total_count"], 1)
+        self.assertContains(result, "Development · Build server")
+        export = reverse("totp:one_time_audit_export")
+        personal_csv = b"".join(self.client.get(export).streaming_content)
+        team_csv = b"".join(self.client.get(export, {"space": "team", "team": team.pk}).streaming_content)
+        self.assertNotIn(b"Development", personal_csv)
+        self.assertIn(b"Development", team_csv)
+        result = self.client.get(url, {"team": team.pk, "status": "revoked"})
+        self.assertEqual(result.context["active_count"], 0)
+        self.assertEqual(result.context["total_count"], 0)
+        OneTimeLink.objects.filter(pk=data["id"]).update(view_count=3, expires_at=timezone.now())
+        self.assertEqual(self.client.get(url, {"space": "team", "status": "used"}).context["total_count"], 0)
+        self.assertEqual(self.client.get(url, {"space": "team", "status": "expired"}).context["total_count"], 1)
+
+    def test_display_lifetime_is_bounded_by_link_expiry(self):
+        data = self._create_link()
+        OneTimeLink.objects.filter(pk=data["id"]).update(expires_at=timezone.now() + timedelta(seconds=3))
+        result = self.client.get(data["path"])
+        self.assertEqual(result.status_code, 200)
+        self.assertLessEqual(result.context["remaining_ms"], 3000)
 
     def test_audit_paginates_records(self):
         self.client.force_login(self.user)

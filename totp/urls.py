@@ -144,7 +144,14 @@ urlpatterns = [
         name="one_time_invalidate",
     ),
     path("link/<str:token>/", views.one_time_view, name="one_time_view"),
-    path("external/tool/", views.external_totp_tool, name="external_totp_tool"),
-    path("external/otp/", views.external_totp, name="external_totp"),
+    # 免登录工具由 TOTP_EXTERNAL_TOOL_ENABLED 控制，生成接口按 IP 限流。
+    path("generator/", views.external_totp_tool, name="external_totp_tool"),
+    path("api/generate/", views.external_totp, name="external_totp"),
+    # 旧地址和缺少尾斜杠的请求也先清理参数，避免自动补斜杠时回显敏感查询串。
+    path("generator", views.external_totp_tool, {"legacy": True}),
+    path("external/tool", views.external_totp_tool, {"legacy": True}),
+    path("external/tool/", views.external_totp_tool, {"legacy": True}),
+    path("external/otp/", views.external_totp),
+    # 登录后的验证码刷新接口。列表页通过 ids 参数仅请求当前页的条目。
     path("api/tokens/", api.api_tokens, name="api_tokens"),
 ]

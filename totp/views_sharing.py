@@ -7,21 +7,25 @@ import secrets
 from datetime import timedelta
 
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache
-from django.core.mail import send_mail
+from django.core.mail import get_connection
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
 from django.db.models import F, Q
 from django.http import Http404, JsonResponse, StreamingHttpResponse
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
+from django.views.decorators.http import require_GET, require_POST, require_safe
 
-from project.utils import client_ip
+from accounts import auth_service
+from project.mail import mail_available, send_message
+from project.utils import client_ip, csv_text
 
 from .models import (
     OneTimeLink,
@@ -39,7 +43,7 @@ from .views import (
     _get_team_membership,
     _has_recent_reauth,
     _reauth_json,
-    _secret_preview,
+    _record_space,
 )
 
 logger = logging.getLogger(__name__)
@@ -56,28 +60,38 @@ def _log_one_time_secret_failure_once(link_id: int, exc: Exception):
         )
 
 
-def _parse_ids(raw_ids, *, limit=50):
-    values: list[int] = []
-    if isinstance(raw_ids, str):
-        raw_ids = [part.strip() for part in raw_ids.split(",") if part.strip()]
-    if isinstance(raw_ids, list):
-        for item in raw_ids:
-            try:
-                value = int(item)
-            except (TypeError, ValueError):
-                continue
-            if value > 0:
-                values.append(value)
-    return list(dict.fromkeys(values))[:limit]
+def _link_ids(request, *, limit=50):
+    """撤销与提醒接受相同的 JSON 数组、重复表单字段或逗号分隔的 ID。"""
+    if request.content_type == "application/json":
+        try:
+            data = json.loads(request.body.decode("utf-8"))
+        except (ValueError, RecursionError):
+            return []
+        raw = data.get("ids") if isinstance(data, dict) else None
+    else:
+        raw = request.POST.getlist("ids")
+        if len(raw) == 1:
+            raw = raw[0]
+    if isinstance(raw, str):
+        raw = raw.split(",")
+    if not isinstance(raw, list):
+        return []
+    ids = {}
+    for item in raw:
+        if not isinstance(item, (int, str)):
+            continue
+        value = str(item).strip()
+        if len(value) <= 19 and value.isdecimal() and 0 < (pk := int(value)) < 2**63:
+            ids[pk] = None
+            if len(ids) >= limit:
+                break
+    return list(ids)
 
 
 def _resolve_days_value(days_raw: str):
-    if not days_raw.isdigit():
+    if days_raw not in {"7", "30", "90"}:
         return None
-    days_value = int(days_raw)
-    if days_value not in (7, 30, 90):
-        return None
-    return days_value
+    return int(days_raw)
 
 
 def _filter_one_time_link_queryset(
@@ -89,11 +103,11 @@ def _filter_one_time_link_queryset(
     days_raw="",
     unvisited="",
     team_id=None,
-    creator="",
+    creator=None,
     space="",
 ):
     if q:
-        if team_id is None:
+        if creator is None:
             queryset = queryset.filter(
                 Q(entry__name__icontains=q)
                 | Q(note__icontains=q)
@@ -112,14 +126,21 @@ def _filter_one_time_link_queryset(
         queryset = queryset.filter(created_at__gte=since)
     if unvisited in ("1", "true", "yes"):
         queryset = queryset.filter(first_viewed_at__isnull=True)
-    if creator.isdigit():
+    if creator:
+        if not creator.isdecimal() or len(creator) > 19 or int(creator) >= 2**63:
+            return queryset.none(), days_value
         queryset = queryset.filter(created_by_id=int(creator))
     if space == "personal":
         queryset = queryset.filter(entry__team__isnull=True)
     elif space == "team":
         queryset = queryset.filter(entry__team__isnull=False)
-        if isinstance(team_id, str) and team_id.isdigit():
+        if team_id:
+            if not team_id.isdecimal() or len(team_id) > 19 or int(team_id) >= 2**63:
+                return queryset.none(), days_value
             queryset = queryset.filter(entry__team_id=int(team_id))
+    # 与页面显示的状态优先级一致，避免已删除、已撤销和已用尽交叉计数。
+    if status in {"used", "expired", "revoked"}:
+        queryset = queryset.filter(entry__is_deleted=False)
     if status == "active":
         queryset = queryset.filter(
             expires_at__gt=now,
@@ -132,11 +153,10 @@ def _filter_one_time_link_queryset(
     elif status == "deleted":
         queryset = queryset.filter(entry__is_deleted=True)
     elif status == "used":
-        queryset = queryset.filter(revoked_at__isnull=True, view_count__gte=F("max_views"))
+        queryset = queryset.filter(revoked_at__isnull=True, expires_at__gt=now, view_count__gte=F("max_views"))
     elif status == "expired":
         queryset = queryset.filter(
             revoked_at__isnull=True,
-            view_count__lt=F("max_views"),
             expires_at__lte=now,
         )
     return queryset, days_value
@@ -160,9 +180,15 @@ def _build_link_records(page_obj):
     records = []
     for link in page_obj.object_list:
         status_key = "active" if link.is_active else _resolve_link_inactive_reason(link)
+        entry = link.entry
+        if entry.team_id:
+            assignment = f"{entry.team.name} · {entry.asset.name if entry.asset_id else '未归属资产'}"
+        else:
+            assignment = entry.group.name if entry.group_id else "未分组"
         records.append(
             {
                 "link": link,
+                "assignment": assignment,
                 "status_key": status_key,
                 "status_label": status_labels.get(status_key, "未知状态"),
                 "badge_class": badge_classes.get(status_key, "secondary"),
@@ -173,13 +199,13 @@ def _build_link_records(page_obj):
 
 
 @login_required
+@never_cache
 def one_time_link_audit(request):
     """展示当前用户创建的一次性访问链接审计信息。"""
 
     now = timezone.now()
     status = (request.GET.get("status") or "").strip()
-    space = (request.GET.get("space") or "").strip()
-    team_id = (request.GET.get("team") or "").strip()
+    space, team_id = _record_space(request.GET)
     q = (request.GET.get("q") or "").strip()
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
@@ -187,6 +213,7 @@ def one_time_link_audit(request):
     queryset = _creator_accessible_one_time_links(request.user).select_related(
         "entry",
         "entry__group",
+        "entry__asset",
         "entry__team",
     )
     queryset, days_value = _filter_one_time_link_queryset(
@@ -199,31 +226,25 @@ def one_time_link_audit(request):
         space=space,
         team_id=team_id,
     )
-    queryset = queryset.order_by("-created_at")
+    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     paginator = Paginator(queryset, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
     records = _build_link_records(page_obj)
 
-    active_count = _active_one_time_links_queryset(
-        _creator_accessible_one_time_links(request.user),
-        now=now,
-    ).count()
+    active_count = _active_one_time_links_queryset(queryset, now=now).count()
     params = request.GET.copy()
     params.pop("page", None)
+    params["space"] = space
+    if not team_id:
+        params.pop("team", None)
     querystring = params.urlencode()
-    page_prefix = f"{querystring}&" if querystring else ""
-    memberships = TeamMembership.objects.filter(user=request.user).select_related("team").order_by("team__name")
-    is_filtered = bool(status or space or team_id or q or days_value or unvisited)
-
-    total_pages = page_obj.paginator.num_pages
-    current_page = page_obj.number
-    start = max(1, current_page - 2)
-    end = min(total_pages, current_page + 2)
-    page_window = list(range(start, end + 1))
+    memberships = TeamMembership.objects.filter(
+        user=request.user, team__dissolved_at__isnull=True
+    ).select_related("team").order_by("team__name") if space == "team" else []
+    is_filtered = bool(status or team_id or q or days_value or unvisited)
 
     team_label_map = {str(m.team_id): m.team.name for m in memberships}
-    space_label_map = {"personal": "个人", "team": "团队"}
     status_label_map = {
         "active": "可用",
         "expired": "已过期",
@@ -233,7 +254,7 @@ def one_time_link_audit(request):
     }
 
     def build_remove_url(keys):
-        next_params = request.GET.copy()
+        next_params = params.copy()
         next_params.pop("page", None)
         for key in keys:
             next_params.pop(key, None)
@@ -245,10 +266,6 @@ def one_time_link_audit(request):
     if status and status in status_label_map:
         filter_chips.append(
             {"label": f"状态：{status_label_map.get(status)}", "remove_url": build_remove_url(["status"])}
-        )
-    if space and space in space_label_map:
-        filter_chips.append(
-            {"label": f"空间：{space_label_map.get(space)}", "remove_url": build_remove_url(["space", "team"])}
         )
     if team_id and team_id in team_label_map:
         filter_chips.append(
@@ -263,7 +280,7 @@ def one_time_link_audit(request):
     if q:
         filter_chips.append({"label": f"搜索：{q}", "remove_url": build_remove_url(["q"])})
 
-    quick_params = request.GET.copy()
+    quick_params = params.copy()
     quick_params.pop("page", None)
     active_params = quick_params.copy()
     active_params["status"] = "active"
@@ -289,8 +306,8 @@ def one_time_link_audit(request):
                 "unvisited": "1" if unvisited in ("1", "true", "yes") else "",
             },
             "querystring": querystring,
-            "page_prefix": page_prefix,
             "team_memberships": list(memberships),
+            "missing_team": team_id and team_id not in team_label_map,
             "is_team_audit": False,
             "export_url": reverse("totp:one_time_audit_export"),
             "batch_invalidate_url": reverse("totp:one_time_batch_invalidate"),
@@ -302,9 +319,7 @@ def one_time_link_audit(request):
                 "unvisited": f'{reverse("totp:one_time_audit")}?{unvisited_params.urlencode()}',
             },
             "is_filtered": is_filtered,
-            "page_window": page_window,
-            "show_start_ellipsis": start > 2,
-            "show_end_ellipsis": end < total_pages - 1,
+            "page_range": paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1),
         },
     )
 
@@ -315,15 +330,13 @@ def one_time_link_audit(request):
 def one_time_link_audit_export(request):
     now = timezone.now()
     status = (request.GET.get("status") or "").strip()
-    space = (request.GET.get("space") or "").strip()
-    team_id = (request.GET.get("team") or "").strip()
+    space, team_id = _record_space(request.GET)
     q = (request.GET.get("q") or "").strip()
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
     queryset = _creator_accessible_one_time_links(request.user).select_related(
         "entry",
-        "entry__group",
         "entry__team",
     )
     queryset, _days_value = _filter_one_time_link_queryset(
@@ -336,7 +349,7 @@ def one_time_link_audit_export(request):
         space=space,
         team_id=team_id,
     )
-    queryset = queryset.order_by("-created_at")
+    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     def stream_rows():
         buffer = io.StringIO()
@@ -370,20 +383,20 @@ def one_time_link_audit_export(request):
             writer.writerow(
                 [
                     link.id,
-                    link.entry.name,
+                    csv_text(link.entry.name),
                     "team" if link.entry.team_id else "personal",
-                    link.entry.team.name if link.entry.team_id else "",
+                    csv_text(link.entry.team.name if link.entry.team_id else ""),
                     status_key,
                     link.created_at.isoformat(),
                     link.expires_at.isoformat(),
                     link.max_views,
                     link.view_count,
                     max(0, link.max_views - link.view_count),
-                    link.note or "",
+                    csv_text(link.note or ""),
                     link.first_viewed_at.isoformat() if link.first_viewed_at else "",
                     link.last_viewed_at.isoformat() if link.last_viewed_at else "",
-                    link.last_view_ip or "",
-                    link.last_view_user_agent or "",
+                    csv_text(link.last_view_ip or ""),
+                    csv_text(link.last_view_user_agent or ""),
                     link.revoked_at.isoformat() if link.revoked_at else "",
                 ]
             )
@@ -400,6 +413,7 @@ def one_time_link_audit_export(request):
 
 
 @login_required
+@never_cache
 def one_time_link_team_audit(request, team_id: int):
     membership = _get_team_membership(request.user, team_id, require_manage=True)
     team = membership.team
@@ -413,6 +427,7 @@ def one_time_link_team_audit(request, team_id: int):
     queryset = OneTimeLink.objects.filter(entry__team_id=team_id).select_related(
         "entry",
         "entry__group",
+        "entry__asset",
         "entry__team",
         "created_by",
     )
@@ -426,29 +441,22 @@ def one_time_link_team_audit(request, team_id: int):
         creator=creator,
         team_id=team_id,
     )
-    queryset = queryset.order_by("-created_at")
+    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     paginator = Paginator(queryset, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
     records = _build_link_records(page_obj)
 
-    active_count = OneTimeLink.active.filter(entry__team_id=team_id).count()
+    active_count = _active_one_time_links_queryset(queryset, now=now).count()
     params = request.GET.copy()
     params.pop("page", None)
     querystring = params.urlencode()
-    page_prefix = f"{querystring}&" if querystring else ""
     creator_memberships = (
         TeamMembership.objects.filter(team_id=team_id)
         .select_related("user")
         .order_by("user__username")
     )
     is_filtered = bool(status or creator or q or days_value or unvisited)
-
-    total_pages = page_obj.paginator.num_pages
-    current_page = page_obj.number
-    start = max(1, current_page - 2)
-    end = min(total_pages, current_page + 2)
-    page_window = list(range(start, end + 1))
 
     creator_label_map = {str(m.user_id): m.user.username for m in creator_memberships}
     status_label_map = {
@@ -511,13 +519,13 @@ def one_time_link_team_audit(request, team_id: int):
                 "unvisited": "1" if unvisited in ("1", "true", "yes") else "",
             },
             "querystring": querystring,
-            "page_prefix": page_prefix,
             "is_team_audit": True,
+            "membership": membership,
             "team": team,
             "creator_memberships": creator_memberships,
             "export_url": reverse("totp:one_time_team_audit_export", args=[team_id]),
             "batch_invalidate_url": reverse("totp:one_time_team_batch_invalidate", args=[team_id]),
-            "batch_remind_url": reverse("totp:one_time_team_batch_remind", args=[team_id]),
+            "batch_remind_url": reverse("totp:one_time_team_batch_remind", args=[team_id]) if mail_available() else "",
             "filter_chips": filter_chips,
             "quick_links": {
                 "active": f'{reverse("totp:one_time_team_audit", args=[team_id])}?{active_params.urlencode()}',
@@ -525,9 +533,7 @@ def one_time_link_team_audit(request, team_id: int):
                 "unvisited": f'{reverse("totp:one_time_team_audit", args=[team_id])}?{unvisited_params.urlencode()}',
             },
             "is_filtered": is_filtered,
-            "page_window": page_window,
-            "show_start_ellipsis": start > 2,
-            "show_end_ellipsis": end < total_pages - 1,
+            "page_range": paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1),
         },
     )
 
@@ -546,7 +552,6 @@ def one_time_link_team_audit_export(request, team_id: int):
 
     queryset = OneTimeLink.objects.filter(entry__team_id=team_id).select_related(
         "entry",
-        "entry__group",
         "entry__team",
         "created_by",
     )
@@ -560,7 +565,7 @@ def one_time_link_team_audit_export(request, team_id: int):
         creator=creator,
         team_id=team_id,
     )
-    queryset = queryset.order_by("-created_at")
+    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     def stream_rows():
         buffer = io.StringIO()
@@ -595,21 +600,21 @@ def one_time_link_team_audit_export(request, team_id: int):
             writer.writerow(
                 [
                     link.id,
-                    link.created_by.username,
-                    link.created_by.email or "",
-                    link.entry.name,
-                    link.entry.team.name if link.entry.team_id else "",
+                    csv_text(link.created_by.username),
+                    csv_text(link.created_by.email or ""),
+                    csv_text(link.entry.name),
+                    csv_text(link.entry.team.name if link.entry.team_id else ""),
                     status_key,
                     link.created_at.isoformat(),
                     link.expires_at.isoformat(),
                     link.max_views,
                     link.view_count,
                     max(0, link.max_views - link.view_count),
-                    link.note or "",
+                    csv_text(link.note or ""),
                     link.first_viewed_at.isoformat() if link.first_viewed_at else "",
                     link.last_viewed_at.isoformat() if link.last_viewed_at else "",
-                    link.last_view_ip or "",
-                    link.last_view_user_agent or "",
+                    csv_text(link.last_view_ip or ""),
+                    csv_text(link.last_view_user_agent or ""),
                     link.revoked_at.isoformat() if link.revoked_at else "",
                 ]
             )
@@ -627,65 +632,10 @@ def one_time_link_team_audit_export(request, team_id: int):
 
 @login_required
 @require_POST
+@transaction.atomic
 def batch_invalidate_one_time_links_team(request, team_id: int):
     _get_team_membership(request.user, team_id, require_manage=True)
-    if not _has_recent_reauth(request):
-        return _reauth_json(request)
-
-    try:
-        data = (
-            json.loads(request.body.decode("utf-8") or "{}")
-            if (request.content_type or "").startswith("application/json")
-            else request.POST
-        )
-    except json.JSONDecodeError:
-        data = request.POST
-    if not isinstance(data, dict):
-        data = request.POST
-
-    ids = _parse_ids(data.get("ids") or [])
-    if not ids:
-        return JsonResponse({"ok": False, "message": "请选择要失效的链接"}, status=400)
-
-    now = timezone.now()
-    links = list(
-        OneTimeLink.objects.filter(entry__team_id=team_id, id__in=ids).select_related(
-            "entry",
-            "entry__team",
-        )
-    )
-    if not links:
-        return JsonResponse({"ok": False, "message": "未找到可处理的链接"}, status=404)
-
-    active_ids = [
-        link.id
-        for link in links
-        if link.revoked_at is None and link.expires_at > now and link.view_count < link.max_views
-    ]
-    if not active_ids:
-        return JsonResponse({"ok": False, "message": "所选链接均已失效，无需处理"}, status=400)
-
-    OneTimeLink.objects.filter(id__in=active_ids, entry__team_id=team_id).update(
-        expires_at=now,
-        revoked_at=now,
-        updated_at=now,
-    )
-    for link in links:
-        if link.id not in active_ids:
-            continue
-        log_entry_audit(
-            link.entry,
-            request.user,
-            TOTPEntryAudit.Action.ONE_TIME_LINK_REVOKED,
-            old_value=link.entry.name,
-            metadata={
-                "space": "team",
-                "one_time_link_id": link.id,
-                "batch": True,
-            },
-        )
-
-    return JsonResponse({"ok": True, "updated": len(active_ids), "requested": len(ids)})
+    return _revoke_selected(request, OneTimeLink.objects.filter(entry__team_id=team_id))
 
 
 @login_required
@@ -696,131 +646,107 @@ def batch_remind_one_time_links_team(request, team_id: int):
     if not _has_recent_reauth(request):
         return _reauth_json(request)
 
-    try:
-        data = (
-            json.loads(request.body.decode("utf-8") or "{}")
-            if (request.content_type or "").startswith("application/json")
-            else request.POST
-        )
-    except json.JSONDecodeError:
-        data = request.POST
-    if not isinstance(data, dict):
-        data = request.POST
-
-    ids = _parse_ids(data.get("ids") or [])
+    ids = _link_ids(request)
     if not ids:
         return JsonResponse({"ok": False, "message": "请选择要提醒的链接"}, status=400)
 
-    now = timezone.now()
-    links = list(
-        OneTimeLink.objects.filter(entry__team_id=team_id, id__in=ids).select_related(
-            "entry",
-            "entry__team",
-            "created_by",
-        )
-    )
-    active_links = [
-        link
-        for link in links
-        if link.revoked_at is None and link.expires_at > now and link.view_count < link.max_views
-    ]
-    if not active_links:
-        return JsonResponse({"ok": False, "message": "所选链接均已失效，无需提醒"}, status=400)
+    if not mail_available():
+        return JsonResponse({"ok": False, "message": "邮件服务尚未启用，请联系管理员。"}, status=503)
 
+    # 只通知仍在团队中的有效账号。不读取密钥密文，也不把自由填写的备注放进邮件。
+    creators = team.memberships.filter(user__is_active=True).values("user_id")
+    links = _active_one_time_links_queryset(
+        OneTimeLink.objects.filter(entry__team_id=team_id, id__in=ids, created_by_id__in=creators)
+    ).select_related("entry", "created_by").defer("entry__secret_encrypted", "note")
     by_user: dict[int, list[OneTimeLink]] = {}
-    for link in active_links:
+    for link in links:
         by_user.setdefault(link.created_by_id, []).append(link)
+    if not by_user:
+        return JsonResponse({"ok": False, "message": "链接已失效或创建人已离开团队。"}, status=400)
 
-    audit_url = request.build_absolute_uri(reverse("totp:one_time_team_audit", args=[team_id]))
-    reminded_users = 0
-    reminded_links = 0
-    skipped_no_email = 0
+    # 创建人即使已降为普通成员，也能在自己的分享记录中查看并撤销链接。
+    path = reverse("totp:one_time_audit") + f"?space=team&team={team_id}"
+    audit_url = (
+        f"https://{settings.PASSWORD_RESET_DOMAIN}{path}"
+        if settings.DJANGO_ENV == "production" and settings.PASSWORD_RESET_DOMAIN
+        else request.build_absolute_uri(path)
+    )
+    recipients = [items for items in by_user.values() if items[0].created_by.email]
+    skipped_no_email = len(by_user) - len(recipients)
+    reminded_users = reminded_links = 0
+    if recipients:
+        try:
+            with get_connection() as connection:
+                for items in recipients:
+                    user = items[0].created_by
+                    if not _send_link_reminder(connection, team, items, audit_url):
+                        continue
+                    log_team_audit(
+                        team, request.user, TeamAudit.Action.LINKS_REVOKE_REMINDER_SENT, target_user=user,
+                        metadata={"count": len(items), "link_ids": [link.id for link in items]},
+                    )
+                    reminded_users += 1
+                    reminded_links += len(items)
+        except (OSError, RuntimeError) as exc:
+            logger.warning("提醒邮件连接失败 (%s)", type(exc).__name__)
 
-    for user_id, items in by_user.items():
-        user = items[0].created_by
-        if not user.email:
-            skipped_no_email += 1
-            continue
-        lines = [
-            f"团队：{team.name}",
-            "以下一次性访问链接仍处于可用状态，请确认是否需要尽快失效：",
-            "",
-        ]
-        for link in items:
-            remaining = max(0, link.max_views - link.view_count)
-            note = (link.note or "").replace("\n", " ").strip()
-            lines.append(
-                f"- link_id={link.id}  密钥={link.entry.name}  过期={link.expires_at.strftime('%Y-%m-%d %H:%M')}  剩余次数={remaining}"
-                + (f"  备注={note}" if note else "")
-            )
-        lines.extend(["", f"请在审计页处理：{audit_url}", ""])
-        send_mail(
-            subject=f"[ToTP] 请检查并失效一次性访问链接（{team.name}）",
-            message="\n".join(lines),
-            from_email=getattr(settings, "DEFAULT_FROM_EMAIL", None),
-            recipient_list=[user.email],
-            fail_silently=True,
-        )
-        log_team_audit(
-            team,
-            request.user,
-            TeamAudit.Action.LINKS_REVOKE_REMINDER_SENT,
-            target_user=user,
-            metadata={"count": len(items), "link_ids": [link.id for link in items][:50]},
-        )
-        reminded_users += 1
-        reminded_links += len(items)
+    failed = len(recipients) - reminded_users
+    result = {
+        "ok": bool(reminded_users), "reminded_users": reminded_users, "reminded_links": reminded_links,
+        "skipped_no_email": skipped_no_email, "failed_users": failed,
+    }
+    if not reminded_users:
+        result["message"] = "邮件发送失败，请稍后重试或联系管理员。" if failed else "创建人未设置邮箱，无法发送提醒。"
+        return JsonResponse(result, status=503 if failed else 400)
+    notice = f"已向 {reminded_users} 位创建人发送 {reminded_links} 条链接的提醒。"
+    if skipped_no_email:
+        notice += f"{skipped_no_email} 位未设置邮箱。"
+    if failed:
+        notice += f"{failed} 位发送失败，请查看操作记录后重试。"
+    messages.add_message(request, messages.WARNING if failed or skipped_no_email else messages.SUCCESS, notice)
+    return JsonResponse(result)
 
-    return JsonResponse(
-        {
-            "ok": True,
-            "reminded_users": reminded_users,
-            "reminded_links": reminded_links,
-            "skipped_no_email": skipped_no_email,
-        }
+
+def _send_link_reminder(connection, team, items, audit_url):
+    lines = [f"团队：{team.name}", "以下分享链接仍有效，请确认是否需要撤销。", ""]
+    for link in items:
+        expires = timezone.localtime(link.expires_at).strftime("%Y-%m-%d %H:%M %Z")
+        name = " ".join(link.entry.name.splitlines())
+        lines.append(f"- #{link.id}  {name}  到期时间：{expires}  剩余次数：{link.max_views - link.view_count}")
+    lines.extend(["", f"查看我的分享记录：{audit_url}"])
+    return send_message(
+        "[totp.pro] 请检查团队分享链接", "\n".join(lines), items[0].created_by.email, connection=connection,
     )
 
 
 @login_required
 @require_POST
+@transaction.atomic
 def batch_invalidate_one_time_links(request):
+    return _revoke_selected(request, _creator_accessible_one_time_links(request.user))
+
+
+def _revoke_selected(request, accessible):
     if not _has_recent_reauth(request):
         return _reauth_json(request)
 
-    try:
-        data = (
-            json.loads(request.body.decode("utf-8") or "{}")
-            if (request.content_type or "").startswith("application/json")
-            else request.POST
-        )
-    except json.JSONDecodeError:
-        data = request.POST
-    if not isinstance(data, dict):
-        data = request.POST
-
-    ids = _parse_ids(data.get("ids") or [])
+    ids = _link_ids(request)
     if not ids:
-        return JsonResponse({"ok": False, "message": "请选择要失效的链接"}, status=400)
+        return JsonResponse({"ok": False, "message": "请选择要撤销的链接"}, status=400)
 
     now = timezone.now()
     links = list(
-        _creator_accessible_one_time_links(request.user).filter(id__in=ids).select_related(
-            "entry",
-            "entry__team",
-        )
+        accessible.filter(id__in=ids).select_related("entry", "entry__team").defer("entry__secret_encrypted")
     )
     if not links:
         return JsonResponse({"ok": False, "message": "未找到可处理的链接"}, status=404)
 
-    active_ids = [
-        link.id
-        for link in links
-        if link.revoked_at is None and link.expires_at > now and link.view_count < link.max_views
-    ]
+    active_ids = {link.pk for link in links if link.is_active}
     if not active_ids:
-        return JsonResponse({"ok": False, "message": "所选链接均已失效，无需处理"}, status=400)
+        messages.info(request, "所选链接已失效，列表已更新。")
+        return JsonResponse({"ok": True, "updated": 0, "requested": len(ids)})
 
-    OneTimeLink.objects.filter(id__in=active_ids, created_by=request.user).update(
+    accessible.filter(id__in=active_ids).update(
         expires_at=now,
         revoked_at=now,
         updated_at=now,
@@ -840,15 +766,25 @@ def batch_invalidate_one_time_links(request):
             },
         )
 
+    messages.success(request, f"已撤销 {len(active_ids)} 条分享链接。")
     return JsonResponse({"ok": True, "updated": len(active_ids), "requested": len(ids)})
 
 
 @login_required
+@never_cache
 @require_POST
+@transaction.atomic
+@sensitive_variables("candidate", "token", "path")
 def create_one_time_link(request, pk: int):
     """为指定密钥生成一次性只读访问链接。"""
 
+    if request.headers.get("X-List-Viewer", str(request.user.pk)) != str(request.user.pk):
+        raise Http404
     entry = _get_entry_for_user(request.user, pk, require_manage=True)
+    version = entry.updated_at.isoformat()
+    ajax = request.headers.get("X-Requested-With") == "fetch"
+    if request.POST.get("version", "" if ajax else version) != version:
+        return JsonResponse({"ok": False, "error": "stale", "message": "账号已变化，请核对后重新生成链接。"}, status=409)
     if entry.is_deleted:
         return JsonResponse(
             {"ok": False, "error": "deleted", "message": "条目已删除"},
@@ -882,7 +818,7 @@ def create_one_time_link(request, pk: int):
             {
                 "ok": False,
                 "error": "link_limit_reached",
-                "message": "已有较多有效链接，请先失效旧链接后再试。",
+                "message": "此账号已有 5 条有效链接，请先撤销旧链接。",
             },
             status=400,
         )
@@ -905,14 +841,15 @@ def create_one_time_link(request, pk: int):
     for _ in range(6):
         candidate = secrets.token_urlsafe(32)
         try:
-            link = OneTimeLink.objects.create(
-                entry=entry,
-                created_by=request.user,
-                token_hash=hashlib.sha256(candidate.encode()).hexdigest(),
-                expires_at=expires_at,
-                max_views=max_views,
-                note=note,
-            )
+            with transaction.atomic():
+                link = OneTimeLink.objects.create(
+                    entry=entry,
+                    created_by=request.user,
+                    token_hash=hashlib.sha256(candidate.encode()).hexdigest(),
+                    expires_at=expires_at,
+                    max_views=max_views,
+                    note=note,
+                )
         except IntegrityError:
             continue
         token = candidate
@@ -954,6 +891,7 @@ def create_one_time_link(request, pk: int):
 
 @login_required
 @require_POST
+@transaction.atomic
 def invalidate_one_time_link(request, pk: int):
     """立即失效指定的一次性访问链接。"""
 
@@ -964,6 +902,8 @@ def invalidate_one_time_link(request, pk: int):
         _creator_accessible_one_time_links(request.user).select_related("entry", "entry__team"),
         pk=pk,
     )
+    if not link.is_active:
+        return JsonResponse({"ok": True, "updated": 0})
     log_entry_audit(
         link.entry,
         request.user,
@@ -981,8 +921,10 @@ def invalidate_one_time_link(request, pk: int):
 @never_cache
 @csrf_exempt
 @require_POST
+@sensitive_post_parameters("secret")
+@sensitive_variables("raw_body", "data", "secret_raw", "secret", "code")
 def external_totp(request):
-    """根据链接参数返回动态验证码，供未登录场景使用。"""
+    """按提交的密钥生成临时验证码。"""
 
     if not getattr(settings, "EXTERNAL_TOOL_ENABLED", False):
         return JsonResponse({"ok": False, "message": "该功能已关闭"}, status=404)
@@ -1003,7 +945,7 @@ def external_totp(request):
 
     if request.GET.get("secret"):
         return JsonResponse(
-            {"ok": False, "message": "请使用 POST 方式提交 secret"},
+            {"ok": False, "message": "请在临时验证码页面输入密钥，不要将密钥放在网址中。"},
             status=400,
         )
 
@@ -1013,35 +955,35 @@ def external_totp(request):
             if (request.content_type or "").startswith("application/json")
             else request.POST
         )
-    except json.JSONDecodeError:
-        data = request.POST
-    if not isinstance(data, dict):
-        data = request.POST
+    except (ValueError, RecursionError):
+        return JsonResponse({"ok": False, "message": "请求格式无效"}, status=400)
+    if not isinstance(data, dict) or not isinstance(data.get("secret", ""), str):
+        return JsonResponse({"ok": False, "message": "请求格式无效"}, status=400)
 
     secret_raw = (data.get("secret") or "").strip()
     if not secret_raw:
-        return JsonResponse({"ok": False, "message": "缺少 secret 参数"}, status=400)
+        return JsonResponse({"ok": False, "message": "请输入密钥。"}, status=400)
     max_secret_length = int(getattr(settings, "EXTERNAL_TOTP_MAX_SECRET_LENGTH", 256) or 256)
     if max_secret_length > 0 and len(secret_raw) > max_secret_length:
         return JsonResponse({"ok": False, "message": "密钥长度超出限制"}, status=400)
 
     secret = normalize_google_secret(secret_raw)
     if not secret:
-        return JsonResponse({"ok": False, "message": "密钥格式无效"}, status=400)
+        return JsonResponse({"ok": False, "message": "密钥格式无效，请检查 Base32 密钥是否完整。"}, status=400)
 
-    try:
-        digits_int = int(data.get("digits") or "6")
-    except (TypeError, ValueError):
-        digits_int = 6
-    digits_int = min(max(digits_int, 4), 8)
+    # 不悄悄改写用户指定的参数。保留此前可用的整数位数和秒数。
+    digits = str(data.get("digits", 6)).strip()
+    period = str(data.get("period", 30)).strip()
+    if str(data.get("algorithm", "SHA1")).upper() != "SHA1":
+        return JsonResponse({"ok": False, "message": "临时验证码仅支持 SHA1 算法。"}, status=400)
+    if len(digits) != 1 or digits not in "45678":
+        return JsonResponse({"ok": False, "message": "请选择 4 到 8 位验证码。"}, status=400)
+    if not period.isdecimal() or len(period) > 3 or not 15 <= int(period) <= 120:
+        return JsonResponse({"ok": False, "message": "有效期应为 15 到 120 秒的整数。"}, status=400)
+    digits_int, period_int = int(digits), int(period)
 
-    try:
-        period_int = int(data.get("period") or "30")
-    except (TypeError, ValueError):
-        period_int = 30
-    period_int = min(max(period_int, 15), 120)
-
-    timestamp = int(timezone.now().timestamp())
+    timestamp_ms = int(timezone.now().timestamp() * 1000)
+    timestamp = timestamp_ms // 1000
     code, remaining = totp_code_base32(
         secret,
         digits=digits_int,
@@ -1053,22 +995,30 @@ def external_totp(request):
             "ok": True,
             "code": code,
             "remaining": remaining,
+            "remaining_ms": remaining * 1000 - timestamp_ms % 1000,
             "period": period_int,
             "digits": digits_int,
             "timestamp": timestamp,
-            "secret_preview": _secret_preview(secret),
         },
         status=200,
     )
 
 
 @never_cache
-@require_GET
-def external_totp_tool(request):
+@require_safe
+def external_totp_tool(request, legacy=False):
     """展示一个外部验证码生成工具页面。"""
 
     if not getattr(settings, "EXTERNAL_TOOL_ENABLED", False):
         raise Http404("Not found")
+
+    digits = ["4", "5", "6", "7", "8"]
+    periods = ["15", "20", "30", "45", "60", "90", "120"]
+    # 旧链接仅转发有效的显示选项。显式开启旧版密钥预填时原地处理，不将密钥写入 Location。
+    if legacy and not (settings.EXTERNAL_TOOL_ALLOW_SECRET_PREFILL and "secret" in request.GET):
+        options = {key: request.GET[key] for key, allowed in (("digits", digits), ("period", periods))
+                   if request.GET.get(key) in allowed}
+        return redirect(reverse("totp:external_totp_tool", query=options), permanent=True)
 
     max_secret_length = int(getattr(settings, "EXTERNAL_TOTP_MAX_SECRET_LENGTH", 256) or 256)
     return render(
@@ -1082,13 +1032,15 @@ def external_totp_tool(request):
             ),
             "prefill_digits": (request.GET.get("digits") or "6").strip(),
             "prefill_period": (request.GET.get("period") or "30").strip(),
-            "digits_choices": ["4", "5", "6", "7", "8"],
-            "period_choices": ["15", "20", "30", "45", "60", "90", "120"],
+            "digits_choices": digits,
+            "period_choices": periods,
         },
     )
 
 
 @never_cache
+@require_GET
+@sensitive_variables("token", "secret", "code")
 def one_time_view(request, token: str):
     """展示一次性访问链接的验证码。"""
 
@@ -1100,7 +1052,7 @@ def one_time_view(request, token: str):
         with transaction.atomic():
             link = (
                 OneTimeLink.objects.select_for_update()
-                .select_related("entry", "entry__user", "entry__group", "created_by")
+                .select_related("entry", "created_by")
                 .get(token_hash=hashlib.sha256(token.encode()).hexdigest())
             )
             if not link.is_active:
@@ -1108,9 +1060,13 @@ def one_time_view(request, token: str):
                     request,
                     reason=_resolve_link_inactive_reason(link),
                 )
+            # 链接签发后账号或团队权限可能变化，读取前按当前授权复核。
+            if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by):
+                return _render_one_time_invalid(request, reason="revoked")
             try:
                 secret = decrypt_str(link.entry.secret_encrypted)
-                code, remaining = totp_code_base32(secret, digits=6, period=30)
+                timestamp_ms = int(timezone.now().timestamp() * 1000)
+                code, remaining = totp_code_base32(secret, timestamp=timestamp_ms // 1000)
             except Exception as exc:
                 _log_one_time_secret_failure_once(link.id, exc)
                 return _render_one_time_invalid(request, reason="unavailable")
@@ -1124,6 +1080,8 @@ def one_time_view(request, token: str):
     except OneTimeLink.DoesNotExist:
         return _render_one_time_invalid(request, reason="not_found")
 
+    code_ms = remaining * 1000 - timestamp_ms % 1000
+    link_ms = int(link.expires_at.timestamp() * 1000) - timestamp_ms
     return render(
         request,
         "totp/one_time_link.html",
@@ -1131,7 +1089,9 @@ def one_time_view(request, token: str):
             "link": link,
             "entry": link.entry,
             "code": code,
-            "remaining": remaining,
+            "remaining": (min(code_ms, link_ms) + 999) // 1000,
+            "remaining_ms": min(code_ms, link_ms),
+            "link_expires_first": link_ms <= code_ms,
             "owner": link.created_by,
             "remaining_views": max(0, link.max_views - link.view_count),
             "expires_at": link.expires_at,
@@ -1181,22 +1141,10 @@ def _external_totp_rate_limit_allow(request) -> bool:
     long_window = int(getattr(settings, "EXTERNAL_TOTP_RATE_WINDOW_SECONDS_LONG", 600))
     long_limit = int(getattr(settings, "EXTERNAL_TOTP_RATE_LIMIT_LONG", 60))
 
-    if cache.add(short_key, 1, short_window):
-        short_count = 1
-    else:
-        try:
-            short_count = cache.incr(short_key)
-        except ValueError:
-            cache.set(short_key, 1, short_window)
-            short_count = 1
-
-    if cache.add(long_key, 1, long_window):
-        long_count = 1
-    else:
-        try:
-            long_count = cache.incr(long_key)
-        except ValueError:
-            cache.set(long_key, 1, long_window)
-            long_count = 1
-
-    return short_count <= short_limit and long_count <= long_limit
+    if not settings.REDIS_URL:
+        return not auth_service.database_retry_after(
+            (short_key, short_limit, short_window), (long_key, long_limit, long_window),
+        )
+    short_ok = auth_service.rate_limit_allow(short_key, limit=short_limit, window_seconds=short_window)
+    long_ok = auth_service.rate_limit_allow(long_key, limit=long_limit, window_seconds=long_window)
+    return short_ok and long_ok

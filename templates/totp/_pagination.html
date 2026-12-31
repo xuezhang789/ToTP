@@ -1,0 +1,34 @@
+{% if page_obj.has_other_pages %}
+<nav id="entryListPagination" aria-label="{{ pagination_label }}">
+    <ul class="pagination justify-content-center align-items-center flex-wrap mb-0">
+        {% if page_obj.has_previous %}
+        <li class="page-item"><a class="page-link" href="{% querystring page=page_obj.previous_page_number modal=None share=None remove=None revoke=None %}" aria-label="上一页">‹</a></li>
+        {% endif %}
+        {% if page_obj.paginator.num_pages > 3 %}
+        <li class="entry-page-jump">
+            {% if page_obj.paginator.num_pages <= 100 %}
+            <select id="entryPage" class="form-select" aria-label="跳转到指定页" autocomplete="off">
+                {% for num in page_obj.paginator.page_range %}
+                <option value="{{ num }}"{% if num == page_obj.number %} selected{% endif %}>第 {{ num }} / {{ page_obj.paginator.num_pages }} 页</option>
+                {% endfor %}
+            </select>
+            {% else %}
+            <span aria-current="page">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
+            {% endif %}
+        </li>
+        {% endif %}
+        {% for num in page_range %}
+        {% if num == page_obj.number %}
+        <li class="page-item entry-page-number active" aria-current="page"><span class="page-link">{{ num }}</span></li>
+        {% elif num == page_obj.paginator.ELLIPSIS %}
+        <li class="page-item entry-page-number disabled"><span class="page-link">{{ num }}</span></li>
+        {% else %}
+        <li class="page-item entry-page-number"><a class="page-link" href="{% querystring page=num modal=None share=None remove=None revoke=None %}">{{ num }}</a></li>
+        {% endif %}
+        {% endfor %}
+        {% if page_obj.has_next %}
+        <li class="page-item"><a class="page-link" href="{% querystring page=page_obj.next_page_number modal=None share=None remove=None revoke=None %}" aria-label="下一页">›</a></li>
+        {% endif %}
+    </ul>
+</nav>
+{% endif %}

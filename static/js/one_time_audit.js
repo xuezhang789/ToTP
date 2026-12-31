@@ -3,96 +3,66 @@
   const remindBtn = document.getElementById('batchRemindBtn');
   const master = document.getElementById('selectAllLinks');
   const masterMobile = document.getElementById('selectAllLinksMobile');
-  const selectedCountEl = document.getElementById('selectedCount');
-  const selectedActiveCountEl = document.getElementById('selectedActiveCount');
+  const revokeButtons = document.querySelectorAll('.revoke-link-btn');
+  let busy = false;
+  window.addEventListener('pageshow', event => {
+    if (event.persisted && busy) location.reload();
+  });
   const checkboxes = Array.from(document.querySelectorAll('[data-link-select]'));
-  if (!checkboxes.length) {
-    return;
-  }
-
-  function getVisibleCheckboxes() {
-    return checkboxes.filter((cb) => cb.offsetParent !== null);
-  }
-
-  function getSelectedIds() {
-    const visible = getVisibleCheckboxes();
-    return visible
-      .filter((cb) => cb.checked)
-      .map((cb) => Number(cb.value))
-      .filter((value) => Number.isFinite(value) && value > 0);
-  }
-
-  function getSelectedActiveCount() {
-    const visible = getVisibleCheckboxes();
-    return visible.filter((cb) => cb.checked && cb.dataset.statusKey === 'active').length;
-  }
-
+  // 桌面表格和移动列表共用选择状态，切换布局时不丢失勾选。
+  const selected = new Set();
+  const activeIds = new Set(checkboxes.filter(cb => cb.dataset.statusKey === 'active').map(cb => Number(cb.value)));
   function updateUI() {
-    const selected = getSelectedIds();
-    const visible = getVisibleCheckboxes();
-    if (selectedCountEl) {
-      selectedCountEl.textContent = String(selected.length);
+    checkboxes.forEach(cb => {
+      const id = Number(cb.value);
+      cb.disabled = busy || !activeIds.has(id);
+      cb.checked = selected.has(id);
+    });
+    for (const toggle of [master, masterMobile]) {
+      if (!toggle) continue;
+      toggle.disabled = busy || !activeIds.size;
+      toggle.checked = !!activeIds.size && selected.size === activeIds.size;
+      toggle.indeterminate = selected.size > 0 && selected.size < activeIds.size;
     }
-    if (selectedActiveCountEl) {
-      selectedActiveCountEl.textContent = String(getSelectedActiveCount());
-    }
-    if (batchBtn) {
-      batchBtn.disabled = selected.length === 0;
-    }
-    if (remindBtn) {
-      remindBtn.disabled = selected.length === 0;
-    }
-    if (master) {
-      const checkedCount = selected.length;
-      master.checked = checkedCount > 0 && checkedCount === visible.length;
-      master.indeterminate = checkedCount > 0 && checkedCount < visible.length;
-    }
-    if (masterMobile) {
-      const checkedCount = selected.length;
-      masterMobile.checked = checkedCount > 0 && checkedCount === visible.length;
-      masterMobile.indeterminate = checkedCount > 0 && checkedCount < visible.length;
-    }
+    for (const btn of revokeButtons) btn.disabled = busy || !activeIds.has(Number(btn.dataset.linkId));
+    // 加载按钮还原时会重建计数节点。
+    const count = document.getElementById('selectedCount');
+    if (count) count.textContent = String(selected.size);
+    if (batchBtn) batchBtn.disabled = busy || !selected.size;
+    if (remindBtn) remindBtn.disabled = busy || !selected.size;
   }
 
-  master?.addEventListener('change', () => {
-    const checked = Boolean(master.checked);
-    getVisibleCheckboxes().forEach((cb) => {
-      cb.checked = checked;
+  for (const toggle of [master, masterMobile]) {
+    toggle?.addEventListener('change', () => {
+      selected.clear();
+      if (toggle.checked) activeIds.forEach(id => selected.add(id));
+      updateUI();
     });
-    updateUI();
-  });
+  }
 
-  masterMobile?.addEventListener('change', () => {
-    const checked = Boolean(masterMobile.checked);
-    getVisibleCheckboxes().forEach((cb) => {
-      cb.checked = checked;
-    });
+  checkboxes.forEach(cb => cb.addEventListener('change', () => {
+    if (cb.checked) selected.add(Number(cb.value));
+    else selected.delete(Number(cb.value));
     updateUI();
-  });
-
-  checkboxes.forEach((cb) => cb.addEventListener('change', updateUI));
+  }));
+  // 只恢复选择，不自动发出撤销或提醒请求。
+  if (location.hash.startsWith('#review=')) {
+    for (const id of location.hash.slice(8).split(',').map(Number)) {
+      if (activeIds.has(id)) selected.add(id);
+    }
+    history.replaceState(history.state, '', location.pathname + location.search);
+    window.appToast('info', selected.size ? '请核对所选链接，再继续操作。' : '所选链接已失效或不在此页。');
+    batchBtn?.scrollIntoView({ block: 'center' });
+  }
   updateUI();
 
-  async function runBatchAction(btn, { title, message, confirmText, confirmVariant, hint, onlyActive = false, ids = null }) {
-    const selectedIds = ids || getSelectedIds();
-    const selectedActive = selectedIds.filter((id) => {
-      const cb = checkboxes.find((x) => Number(x.value) === id);
-      return cb && cb.dataset.statusKey === 'active';
-    });
-    const payloadIds = onlyActive ? selectedActive : selectedIds;
-    if (!selectedIds.length) {
-      return;
-    }
-    if (onlyActive && selectedActive.length === 0) {
-      if (window.appToast) {
-        window.appToast('warning', '所选链接均已失效，无需处理。');
-      }
-      return;
-    }
+  async function runBatchAction(btn, { title, message, confirmText, confirmVariant, hint, ids }) {
+    const payloadIds = ids || Array.from(selected);
+    if (busy || !payloadIds.length) return;
     const ok = window.appConfirm
       ? await window.appConfirm({
         title,
-        message: message(payloadIds.length, selectedIds.length),
+        message: message(payloadIds.length),
         confirmText,
         confirmVariant,
         hint,
@@ -104,7 +74,7 @@
     }
 
     const url = btn.dataset.url || '';
-    if (!url) {
+    if (busy || !url) {
       return;
     }
     if (window.appSetButtonLoading) {
@@ -113,6 +83,8 @@
       btn.disabled = true;
     }
 
+    busy = true;
+    updateUI();
     fetch(url, {
       method: 'POST',
       headers: {
@@ -122,11 +94,14 @@
       },
       body: JSON.stringify({ ids: payloadIds }),
       credentials: 'same-origin',
+      signal: AbortSignal.timeout?.(15000),
     })
       .then(async (resp) => {
         const data = await resp.json().catch(() => ({}));
         if (data?.error === 'reauth_required' && data?.redirect) {
-          window.location.href = data.redirect;
+          const url = new URL(data.redirect, location.origin);
+          url.searchParams.set('next', location.pathname + location.search + '#review=' + payloadIds.join(','));
+          window.location.assign(url);
           return null;
         }
         if (!resp.ok || !data.ok) {
@@ -138,50 +113,34 @@
         if (!data) {
           return;
         }
-        if (window.appToast) {
-          window.appToast('success', '操作已完成。');
-        }
         window.location.reload();
       })
       .catch((err) => {
         if (window.appToast) {
-          window.appToast('danger', err.message || '处理失败，请稍后再试。');
+          window.appToast('danger', err.name === 'Error' ? err.message : '未能确认处理结果，请刷新后核对。');
         }
-      })
-      .finally(() => {
-        if (window.appSetButtonLoading) {
-          window.appSetButtonLoading(btn, false);
-        } else {
-          btn.disabled = false;
-        }
+        busy = false;
+        window.appSetButtonLoading?.(btn, false);
+        updateUI();
       });
   }
 
   batchBtn?.addEventListener('click', async () => {
     runBatchAction(batchBtn, {
-      title: '批量失效链接',
-      message: (count, selectedTotal) =>
-        selectedTotal && selectedTotal !== count
-          ? `将失效所选 ${selectedTotal} 条中的 ${count} 条仍可用链接，确定继续吗？`
-          : `确定要失效选中的 ${count} 条链接吗？`,
-      confirmText: '失效',
+      title: '批量撤销链接',
+      message: count => `撤销选中的 ${count} 条分享链接？`,
+      confirmText: '撤销',
       confirmVariant: 'danger',
-      hint: '失效后接收者将无法再访问该链接。',
-      onlyActive: true,
+      hint: '撤销后，接收者将无法再打开链接。',
     });
   });
 
-  remindBtn?.addEventListener('click', async () => {
+  remindBtn?.addEventListener('click', () => {
     runBatchAction(remindBtn, {
-      title: '批量提醒成员失效',
-      message: (count, selectedTotal) =>
-        selectedTotal && selectedTotal !== count
-          ? `将提醒所选 ${selectedTotal} 条中的 ${count} 条仍可用链接创建人，确定继续吗？`
-          : `确定要提醒相关成员尽快失效选中的 ${count} 条链接吗？`,
+      title: '提醒创建人撤销',
+      message: count => `通过邮件提醒创建人撤销选中的 ${count} 条链接？`,
       confirmText: '提醒',
       confirmVariant: 'primary',
-      hint: '系统将通过邮件提醒链接创建人处理。',
-      onlyActive: true,
     });
   });
 
@@ -213,30 +172,15 @@
       const linkId = Number(revokeBtn.getAttribute('data-link-id') || '0');
       if (!url || !Number.isFinite(linkId) || linkId <= 0) return;
       runBatchAction(revokeBtn, {
-        title: '失效链接',
-        message: () => '确定要失效该链接吗？',
-        confirmText: '失效',
+        title: '撤销分享链接',
+        message: () => `撤销分享链接 #${linkId}？`,
+        confirmText: '撤销',
         confirmVariant: 'danger',
-        hint: '失效后接收者将无法再访问该链接。',
-        onlyActive: true,
+        hint: '撤销后，接收者将无法再打开链接。',
         ids: [linkId],
       });
     }
   });
 
-  const spaceSelect = document.getElementById('auditSpace');
-  const teamSelect = document.getElementById('auditTeam');
-  function syncSpaceTeam() {
-    if (!spaceSelect || !teamSelect) {
-      return;
-    }
-    const space = spaceSelect.value || '';
-    const isTeam = space === 'team';
-    teamSelect.disabled = space === 'personal';
-    if (!isTeam) {
-      teamSelect.value = '';
-    }
-  }
-  spaceSelect?.addEventListener('change', syncSpaceTeam);
-  syncSpaceTeam();
+  document.getElementById('auditTeam')?.addEventListener('change', event => event.target.form.requestSubmit());
 })();

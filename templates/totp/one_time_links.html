@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}一次性访问链接审计{% endblock %}
+{% block title %}{% if is_team_audit or filters.space == "team" %}团队{% else %}个人{% endif %}分享链接审计{% endblock %}
 {% load static %}
 
 {% block content %}
@@ -8,28 +8,22 @@
         <div class="team-page-header-bar">
             <div class="team-page-header-main">
                 <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:list' %}">密钥工作台</a>
+                    <a class="text-decoration-none" href="{% if is_team_audit %}{% url 'totp:list' %}?space=team:{{ team.id }}{% else %}{% url 'totp:list' %}?space={% if filters.space == 'team' %}teams{% else %}personal{% endif %}{% endif %}">验证码</a>
                     <span>/</span>
                     {% if is_team_audit and team %}
                     <a class="text-decoration-none" href="{% url 'totp:team_home' team.id %}">{{ team.name }}</a>
-                    <span>/</span>
-                    {% endif %}
+                    {% else %}
                     <span class="fw-semibold">分享链接审计</span>
+                    {% endif %}
                 </div>
                 <div class="team-page-title-row">
                     <h1 class="app-section-title mb-0">分享链接审计</h1>
                 </div>
-                <p class="team-page-summary mb-0">
-                    {% if is_team_audit and team %}
-                    查看 {{ team.name }} 团队内的一次性访问链接状态、访问记录和待失效项。
-                    {% else %}
-                    统一审计个人与团队空间里由你创建的一次性访问链接，快速定位未访问、临期和高风险链接。
-                    {% endif %}
-                </p>
+                <p class="team-page-summary mb-0">{% if is_team_audit and team %}{{ team.name }} 的分享链接{% else %}我创建的{% if filters.space == "team" %}团队{% else %}个人{% endif %}分享链接{% endif %} · 有效 {{ active_count }} / 共 {{ total_count }} 条</p>
             </div>
             <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}">
-                    <i class="bi bi-arrow-left me-1"></i> 返回密钥列表
+                <a class="btn btn-outline-secondary" href="{% if is_team_audit %}{% url 'totp:list' %}?space=team:{{ team.id }}{% else %}{% url 'totp:list' %}?space={% if filters.space == 'team' %}teams{% else %}personal{% endif %}{% endif %}">
+                    <i class="bi bi-arrow-left me-1"></i> 返回验证码
                 </a>
                 <a class="btn btn-outline-secondary"
                    href="{{ export_url }}{% if querystring %}?{{ querystring }}{% endif %}"
@@ -39,63 +33,40 @@
             </div>
         </div>
 
-        <div class="team-page-kpi-grid">
-            <div class="team-page-kpi" data-state="{% if active_count %}warning{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">当前有效</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-link-45deg"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ active_count }}</div>
-                <div class="team-page-kpi-meta">{% if active_count %}建议关注高频分享链接{% else %}暂无可用链接{% endif %}</div>
-            </div>
-            <div class="team-page-kpi">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">全部记录</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-journal-text"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{{ total_count }}</div>
-                <div class="team-page-kpi-meta">包含已过期、已撤销和已用尽</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if is_filtered %}primary{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">筛选状态</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-funnel"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if is_filtered %}已启用{% else %}全部{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if filter_chips %}当前 {{ filter_chips|length }} 个条件{% else %}未限定范围{% endif %}</div>
-            </div>
-            <div class="team-page-kpi" data-state="{% if is_team_audit %}primary{% else %}safe{% endif %}">
-                <div class="team-page-kpi-head">
-                    <span class="team-page-kpi-label">审计视角</span>
-                    <span class="team-page-kpi-icon"><i class="bi bi-diagram-3"></i></span>
-                </div>
-                <div class="team-page-kpi-value">{% if is_team_audit %}团队{% else %}个人{% endif %}</div>
-                <div class="team-page-kpi-meta">{% if is_team_audit and team %}{{ team.name }}{% else %}我的创建记录{% endif %}</div>
-            </div>
-        </div>
     </section>
 
+    {% url 'totp:one_time_audit' as audit_url %}
+    {% querystring space='personal' team=None creator=None page=None as personal_query %}
+    {% querystring space='team' team=None creator=None page=None as team_query %}
+    <div class="record-scopes">
+        {% include 'totp/_space_tabs.html' with space=filters.space personal_url=audit_url|add:personal_query teams_url=audit_url|add:team_query %}
+        {% if is_team_audit %}
+        <a href="{{ audit_url }}{{ team_query }}">我创建的团队链接</a>
+        {% elif filters.space == 'team' %}
+        <select id="auditTeam" name="team" form="auditFilters" class="form-select space-select" aria-label="按团队筛选">
+            <option value="">全部团队</option>
+            {% if missing_team %}<option disabled selected>团队已不可用</option>{% endif %}
+            {% for m in team_memberships %}
+            <option value="{{ m.team_id }}"{% if filters.team == m.team_id|stringformat:'s' %} selected{% endif %}>{{ m.team.name }}</option>
+            {% endfor %}
+        </select>
+        {% endif %}
+    </div>
     <section class="team-page-panel">
-        <div class="team-page-panel-head">
-            <div>
-                <div class="team-section-kicker">筛选</div>
-                <div class="team-page-panel-title">审计条件</div>
-            </div>
-            <div class="team-page-panel-note">支持按状态、创建人、空间和时间范围快速定位</div>
-        </div>
-        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-            <div class="text-muted small">快捷筛选</div>
-            <div class="d-flex flex-wrap gap-2">
+        <div class="audit-shortcuts mb-0" role="group" aria-label="快捷筛选">
                 <a class="btn btn-sm {% if filters.status == 'active' %}btn-primary{% else %}btn-outline-primary{% endif %}"
                    href="{{ quick_links.active }}">只看可用</a>
                 <a class="btn btn-sm {% if filters.days == '7' %}btn-primary{% else %}btn-outline-primary{% endif %}"
                    href="{{ quick_links.last7 }}">最近 7 天</a>
                 <a class="btn btn-sm {% if filters.unvisited %}btn-primary{% else %}btn-outline-primary{% endif %}"
                    href="{{ quick_links.unvisited }}">未访问</a>
-            </div>
+                <button class="btn btn-sm btn-outline-secondary d-md-none" type="button"
+                        data-bs-toggle="collapse" data-bs-target="#linkFilters" aria-controls="linkFilters"
+                        aria-expanded="{{ is_filtered|yesno:'true,false' }}"><i class="bi bi-funnel"></i> 筛选</button>
         </div>
+        <div id="linkFilters" class="collapse d-md-block pt-2{% if is_filtered %} show{% endif %}">
         {% if filter_chips %}
-        <div class="d-flex flex-wrap gap-2 mb-3">
+        <div class="d-flex flex-wrap gap-2 mt-2 mb-3">
             {% for chip in filter_chips %}
             <a class="badge rounded-pill bg-primary-subtle text-primary text-decoration-none"
                href="{{ chip.remove_url }}" aria-label="移除筛选：{{ chip.label }}">
@@ -107,19 +78,20 @@
                    href="{% url 'totp:one_time_team_audit' team.id %}">清除全部</a>
             {% else %}
                 <a class="badge rounded-pill bg-light text-muted text-decoration-none"
-                   href="{% url 'totp:one_time_audit' %}">清除全部</a>
+                   href="{{ audit_url }}?space={{ filters.space }}">清除全部</a>
             {% endif %}
         </div>
         {% endif %}
-        <form class="row g-2 align-items-end" method="get" role="search" aria-label="筛选一次性链接">
+        <form id="auditFilters" class="row g-2 align-items-end" method="get" role="search" aria-label="筛选分享链接">
+            {% if not is_team_audit %}<input type="hidden" name="space" value="{{ filters.space }}">{% endif %}
             {% if filters.days %}<input type="hidden" name="days" value="{{ filters.days }}">{% endif %}
             {% if filters.unvisited %}<input type="hidden" name="unvisited" value="1">{% endif %}
-            <div class="col-12 col-md-3">
+            <div class="col-7 col-md-5 col-lg">
                 <label class="form-label small text-muted mb-1" for="auditQ">关键词</label>
                 <input id="auditQ" class="form-control" name="q" value="{{ filters.q|default:'' }}"
-                       placeholder="{% if is_team_audit %}密钥名称 / 备注 / 创建人{% else %}密钥名称 / 团队 / 备注{% endif %}" maxlength="64">
+                       placeholder="{% if is_team_audit %}名称、备注或创建人{% elif filters.space == 'team' %}名称、备注或团队{% else %}名称或备注{% endif %}" maxlength="120">
             </div>
-            <div class="col-6 col-md-2">
+            <div class="col-5 col-md-3 col-lg-2">
                 <label class="form-label small text-muted mb-1" for="auditStatus">状态</label>
                 <select id="auditStatus" class="form-select" name="status">
                     <option value="" {% if not filters.status %}selected{% endif %}>全部</option>
@@ -131,7 +103,7 @@
                 </select>
             </div>
             {% if is_team_audit %}
-                <div class="col-6 col-md-3">
+                <div class="col-12 col-md-4 col-lg-3">
                     <label class="form-label small text-muted mb-1" for="auditCreator">创建人</label>
                     <select id="auditCreator" class="form-select" name="creator">
                         <option value="" {% if not filters.creator %}selected{% endif %}>全部成员</option>
@@ -142,36 +114,17 @@
                         {% endfor %}
                     </select>
                 </div>
-            {% else %}
-                <div class="col-6 col-md-2">
-                    <label class="form-label small text-muted mb-1" for="auditSpace">空间</label>
-                    <select id="auditSpace" class="form-select" name="space">
-                        <option value="" {% if not filters.space %}selected{% endif %}>全部</option>
-                        <option value="personal" {% if filters.space == 'personal' %}selected{% endif %}>个人</option>
-                        <option value="team" {% if filters.space == 'team' %}selected{% endif %}>团队</option>
-                    </select>
-                </div>
-                <div class="col-12 col-md-3">
-                    <label class="form-label small text-muted mb-1" for="auditTeam">团队</label>
-                    <select id="auditTeam" class="form-select" name="team">
-                        <option value="" {% if not filters.team %}selected{% endif %}>全部团队</option>
-                        {% for m in team_memberships %}
-                            <option value="{{ m.team_id }}" {% if filters.team == m.team_id|stringformat:"s" %}selected{% endif %}>
-                                {{ m.team.name }}
-                            </option>
-                        {% endfor %}
-                    </select>
-                </div>
             {% endif %}
-            <div class="col-12 col-md-2 d-flex gap-2">
+            <div class="col-12 col-md{% if is_team_audit %}-12{% endif %} col-lg-auto d-flex gap-2">
                 <button type="submit" class="btn btn-primary flex-grow-1">筛选</button>
                 {% if is_team_audit and team %}
                     <a class="btn btn-outline-secondary flex-grow-1" href="{% url 'totp:one_time_team_audit' team.id %}">重置</a>
                 {% else %}
-                    <a class="btn btn-outline-secondary flex-grow-1" href="{% url 'totp:one_time_audit' %}">重置</a>
+                    <a class="btn btn-outline-secondary flex-grow-1" href="{{ audit_url }}?space={{ filters.space }}">重置</a>
                 {% endif %}
             </div>
         </form>
+        </div>
     </section>
 
     <div class="card app-table-card share-audit-list-card">
@@ -179,39 +132,24 @@
             <div class="share-audit-list-head-main">
                 <div class="share-audit-list-title-row">
                     <div>
-                        <div class="entry-list-kicker">访问链接清单</div>
-                        <div class="entry-list-title">最近创建与待处理的访问链接</div>
+                        <div class="entry-list-title">分享记录</div>
                     </div>
-                    <div class="entry-list-chip-row">
-                        <span class="team-page-chip">{{ total_count }} 条</span>
-                        <span class="team-page-chip {% if active_count %}team-page-chip-primary{% endif %}">当前有效 {{ active_count }} 条</span>
-                        {% if is_team_audit and team %}
-                        <span class="team-page-chip">{{ team.name }}</span>
-                        {% endif %}
-                    </div>
-                </div>
-                <div class="share-audit-list-summary">
-                    {% if is_team_audit and team %}
-                    审计 {{ team.name }} 团队内的一次性访问链接，优先处理仍可用、未访问和应尽快失效的链接。
-                    {% else %}
-                    集中查看个人与团队空间里由你创建的访问链接，快速识别仍可用、已访问和需要回收的分享项。
-                    {% endif %}
                 </div>
             </div>
             <div class="share-audit-list-tools">
                 <div class="d-md-none form-check mb-0 share-audit-mobile-toggle">
                     <input class="form-check-input" type="checkbox" id="selectAllLinksMobile" aria-label="全选">
-                    <label class="form-check-label small text-muted" for="selectAllLinksMobile">全选当前页</label>
+                    <label class="form-check-label small text-muted" for="selectAllLinksMobile">全选本页可用链接</label>
                 </div>
                 <div class="share-audit-toolbar">
                     <button type="button" class="btn btn-sm btn-outline-danger" id="batchInvalidateBtn"
                             data-url="{{ batch_invalidate_url }}" disabled>
-                        批量失效（已选 <span id="selectedCount">0</span>，可失效 <span id="selectedActiveCount">0</span>）
+                        撤销所选（<span id="selectedCount">0</span>）
                     </button>
                     {% if is_team_audit and batch_remind_url %}
                     <button type="button" class="btn btn-sm btn-outline-primary" id="batchRemindBtn"
                             data-url="{{ batch_remind_url }}" disabled>
-                        批量提醒失效
+                        提醒创建人撤销
                     </button>
                     {% endif %}
                 </div>
@@ -226,14 +164,7 @@
                         <div class="share-audit-mobile-title-wrap">
                             <div class="share-audit-mobile-title">{{ link.entry.name }}</div>
                             <div class="share-audit-mobile-meta">
-                                {% if link.entry.group %}
-                                    分组：{{ link.entry.group.name }}
-                                {% else %}
-                                    未分组
-                                {% endif %}
-                                {% if link.entry.team %}
-                                    · 团队：{{ link.entry.team.name }}
-                                {% endif %}
+                                {{ item.assignment }}
                             </div>
                             {% if is_team_audit %}
                                 <div class="share-audit-mobile-meta">创建人：{{ link.created_by.username }}</div>
@@ -243,8 +174,8 @@
                             {% endif %}
                             <div class="share-audit-mobile-meta">ID：{{ link.id }}</div>
                         </div>
-                        <div class="share-audit-mobile-state">
-                            <input class="form-check-input mt-1" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接">
+                        <div class="share-audit-mobile-state align-items-center">
+                            <label class="small text-muted"><input class="form-check-input mt-0" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接 #{{ link.id }}">选择</label>
                             <span class="badge rounded-pill text-bg-{{ item.badge_class }}">{{ item.status_label }}</span>
                         </div>
                     </div>
@@ -290,7 +221,7 @@
                         <button type="button" class="btn btn-sm btn-outline-danger revoke-link-btn"
                                 data-url="{{ batch_invalidate_url }}" data-link-id="{{ link.id }}"
                                 {% if item.status_key != 'active' %}disabled{% endif %}>
-                            <i class="bi bi-slash-circle me-1"></i>失效
+                            <i class="bi bi-slash-circle me-1"></i>撤销
                         </button>
                     </div>
                 </article>
@@ -298,9 +229,9 @@
             {% empty %}
             <div class="share-audit-mobile-empty text-center text-muted py-5">
                 {% if is_filtered %}
-                未找到匹配的链接，请尝试调整筛选条件。
+                未找到分享链接，请调整筛选条件。
                 {% else %}
-                暂无创建的一次性访问链接
+                暂无分享链接
                 {% endif %}
             </div>
             {% endfor %}
@@ -330,20 +261,13 @@
                 {% with link=item.link %}
                 <tr>
                     <td class="text-nowrap share-audit-cell-select">
-                        <input class="form-check-input" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接">
+                        <input class="form-check-input" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接 #{{ link.id }}">
                     </td>
                     <td class="share-audit-cell-entry">
                         <div class="share-audit-entry">
                             <div class="share-audit-entry-name">{{ link.entry.name }}</div>
                             <div class="share-audit-entry-meta">
-                            {% if link.entry.group %}
-                                分组：{{ link.entry.group.name }}
-                            {% else %}
-                                未分组
-                            {% endif %}
-                            {% if link.entry.team %}
-                                · 团队：{{ link.entry.team.name }}
-                            {% endif %}
+                            {{ item.assignment }}
                             </div>
                             {% if link.note %}
                                 <div class="share-audit-entry-note">备注：{{ link.note }}</div>
@@ -398,7 +322,7 @@
                             </button>
                             <button type="button" class="btn btn-sm btn-outline-danger revoke-link-btn"
                                     data-url="{{ batch_invalidate_url }}" data-link-id="{{ link.id }}"
-                                    {% if item.status_key != 'active' %}disabled{% endif %} aria-label="失效链接">
+                                    {% if item.status_key != 'active' %}disabled{% endif %} aria-label="撤销链接 #{{ link.id }}">
                                 <i class="bi bi-slash-circle"></i>
                             </button>
                         </div>
@@ -409,9 +333,9 @@
             <tr class="no-data">
                 <td colspan="{% if is_team_audit %}9{% else %}8{% endif %}" class="text-center text-muted py-5">
                     {% if is_filtered %}
-                    未找到匹配的链接，请尝试调整筛选条件。
+                    未找到分享链接，请调整筛选条件。
                     {% else %}
-                    暂无创建的一次性访问链接
+                    暂无分享链接
                     {% endif %}
                 </td>
             </tr>
@@ -419,58 +343,12 @@
             </tbody>
         </table>
     </div>
-    {% if page_obj and page_obj.has_other_pages %}
-    <div class="card-footer">
-        <nav aria-label="一次性访问链接分页">
-            <ul class="pagination justify-content-center mb-0">
-                {% if page_obj.has_previous %}
-                <li class="page-item">
-                    <a class="page-link" href="?{{ page_prefix }}page={{ page_obj.previous_page_number }}" aria-label="上一页">
-                        <span aria-hidden="true">&laquo;</span>
-                    </a>
-                </li>
-                {% else %}
-                <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
-                {% endif %}
-
-                {% if page_window.0 != 1 %}
-                <li class="page-item"><a class="page-link" href="?{{ page_prefix }}page=1">1</a></li>
-                {% if show_start_ellipsis %}
-                <li class="page-item disabled"><span class="page-link">…</span></li>
-                {% endif %}
-                {% endif %}
-                {% for num in page_window %}
-                {% if num == page_obj.number %}
-                <li class="page-item active" aria-current="page"><span class="page-link">{{ num }}</span></li>
-                {% else %}
-                <li class="page-item"><a class="page-link" href="?{{ page_prefix }}page={{ num }}">{{ num }}</a></li>
-                {% endif %}
-                {% endfor %}
-                {% if page_window|last != page_obj.paginator.num_pages %}
-                {% if show_end_ellipsis %}
-                <li class="page-item disabled"><span class="page-link">…</span></li>
-                {% endif %}
-                <li class="page-item"><a class="page-link" href="?{{ page_prefix }}page={{ page_obj.paginator.num_pages }}">{{ page_obj.paginator.num_pages }}</a></li>
-                {% endif %}
-
-                {% if page_obj.has_next %}
-                <li class="page-item">
-                    <a class="page-link" href="?{{ page_prefix }}page={{ page_obj.next_page_number }}" aria-label="下一页">
-                        <span aria-hidden="true">&raquo;</span>
-                    </a>
-                </li>
-                {% else %}
-                <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
-                {% endif %}
-            </ul>
-        </nav>
-    </div>
-    {% endif %}
+    {% include 'totp/_pagination.html' with pagination_label='分享记录分页' %}
 </div>
 
-<div class="mt-3 alert alert-info mb-0" role="alert">
+<div class="mt-lg-3 alert alert-info mb-0" role="alert">
     为安全起见，系统只保存链接的哈希值，不可恢复原始访问链接。如需重新分享，请重新生成新的访问链接。
-    建议定期检查并失效不再使用的链接。
+    请及时撤销不再使用的链接。
 </div>
     </div>
 {% endblock %}

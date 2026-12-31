@@ -163,6 +163,17 @@ def _resolve_import_target(user, space_value, *, for_update=False):
     return "personal", None, "个人空间"
 
 
+def _record_space(params):
+    # 旧链接可能只提供 team 参数，明确选择个人空间时忽略残留团队筛选。
+    team = params.get("team", "").strip()
+    space = params.get("space", "").strip()
+    if space == "personal" or (not team and space not in ("team", "teams")):
+        return "personal", ""
+    if team and (not team.isdecimal() or len(team) > 19 or not 0 < int(team) < 2**63):
+        raise Http404("团队不存在")
+    return "team", str(int(team)) if team else ""
+
+
 def _get_entry_for_user(user, pk, *, include_deleted=False, require_manage=False):
     """获取当前用户可访问的条目，必要时校验管理权限。"""
 
@@ -184,7 +195,7 @@ def _creator_accessible_one_time_links(user):
         OneTimeLink.objects.filter(created_by=user)
         .filter(
             Q(entry__team__isnull=True, entry__user=user)
-            | Q(entry__team__isnull=False, entry__team__memberships__user=user)
+            | Q(entry__team__isnull=False, entry__team__memberships__user=user, entry__team__dissolved_at=None)
         )
         .distinct()
     )

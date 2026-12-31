@@ -1,284 +1,221 @@
-{% extends 'base.html' %}
-{% block title %}TOTP 快速验证工具{% endblock %}
-
-{% block content %}
-<section class="workspace-public-shell">
-  <div class="workspace-hero-card">
-    <div class="workspace-hero-grid">
-      <aside class="workspace-hero-side">
-        <span class="workspace-hero-chip"><i class="bi bi-lightning-charge"></i> 即时工具</span>
-        <h1 class="h3 fw-semibold mt-3 mb-3">TOTP 快速验证工具</h1>
-        <p class="mb-4">输入 Base32 密钥后即可立即生成验证码，适合临时排查、设备切换或应急核对。</p>
-        <ul class="list-unstyled small mb-0">
-          <li class="mb-2"><i class="bi bi-shield-lock-fill me-2"></i>无需登录，打开即可使用</li>
-          <li class="mb-2"><i class="bi bi-cpu me-2"></i>页面内本地计算，不做持久化保存</li>
-          <li><i class="bi bi-phone me-2"></i>兼容桌面与手机端操作</li>
-        </ul>
-      </aside>
-      <div class="workspace-hero-body">
-        <div class="team-section-kicker">快速验证</div>
-        <h2 class="team-page-panel-title mt-2">填写密钥后立即生成验证码</h2>
-        <p class="text-muted small mb-4">支持常见位数与周期配置。若这是长期使用的密钥，建议登录后保存到个人或团队工作台。</p>
-
-        <form id="totp-form" class="needs-validation" novalidate data-endpoint="{% url 'totp:external_totp' %}">
-          <div class="mb-3">
-            <label for="secret-input" class="form-label fw-semibold">TOTP 密钥（Base32）</label>
-            <textarea id="secret-input" name="secret" class="form-control" rows="3" placeholder="例如：JBSWY3DPEHPK3PXP"
-                      required>{{ prefill_secret }}</textarea>
-            <div class="invalid-feedback">请输入有效的 Base32 密钥。</div>
-          </div>
-          <div class="row g-3 mb-3">
-            <div class="col-6">
-              <label for="digits-input" class="form-label fw-semibold">验证码位数</label>
-              <select id="digits-input" name="digits" class="form-select">
-                {% for val in digits_choices %}
-                <option value="{{ val }}" {% if prefill_digits == val %}selected{% endif %}>{{ val }} 位</option>
-                {% endfor %}
-              </select>
-            </div>
-            <div class="col-6">
-              <label for="period-input" class="form-label fw-semibold">周期（秒）</label>
-              <select id="period-input" name="period" class="form-select">
-                {% for val in period_choices %}
-                <option value="{{ val }}" {% if prefill_period == val %}selected{% endif %}>每 {{ val }} 秒</option>
-                {% endfor %}
-              </select>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap gap-2">
-            <button class="btn btn-primary px-4" type="submit">生成验证码</button>
-            <a class="btn btn-outline-secondary" href="{% url 'dashboard' %}">回到首页</a>
-          </div>
-        </form>
-
-        <div id="result-card" class="team-page-panel mt-4 d-none">
-          <div class="team-page-panel-head">
-            <div>
-              <div class="team-section-kicker">结果</div>
-              <div class="team-page-panel-title">当前验证码</div>
-            </div>
-            <div class="team-page-panel-note" id="generated-at">生成时间：--</div>
-          </div>
-          <div class="d-flex justify-content-between align-items-start flex-wrap gap-3">
-            <div>
-              <p class="text-muted mb-1 small">验证码</p>
-              <p id="otp-code" class="display-4 fw-bold mb-0">000000</p>
-            </div>
-            <div class="text-md-end">
-              <p class="text-muted mb-1 small">剩余时间</p>
-              <p id="otp-remaining" class="h4 fw-semibold text-primary mb-0">-- 秒</p>
-            </div>
-          </div>
-          <div class="d-flex flex-wrap align-items-center gap-3 mt-3">
-            <span class="badge rounded-pill bg-secondary-subtle text-secondary" id="otp-period">周期 30 秒</span>
-            <span class="badge rounded-pill bg-secondary-subtle text-secondary" id="otp-digits">6 位</span>
-            <span class="badge rounded-pill bg-secondary-subtle text-secondary" id="otp-preview">密钥 ****</span>
-          </div>
-          <div class="d-flex flex-wrap gap-2 mt-3">
-            <button id="copy-btn" class="btn btn-outline-secondary w-100 w-md-auto" type="button">
-              <i class="bi bi-clipboard"></i> 复制验证码
-            </button>
-            <button id="refresh-btn" class="btn btn-outline-primary w-100 w-md-auto" type="button">
-              <i class="bi bi-arrow-clockwise"></i> 立即刷新
-            </button>
-          </div>
+{% extends 'accounts/_access_shell.html' %}
+{% block title %}临时验证码{% endblock %}
+{% block heading %}生成临时验证码{% endblock %}
+{% block panel %}
+<form id="totp-form" class="auth-form-stack" method="post" action="{% url 'totp:external_totp' %}" novalidate>
+    <div class="auth-field-wrap">
+        <label for="secret-input" class="form-label">TOTP 密钥 <span>（Base32）</span></label>
+        <div class="access-input">
+            <i class="bi bi-key" aria-hidden="true"></i>
+            <input type="password" id="secret-input" name="secret" spellcheck="false" autocomplete="off"
+                   autocapitalize="off" class="form-control" placeholder="输入或粘贴密钥" enterkeyhint="go"
+                   value="{{ prefill_secret }}" aria-describedby="secret-note form-alert" required>
+            {% include 'accounts/_password_toggle.html' with field_id='secret-input' toggle_label='密钥' only %}
         </div>
-
-        <div id="form-alert" class="alert alert-danger mt-4 d-none" role="alert"></div>
-      </div>
+        <div id="form-alert" class="small d-none" role="alert"></div>
     </div>
-  </div>
+    <div class="quick-options">
+        <div class="auth-field-wrap">
+            <label for="digits-input" class="form-label">验证码位数</label>
+            <select id="digits-input" name="digits" class="form-select">
+                {% for val in digits_choices %}
+                <option value="{{ val }}"{% if prefill_digits == val %} selected{% endif %}>{{ val }} 位</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="auth-field-wrap">
+            <label for="period-input" class="form-label">刷新周期</label>
+            <select id="period-input" name="period" class="form-select">
+                {% for val in period_choices %}
+                <option value="{{ val }}"{% if prefill_period == val %} selected{% endif %}>{{ val }} 秒</option>
+                {% endfor %}
+            </select>
+        </div>
+    </div>
+    <div class="quick-actions">
+        <button id="refresh-btn" class="btn btn-primary" type="submit">生成验证码</button>
+        <button class="btn btn-outline-secondary" type="reset">清空</button>
+    </div>
+</form>
+<section id="result-card" class="quick-result" aria-label="验证结果">
+    <header>
+        <strong>当前验证码</strong>
+        <small id="generated-at" role="status">等待生成</small>
+    </header>
+    <div class="quick-value">
+        <button id="copy-btn" type="button" title="复制验证码" aria-label="复制验证码" aria-describedby="otp-code" disabled>
+            <span id="otp-code"><span>•••</span><span>•••</span></span>
+            <span class="quick-copy" aria-hidden="true"><i class="bi bi-copy"></i></span>
+        </button>
+        <span class="token-life" role="timer" aria-label="剩余秒数"><span id="otp-remaining">--</span></span>
+    </div>
 </section>
 {% endblock %}
+{% block switch %}<span id="secret-note">密钥发至本站服务器，不会存入账号。</span>{% endblock %}
 
 {% block scripts %}
-{{ block.super }}
 <script nonce="{{ csp_nonce }}">
-(function () {
+(() => {
+  const url = new URL(location.href);
+  if (url.searchParams.has('secret')) {
+    url.searchParams.delete('secret');
+    history.replaceState(history.state, '', url);
+  }
   const form = document.getElementById('totp-form');
-  const secretInput = document.getElementById('secret-input');
-  const digitsInput = document.getElementById('digits-input');
-  const periodInput = document.getElementById('period-input');
+  const secretInput = form.elements.secret;
+  const defaultDigits = form.elements.digits.value;
   const alertBox = document.getElementById('form-alert');
   const resultCard = document.getElementById('result-card');
   const codeEl = document.getElementById('otp-code');
   const remainEl = document.getElementById('otp-remaining');
-  const periodEl = document.getElementById('otp-period');
-  const digitsEl = document.getElementById('otp-digits');
-  const previewEl = document.getElementById('otp-preview');
   const generatedAtEl = document.getElementById('generated-at');
   const copyBtn = document.getElementById('copy-btn');
+  const copyIcon = copyBtn.querySelector('.quick-copy').cloneNode(true);
   const refreshBtn = document.getElementById('refresh-btn');
-  const endpoint = form?.dataset.endpoint;
+  let pending = null;
+  let active = false;
+  const timer = window.appCodeTimer((seconds) => {
+    remainEl.textContent = seconds;
+    resultCard.style.setProperty('--life', (100 * seconds / form.elements.period.value) + '%');
+    resultCard.classList.toggle('is-expiring', seconds <= 5);
+  }, () => {
+    clearCode();
+    if (active) refreshCode();
+  });
 
-  let countdown = null;
-  let timer = null;
+  function displayCode(code) {
+    // 新一轮验证码不能继承上一次复制的成功提示。
+    copyBtn.querySelector('.quick-copy').replaceWith(copyIcon.cloneNode(true));
+    const split = Math.ceil(code.length / 2);
+    codeEl.firstElementChild.textContent = code.slice(0, split);
+    codeEl.lastElementChild.textContent = code.slice(split);
+  }
 
-  function resetTimer(value) {
-    if (timer) {
-      clearInterval(timer);
+  function clearCode() {
+    timer.stop();
+    displayCode('•'.repeat(Number(form.elements.digits.value)));
+    remainEl.textContent = '--';
+    resultCard.style.removeProperty('--life');
+    resultCard.classList.remove('is-expiring');
+    generatedAtEl.textContent = '等待生成';
+    copyBtn.disabled = true;
+  }
+
+  function updateAction() {
+    refreshBtn.disabled = Boolean(pending);
+    refreshBtn.textContent = pending ? (active ? '刷新中…' : '生成中…') : (active ? '立即刷新' : '生成验证码');
+    resultCard.setAttribute('aria-busy', String(Boolean(pending)));
+  }
+
+  function cancel() {
+    pending?.abort();
+    pending = null;
+    clearCode();
+    updateAction();
+  }
+
+  function reset() {
+    active = false;
+    cancel();
+    window.appInlineAlert(alertBox, 'danger', '');
+    secretInput.removeAttribute('aria-invalid');
+  }
+
+  form.addEventListener('input', reset);
+  form.addEventListener('reset', () => {
+    // reset 事件早于浏览器复位表单，先同步占位位数，并清除预填密钥。
+    secretInput.defaultValue = '';
+    form.elements.digits.value = defaultDigits;
+    reset();
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) cancel();
+    else if (active) refreshCode();
+  });
+  window.addEventListener('pagehide', () => {
+    reset();
+    secretInput.value = secretInput.defaultValue = '';
+  });
+
+  function showError(message, invalidSecret = false) {
+    reset();
+    if (invalidSecret) {
+      secretInput.setAttribute('aria-invalid', 'true');
+      secretInput.focus();
     }
-    countdown = value;
-    if (!Number.isFinite(countdown)) {
-      remainEl.textContent = '-- 秒';
-      return;
-    }
-    timer = setInterval(() => {
-      countdown = Math.max(countdown - 1, 0);
-      remainEl.textContent = `${countdown} 秒`;
-      if (countdown <= 0) {
-        refreshCode();
-      }
-    }, 1000);
+    window.appInlineAlert(alertBox, 'danger', message);
   }
 
-  function showError(msg) {
-    if (window.appNotify) {
-      window.appNotify({ alertEl: alertBox, variant: 'danger', message: msg || '请求失败，请稍后再试。' });
-      return;
-    }
-    if (!alertBox) return;
-    alertBox.textContent = msg || '请求失败，请稍后再试。';
-    alertBox.classList.remove('d-none');
-  }
-
-  function hideError() {
-    if (!alertBox) return;
-    alertBox.classList.add('d-none');
-  }
-
-  function renderPayload(payload) {
-    if (!payload?.ok) {
-      showError(payload?.message || '密钥无效');
-      return;
-    }
-    hideError();
-    resultCard.classList.remove('d-none');
-    codeEl.textContent = payload.code;
-    remainEl.textContent = `${payload.remaining} 秒`;
-    periodEl.textContent = `周期 ${payload.period} 秒`;
-    digitsEl.textContent = `${payload.digits} 位`;
-    previewEl.textContent = payload.secret_preview ? `密钥 ${payload.secret_preview}` : '密钥 ****';
-    const ts = new Date(payload.timestamp * 1000);
-    generatedAtEl.textContent = `生成时间：${ts.toLocaleString()}`;
-    resetTimer(payload.remaining);
-  }
-
-  function buildPayload() {
-    return {
-      secret: secretInput.value.trim(),
-      digits: digitsInput.value,
-      period: periodInput.value
-    };
-  }
-
-  function refreshCode() {
-    if (!endpoint) return;
-    refreshBtn?.setAttribute('disabled', 'disabled');
-    fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'Accept': 'application/json'
-      },
-      body: JSON.stringify(buildPayload())
-    })
-      .then((resp) => resp.json())
-      .then(renderPayload)
-      .catch(() => showError())
-      .finally(() => {
-        if (refreshBtn) {
-          if (window.appSetButtonLoading) {
-            window.appSetButtonLoading(refreshBtn, false);
-          } else {
-            refreshBtn.removeAttribute('disabled');
-            if (refreshBtn.dataset.originalLabel != null) {
-              refreshBtn.innerHTML = refreshBtn.dataset.originalLabel;
-            }
-          }
-        }
+  async function refreshCode() {
+    if (pending || document.hidden) return;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10000);
+    pending = controller;
+    updateAction();
+    const started = performance.now();
+    const wallStart = Date.now();
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+        signal: controller.signal,
+        cache: 'no-store',
+        body: JSON.stringify({
+          secret: secretInput.value.trim(),
+          digits: form.elements.digits.value,
+          period: form.elements.period.value,
+        }),
       });
+      const data = await response.json();
+      if (controller !== pending) return;
+      if (!response.ok || !data.ok) {
+        showError(data.message || '请求失败，请重试。', response.status === 400);
+        return;
+      }
+      const remaining = data.remaining_ms - Math.max(performance.now() - started, Date.now() - wallStart);
+      if (!(remaining > 0)) {
+        showError('本轮验证码已过期，请重新生成。');
+        return;
+      }
+      active = true;
+      displayCode(data.code);
+      copyBtn.disabled = false;
+      generatedAtEl.textContent = '更新于 ' + new Date(data.timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+      timer.start(remaining);
+    } catch {
+      if (controller === pending) showError('无法获取验证码，请检查网络后重试。');
+    } finally {
+      clearTimeout(timeout);
+      if (pending === controller) {
+        pending = null;
+        updateAction();
+      }
+    }
   }
 
-  form?.addEventListener('submit', (event) => {
+  form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (!form.checkValidity()) {
-      form.classList.add('was-validated');
-      if (window.appFocusFirstInvalid) {
-        window.appFocusFirstInvalid(form, { toastMessage: '请检查填写内容后再提交。' });
-      } else {
-        const invalid = form.querySelector(':invalid');
-        if (window.appFocusElement) {
-          window.appFocusElement(invalid);
-        } else if (invalid && invalid.focus) {
-          invalid.focus();
-        }
-        if (window.appToast) {
-          window.appToast('warning', '请检查填写内容后再提交。');
-        }
-      }
+    if (!secretInput.value.trim()) {
+      showError('请输入 Base32 密钥。', true);
       return;
     }
-    hideError();
+    window.appInlineAlert(alertBox, 'danger', '');
     refreshCode();
   });
 
-  copyBtn?.addEventListener('click', () => {
-    const value = codeEl.textContent.trim();
-    if (window.appCopyWithFeedback) {
-      window.appCopyWithFeedback(copyBtn, value, {
-        successHtml: '<i class="bi bi-check2"></i> 已复制',
-        failureHtml: '<i class="bi bi-x-lg"></i> 复制失败',
-        restoreMs: 1600,
-        successAnnounce: '验证码已复制',
-        failureAnnounce: '复制失败',
-        successClass: 'btn-success',
-        failureClass: 'btn-danger',
-        clearClasses: ['btn-outline-secondary'],
-        toastFailure: '复制失败，请手动复制。',
-      }).catch(() => {});
-      return;
-    }
-    const copier = window.appCopyToClipboard
-      ? window.appCopyToClipboard
-      : (text) => navigator.clipboard.writeText(text);
-    copier(value).then(() => {
-      copyBtn.classList.remove('btn-outline-secondary');
-      copyBtn.classList.add('btn-success');
-      copyBtn.innerHTML = '<i class="bi bi-check2"></i> 已复制';
-      if (window.appAnnounce) {
-        window.appAnnounce('验证码已复制');
-      }
-      setTimeout(() => {
-        copyBtn.classList.remove('btn-success');
-        copyBtn.classList.add('btn-outline-secondary');
-        copyBtn.innerHTML = '<i class="bi bi-clipboard"></i> 复制验证码';
-      }, 1600);
-    }).catch(() => showError('复制失败，请手动复制。'));
+  copyBtn.addEventListener('click', () => {
+    if (!timer.sync()) return;
+    window.appCopyWithFeedback(copyBtn.querySelector('.quick-copy'), codeEl.textContent, {
+      successHtml: '<i class="bi bi-check-lg"></i>',
+      failureHtml: '<i class="bi bi-exclamation-circle"></i>',
+      successClass: 'text-success',
+      failureClass: 'text-danger',
+      toastFailure: '复制失败，请手动复制。',
+    }).catch(() => {});
   });
 
-  refreshBtn?.addEventListener('click', () => {
-    if (window.appSetButtonLoading) {
-      window.appSetButtonLoading(refreshBtn, true, { label: '刷新中' });
-    } else {
-      if (refreshBtn?.dataset.originalLabel == null) {
-        refreshBtn.dataset.originalLabel = refreshBtn.innerHTML;
-      }
-      refreshBtn.setAttribute('disabled', 'disabled');
-      refreshBtn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>刷新中';
-    }
-    refreshCode();
-  });
-
-  window.addEventListener('beforeunload', () => {
-    if (timer) {
-      clearInterval(timer);
-    }
-  });
-
-  if (secretInput?.value.trim()) {
-    refreshCode();
-  }
+  clearCode();
+  if (secretInput.value.trim()) refreshCode();
 })();
 </script>
 {% endblock %}
