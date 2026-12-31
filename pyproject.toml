@@ -1,6 +1,8 @@
 [tool.ruff]
+# 按 Python 3.12 语法检查，格式化时以每行 100 个字符为目标。
 target-version = "py312"
 line-length = 100
+# 在 Ruff 默认排除项之外，跳过虚拟环境、迁移、测试和静态资源构建产物。
 extend-exclude = [
   ".venv",
   "accounts/migrations",
@@ -11,10 +13,13 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
+# E 检查代码风格，F 检查未定义名称和未使用导入等问题，I 检查导入顺序。
 select = ["E", "F", "I"]
+# 保留较长的配置项和字符串，单行超长不单独报错。
 ignore = ["E501"]
 
 [tool.bandit]
+# Bandit 扫描业务代码，跳过依赖、生成文件和测试代码。
 exclude_dirs = [
   ".venv",
   "staticfiles",
@@ -22,4 +27,5 @@ exclude_dirs = [
   "totp/tests",
   "totp/migrations",
 ]
+# B101 对应 assert 语句检查。业务权限和输入校验仍应使用显式判断。
 skips = ["B101"]

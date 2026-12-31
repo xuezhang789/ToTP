@@ -1,5 +1,12 @@
-cryptography==46.0.6
-Django==4.2.29
-django-redis==5.4.0
+# 应用直接依赖。宝塔管理 Gunicorn，CI 单独安装测试和检查工具。
+# 用于 TOTP 密钥存储、导入预览加密和带口令的备份恢复。
+cryptography==51.0.1
+# Web 框架，提供路由、模板、身份认证和数据库访问。
+Django==5.2.20
+# 读取项目根目录的通用配置和所选环境的配置文件。
+python-dotenv==1.2.5
+# 登录、注册和找回密码共用的服务端拼图生成与位置校验。
+go-captcha-py==0.1.0
+# Google 登录和身份确认。google.auth.transport.requests 需要 requests。
 google-auth==2.40.3
 requests==2.33.0

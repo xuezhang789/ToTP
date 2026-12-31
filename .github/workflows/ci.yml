@@ -1,5 +1,6 @@
 name: CI
 
+# 推送代码或发起合并请求时运行自动检查。
 on:
   push:
   pull_request:
@@ -12,32 +13,39 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v4
 
+      # Python 版本与应用及 Ruff 配置保持一致。
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: "pip"
-          cache-dependency-path: |
-            requirements.txt
-            requirements-dev.txt
+          cache-dependency-path: requirements.txt
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements-dev.txt
+          python -m pip install -r requirements.txt
 
+      # 仅在 CI 安装检查和浏览器测试工具，避免宝塔部署时引入。
+      - name: Install CI tools
+        run: python -m pip install ruff==0.15.9 bandit==1.9.4 pip-audit==2.10.0 playwright==1.56.0
+
+      # 浏览器测试还需要 Chromium 可执行文件及其系统依赖。
       - name: Install Playwright browser
         run: python -m playwright install --with-deps chromium
 
+      # 代码规范和安全扫描的规则在 pyproject.toml 中维护。
       - name: Ruff
         run: ruff check accounts project totp manage.py
 
       - name: Bandit
         run: bandit -c pyproject.toml -r accounts project totp manage.py
 
+      # 检查部署环境的依赖清单及其间接依赖。
       - name: pip-audit
         run: pip-audit -r requirements.txt
 
+      # 先检查 Django 配置和 Python 编译，再运行完整测试套件。
       - name: Django system checks
         run: python manage.py check
 
