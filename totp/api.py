@@ -7,7 +7,8 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_variables
 
-from .models import TeamMembership, TOTPEntry
+from .entry_reads import token_rows
+from .models import TeamMembership
 from .utils import decrypt_str, totp_code_base32
 
 logger = logging.getLogger(__name__)
@@ -42,28 +43,24 @@ def api_tokens(request):
     remaining = period - (timestamp % period)
 
     space = request.GET.get("space", "")
-    by_id = "ids" in request.GET
+    team_id = None
     role = ""
     if space.startswith("team:"):
         raw_id = space[5:]
         if not raw_id.isdecimal() or len(raw_id) > 19 or int(raw_id) >= 2**63:
             return JsonResponse({"items": []}, status=403)
+        team_id = int(raw_id)
         role = TeamMembership.objects.filter(
-            team_id=int(raw_id), user=request.user, team__dissolved_at=None,
+            team_id=team_id, user=request.user, team__dissolved_at=None,
         ).values_list("role", flat=True).first()
         if not role:
             return JsonResponse({"items": []}, status=403)
-        queryset = TOTPEntry.objects.in_team(int(raw_id), viewer=request.user, by_id=by_id)
-    elif space == "teams":
-        queryset = TOTPEntry.objects.team_codes(request.user, by_id=by_id)
-    elif space == "personal":
-        queryset = TOTPEntry.objects.filter(user=request.user, team__isnull=True)
-    elif not space:
-        queryset = TOTPEntry.objects.for_user(request.user, by_id=by_id)
-    else:
+        space = "team"
+    elif space not in ("teams", "personal", ""):
         return JsonResponse({"items": []}, status=400)
 
-    if by_id:
+    ids = None
+    if "ids" in request.GET:
         ids = set()
         for raw in request.GET["ids"].split(","):
             part = raw.strip()
@@ -71,12 +68,9 @@ def api_tokens(request):
                 value = int(part)
                 if 0 < value < 2**63:
                     ids.add(value)
-        # 个人时间索引适用于翻页，但在未执行 ANALYZE 的大库里，SQLite 也可能用它
-        # 扫描用户的全部条目来匹配十个 ID。按主键取当前页，保留上面的授权条件。
-        queryset = queryset.filter(id__in=ids).order_by("pk")
 
     # 每次重新核对可见范围，移入回收站或撤销成员权限后立即生效。
-    for entry_id, encrypted in queryset.values_list("pk", "secret_encrypted").iterator(chunk_size=200):
+    for entry_id, encrypted in token_rows(request.user, space, team_id, ids):
         try:
             secret = decrypt_str(encrypted)
             code, item_remaining = totp_code_base32(
