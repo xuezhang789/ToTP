@@ -20,11 +20,21 @@
   font-size: .81rem;
   font-weight: 450;
 }
+.profile-heading time { white-space: nowrap; }
 .profile-grid .auth-form-stack { gap: 1rem; }
 .profile-grid .auth-field-wrap { min-width: 0; }
 .profile-grid .auth-field-wrap:has(.password-assistant) { margin-bottom: 0; }
-.profile-grid .password-assistant:has(#password-strength-label:empty) .password-strength-bar,
-.profile-grid #password-strength-label:empty { display: none; }
+/* 预留一行强度反馈，输入第一位或清空时不移动确认密码框。 */
+.profile-grid .password-assistant {
+  display: grid;
+  grid-template-columns: 16% minmax(0, 1fr);
+  gap: .35rem .6rem;
+  align-items: center;
+}
+.profile-grid #passwordHint { grid-column: 1 / -1; }
+.profile-grid .password-strength-bar { margin-top: 0 !important; background: var(--app-border-strong); }
+.profile-grid #password-strength-label { margin: 0; }
+.profile-grid .password-assistant:has(.bg-success) #password-strength-label { color: var(--app-success); }
 .profile-grid .account-panel .btn {
   font-size: .925rem;
   min-height: 44px;
@@ -59,7 +69,7 @@
 }
 
 /* 开关仍使用原生 checkbox，点击说明或按空格都能切换。 */
-.privacy-row { font-size: .94rem; }
+.privacy-row { min-height: 44px; font-size: .94rem; }
 .privacy-row strong, .privacy-row label { font-weight: 600; }
 .privacy-row small, .profile-link small { margin-top: .22rem; }
 .privacy-row + .privacy-row {
@@ -71,6 +81,9 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
 .privacy-row input[type=checkbox] {
   appearance: none;
   flex: none;
+  box-sizing: border-box;
+  margin: 0;
+  border: 0;
   width: 2.8rem;
   height: 1.6rem;
   padding: .2rem;
@@ -98,7 +111,7 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
   .privacy-row input[type=checkbox]::before { display: none; }
 }
 .privacy-time { display: flex; align-items: center; gap: .6rem; flex: none; }
-.privacy-time input { width: 5.75rem; padding-inline: .6rem; }
+.privacy-time input { width: 5.75rem; padding-inline: .6rem; text-align: center; }
 .privacy-time span { font-size: .88rem; color: var(--app-muted-color); }
 
 /* 登录方式与数据管理 */
@@ -133,6 +146,9 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
 .profile-link:is(:hover, :focus-visible),
 .profile-link:is(:hover, :focus-visible) > i { color: var(--app-primary); }
 .profile-link:is(:hover, :focus-visible) > i:first-child { background: var(--app-primary-soft); }
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .profile-link, .profile-link > i { transition: color .15s, background-color .15s; }
+}
 .account-google { grid-template-columns: 2.35rem minmax(0, 1fr); }
 .account-google > i { align-self: start; }
 .account-google h3 { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: 0; }
@@ -212,7 +228,7 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
     z-index: 2;
   }
   .profile-grid { --profile-offset: calc(var(--app-nav-height, 4.5rem) + 4.5rem); }
-  .profile-grid :is(input, a, button) { scroll-margin-block-start: var(--profile-offset); }
+  .profile-grid :is(input, a, button, .auth-field-wrap) { scroll-margin-block-start: var(--profile-offset); }
 }
 @media (max-width: 639.98px) {
   .profile-grid .auth-form-stack { gap: .85rem; }

@@ -12,7 +12,7 @@
                 <a href="{% url 'totp:list' %}?space=personal">返回个人空间<i class="bi bi-arrow-right" aria-hidden="true"></i></a>
             </div>
             {% if latest %}
-            <p class="settings-note">自上次备份以来的变化 · {{ latest.generated_at|date:"Y-m-d H:i" }}</p>
+            <p class="settings-note">自上次备份以来的变化 · <time datetime="{{ latest.generated_at|date:'c' }}">{{ latest.generated_at|date:"Y-m-d H:i" }}</time></p>
             <dl class="account-totals">
                 <div><dt>未收录</dt><dd>{{ new_count }}</dd></div>
                 <div><dt>已修改</dt><dd>{{ changed_count }}</dd></div>
@@ -119,7 +119,7 @@
                         {% else %}<span class="account-state">尚未验证</span>{% endif %}
                     </div>
                     <small>v{{ item.version }} · {{ item.count }} 条{% if item.skipped %} · <span class="receipt-skipped">跳过 {{ item.skipped }} 条</span>{% endif %}</small>
-                    {% if item.verified_at %}<small>验证于 {{ item.verified_at|date:"Y-m-d H:i" }}</small>{% endif %}
+                    {% if item.verified_at %}<small>验证于 <time datetime="{{ item.verified_at|date:'c' }}">{{ item.verified_at|date:"Y-m-d H:i" }}</time></small>{% endif %}
                 </div>
                 {% if item.saved_at %}
                 <span class="receipt-saved"><i class="bi bi-check2" aria-hidden="true"></i>已确认保存</span>

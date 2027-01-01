@@ -1,6 +1,8 @@
 .backup-overview .account-header a { margin-block: -.65rem; }
 .backup-reminder { display: flex; align-items: baseline; gap: .5rem; }
+#verificationResult { display: grid; gap: .6rem; }
 .receipt-row { grid-template-columns: minmax(0, 1fr) auto; }
+.backup-overview time, .receipt-row time { display: inline-block; }
 .receipt-saved { color: var(--app-muted-color); font-size: .85rem; }
 .receipt-saved i { color: var(--app-success); margin-right: .25rem; }
 .receipt-skipped { color: var(--app-warning); }
@@ -9,18 +11,21 @@
 @container (width < 21rem) {
   .receipt-row { grid-template-columns: minmax(0, 1fr); }
   .receipt-row .settings-inline { justify-content: space-between; }
+  .receipt-row form .btn { width: 100%; }
 }
 @media (min-width: 992px) {
   .settings-actions .backup-history-link { display: none; }
 }
 @media (max-width: 575.98px) {
-  #encryptedOfflineForm .account-names { grid-template-columns: minmax(0, 1fr); }
   .settings-actions .backup-history-link { flex-basis: 100%; }
   .backup-overview .account-header a { font-size: .84rem; }
 }
+#encryptedOfflineForm .account-names {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+}
 
 /* 原生文件框负责选择与键盘交互，脚本不可用时保留浏览器的默认控件。 */
-.backup-picker { position: relative; }
+.backup-picker { position: relative; min-width: 0; }
 .backup-picker:has(.backup-file-label:not([hidden])) input {
   position: absolute;
   inset: 0;
@@ -42,7 +47,7 @@
   font-size: .925rem;
 }
 .backup-file-label i { color: var(--app-primary); font-size: 1.2rem; }
-.backup-file-label span { overflow-wrap: anywhere; }
+.backup-file-label span { min-width: 0; overflow-wrap: anywhere; }
 .backup-file-label strong { flex: none; margin-left: auto; color: var(--app-primary); }
 .backup-picker input:valid + .backup-file-label {
   color: var(--app-text-color);

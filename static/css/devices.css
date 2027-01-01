@@ -9,9 +9,23 @@
   color: var(--app-success);
 }
 .device-row small, .history-row small { overflow-wrap: anywhere; }
+.device-row time, .history-row time, .passkey-row time { display: inline-block; }
+.device-row bdi, .history-row bdi { display: inline-block; max-width: 100%; vertical-align: top; }
 .history-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
 .history-row + .history-row { padding-top: .95rem; margin-top: .95rem; }
 .history-row .account-state { margin-top: .1rem; }
+.history-shortcut { display: none; }
+@media (max-width: 991.98px) {
+  .history-shortcut {
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: .4rem;
+    min-height: 44px;
+    margin-block: -.65rem;
+    font-size: .9rem;
+  }
+}
 @media (max-width: 575.98px) {
   .device-row:not([data-current="1"]) { grid-template-columns: auto minmax(0, 1fr); }
   .device-row:not([data-current="1"]) > form { grid-column: 2; justify-self: start; }
@@ -28,13 +42,13 @@
 }
 .passkey-row > i { background: var(--section-tint); color: var(--section-ink); }
 .passkey-row .settings-more { grid-column: 2 / -1; margin-top: -.6rem; }
-.rename-passkey { display: flex; gap: .5rem; }
+.rename-passkey { display: flex; flex-wrap: wrap; gap: .5rem; }
+.rename-passkey input { flex: 1 1 7rem; }
 .rename-passkey .btn { flex: none; }
 @media (max-width: 575.98px) {
   [data-passkey="register"] .auth-form-stack { grid-template-columns: minmax(0, 1fr); }
-  .passkey-row { grid-template-columns: auto minmax(0, 1fr); }
-  .passkey-row > form { grid-row: 2; grid-column: 2; justify-self: end; z-index: 1; }
-  .passkey-row .settings-more { grid-row: 2; align-self: start; margin-block: 0; }
-  .passkey-row .settings-more summary { width: fit-content; }
-  .passkey-row:has(details[open]) > form { align-self: start; }
+  /* 两个操作有各自的点击区域，展开和放大文字都无需覆盖定位。 */
+  .passkey-row > div { grid-column: 2 / -1; }
+  .passkey-row > form { grid-row: 2; grid-column: 3; align-self: start; }
+  .passkey-row .settings-more { grid-row: 2; grid-column: 1 / 3; margin-block: 0; }
 }

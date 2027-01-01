@@ -9,7 +9,9 @@
     <h2 id="issuedTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i>请立即保存这 {{ codes|length }} 枚恢复码</h2>
     <p class="settings-note">本页仅显示一次。请抄写或打印后单独保管，每枚恢复码只能使用一次。</p>
     <ul id="recoveryCodes" aria-label="一次性恢复码">
-        {% for item in codes %}<li><code>{{ item }}</code></li>{% endfor %}
+        {% for item in codes %}
+        <li><span aria-hidden="true">{{ forloop.counter }}</span><code dir="ltr">{{ item }}</code></li>
+        {% endfor %}
     </ul>
     <div class="settings-actions">
         <button class="btn btn-outline-primary" type="button" id="printRecovery"><i class="bi bi-printer" aria-hidden="true"></i>打印恢复码</button>
@@ -52,7 +54,7 @@
     <section class="account-panel" aria-labelledby="recoveryHelp">
         <h2 id="recoveryHelp"><i class="bi bi-info-circle" aria-hidden="true"></i>使用与保管</h2>
         <ul class="settings-hints">
-            <li>在登录页选择「使用一次性恢复码」，输入用户名和一枚未使用的恢复码。</li>
+            <li>在登录页选择“恢复码”，输入用户名和一枚未使用的恢复码。</li>
             <li>每枚仅可使用一次。请单独保管，不要与他人分享。</li>
             <li>修改或重置密码、重新生成恢复码后，旧码全部失效。</li>
         </ul>

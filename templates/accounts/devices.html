@@ -19,6 +19,9 @@
                 </form>
                 {% endif %}
             </div>
+            {% if history and devices|length > 3 %}
+            <a class="history-shortcut" href="#loginHistory">查看最近登录记录<i class="bi bi-arrow-down" aria-hidden="true"></i></a>
+            {% endif %}
             <ul class="settings-list">
                 {% for device in devices %}
                 <li class="settings-row device-row" data-current="{{ device.current|yesno:'1,0' }}">
@@ -28,9 +31,9 @@
                             <strong>{{ device.name }}</strong>
                             {% if device.current %}<span class="account-state is-on">当前设备</span>{% endif %}
                         </div>
-                        <small>{{ device.method_label }} · 登录 IP {{ device.login_ip|default:"未知" }}</small>
-                        <small>登录时间 {{ device.logged_in_at|date:"Y-m-d H:i"|default:"升级前" }}</small>
-                        {% if not device.current %}<small>最近活动 {{ device.last_active_at|date:"Y-m-d H:i"|default:"尚无记录" }}</small>{% endif %}
+                        <small>{{ device.method_label }} · 登录 IP <bdi>{{ device.login_ip|default:"未知" }}</bdi></small>
+                        <small>登录时间 {% if device.logged_in_at %}<time datetime="{{ device.logged_in_at|date:'c' }}">{{ device.logged_in_at|date:"Y-m-d H:i" }}</time>{% else %}升级前{% endif %}</small>
+                        {% if not device.current %}<small>最近活动 {% if device.last_active_at %}<time datetime="{{ device.last_active_at|date:'c' }}">{{ device.last_active_at|date:"Y-m-d H:i" }}</time>{% else %}尚无记录{% endif %}</small>{% endif %}
                     </div>
                     {% if not device.current %}
                     <form action="{% url 'accounts:device_revoke' %}" method="post">

@@ -9,18 +9,33 @@
   text-align: center;
 }
 #recoveryCodes li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 1.2rem minmax(0, 1fr);
+  gap: .3rem;
   background: var(--app-surface-alt);
   border-radius: var(--app-radius-md);
   padding: .7rem .25rem;
 }
+#recoveryCodes li > span {
+  color: var(--app-muted-color);
+  font-size: .8rem;
+  border-inline-end: 1px solid var(--app-border-strong);
+  user-select: none;
+}
 #recoveryCodes code {
   display: block;
-  font: 500 clamp(.68rem, 4.25cqi, 1rem)/1.5 ui-monospace, Menlo, Consolas, monospace;
+  font: 500 clamp(.68rem, calc((100cqi - 2rem) / 22), 1rem)/1.5 var(--app-code-font);
   color: var(--app-text-color);
   user-select: all;
 }
-@container (width < 47rem) {
+@container (width < 49rem) {
   #recoveryCodes { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}
+/* 部分移动字体按整像素取字宽，小屏优先让整枚恢复码保持在同一行。 */
+@container (width < 18rem) {
+  #recoveryCodes li { grid-template-columns: minmax(0, 1fr); }
+  #recoveryCodes li > span { display: none; }
 }
 @media print {
   body:has(.recovery-sheet) { background: white; color: black; }
@@ -28,6 +43,6 @@
   .settings-workspace > .account-header, .recovery-sheet .settings-actions, .recovery-sheet i { display: none !important; }
   .recovery-sheet { background: white; border: 0; box-shadow: none; break-inside: avoid; padding: 0; }
   #recoveryCodes { grid-template-columns: minmax(0, 1fr); }
-  #recoveryCodes li { background: white; border-bottom: 1px dashed #999; }
-  #recoveryCodes code, .recovery-sheet .settings-note { color: black; }
+  #recoveryCodes li { background: white; border-bottom: 1px dashed #999; break-inside: avoid; }
+  #recoveryCodes li > span, #recoveryCodes code, .recovery-sheet .settings-note, .recovery-sheet h2 { color: black; }
 }

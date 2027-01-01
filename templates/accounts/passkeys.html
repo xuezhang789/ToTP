@@ -18,8 +18,8 @@
                         <strong>{{ key.name }}</strong>
                         {% if key.rp_id != rp_id %}<span class="account-state">其他域名</span>{% endif %}
                     </div>
-                    <small>{{ key.rp_id }} · 添加于 {{ key.created_at|date:"Y-m-d" }}</small>
-                    <small>最近使用 {{ key.last_used_at|date:"Y-m-d H:i"|default:"尚未使用" }}</small>
+                    <small>{{ key.rp_id }} · 添加于 <time datetime="{{ key.created_at|date:'c' }}">{{ key.created_at|date:"Y-m-d" }}</time></small>
+                    <small>最近使用 {% if key.last_used_at %}<time datetime="{{ key.last_used_at|date:'c' }}">{{ key.last_used_at|date:"Y-m-d H:i" }}</time>{% else %}尚未使用{% endif %}</small>
                 </div>
                 <form method="post">
                     {% csrf_token %}
