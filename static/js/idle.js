@@ -6,7 +6,7 @@
     method: 'POST', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout?.(10000),
     body: new URLSearchParams({ viewer, csrfmiddlewaretoken: csrf, check: check ? '1' : '0' }),
   });
-  let timer, pending, locked = false, checking = false, lastSent = 0;
+  let timer, pending, locked = false, checking = false, activityWaiting = false, lastSent = 0;
   let timeout = Number(minutes) * 60000;
   let deadline = Date.now() + Number(left) * 1000;
 
@@ -51,13 +51,12 @@
   document.addEventListener('sessionended', signedOut);
   function schedule() {
     clearTimeout(timer);
-    if (locked || checking) return;
+    if (locked) return;
+    // 即使先前的状态核对尚未返回，也要在本地期限到达时先隐藏页面。
+    if (timeout && Date.now() >= deadline) document.body.hidden = true;
     // 后台到期后另一标签可能已续期。恢复显示必须核对一次，不能只重设计时器。
-    if (document.body.hidden && !document.hidden) return sync(true);
-    if (!timeout) return;
-    if (deadline > Date.now()) timer = setTimeout(schedule, deadline - Date.now());
-    else if (document.hidden) document.body.hidden = true;
-    else sync(true);
+    if (document.body.hidden) return sync(true);
+    if (timeout) timer = setTimeout(schedule, deadline - Date.now());
   }
   if (bus) bus.onmessage = ({data}) => {
     if (data === 'lock') signedOut();
@@ -76,7 +75,12 @@
   window.addEventListener('pageshow', event => { if (event.persisted) schedule(); });
 
   async function sync(check = false) {
-    if (locked || checking || document.hidden) return;
+    if (locked || document.hidden) return;
+    if (checking) {
+      // 慢速核对期间发生的真实操作合并为一次续期，核对本身不算活动。
+      if (!check && !document.body.hidden) activityWaiting = true;
+      return;
+    }
     const sent = Date.now();
     const due = document.body.hidden || (timeout && sent >= deadline);
     if (due) {
@@ -95,21 +99,31 @@
       document.querySelector('#tbody')?.dispatchEvent(new CustomEvent('privacychange', {
         detail: response.headers.get('X-Mask-Codes') === '1',
       }));
-      if (check) document.body.hidden = false;
-      else if (timeout) bus?.postMessage(deadline);
+      if (check) {
+        if (timeout && deadline <= Date.now()) return;
+        const wasHidden = document.body.hidden;
+        document.body.hidden = false;
+        if (wasHidden) document.dispatchEvent(new Event('sessionverified'));
+      } else if (timeout) bus?.postMessage(deadline);
     } catch {
       if (!locked && due) {
         clearPage();
         showRetry('暂时无法核对登录状态，已清空本页。请检查网络后重试。', '重新核对', () => location.replace(login));
       }
     } finally {
-      if (check) checking = false;
+      if (check) {
+        checking = false;
+        if (activityWaiting) {
+          activityWaiting = false;
+          if (timeout && !document.body.hidden && Date.now() < deadline) sync();
+        }
+      }
       schedule();
     }
   }
   for (const event of ['pointerdown', 'keydown', 'wheel', 'touchstart']) {
     document.addEventListener(event, e => {
-      if (e.isTrusted && timeout && !pending && !locked && !checking) {
+      if (e.isTrusted && timeout && !pending && !locked && !document.body.hidden) {
         pending = setTimeout(() => {
           pending = null;
           sync();

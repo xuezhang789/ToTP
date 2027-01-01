@@ -144,6 +144,51 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(probe.value.status, 204)
         self.assertTrue(page.is_visible("#loginHistory"))
 
+    def _pause_idle_probe(self):
+        self.client.force_login(self.user)
+        self.client.post(reverse("accounts:privacy"), {"minutes": "1"})
+        page = self.page
+        page.goto(reverse("accounts:devices"))
+        page.evaluate("""() => {
+            const fetch = window.fetch;
+            window.fetch = async (url, options) => {
+                const result = await fetch(url, options);
+                if (options?.body?.get?.('check') === '1') {
+                    window.fetch = fetch;
+                    await new Promise(resolve => window.releaseProbe = resolve);
+                }
+                return result;
+            };
+            window.dispatchEvent(new Event('online'));
+        }""")
+        page.wait_for_function("!!window.releaseProbe")
+
+    def test_interaction_during_a_slow_probe_still_refreshes_activity(self):
+        self._pause_idle_probe()
+        page = self.page
+        touch = reverse("accounts:touch")
+        page.click("#loginHistory h2")
+        with page.expect_response(lambda resp: resp.url.endswith(touch), timeout=3000) as activity:
+            page.evaluate("window.releaseProbe()")
+        self.assertEqual(activity.value.status, 204)
+        self.assertIn("check=0", activity.value.request.post_data)
+
+    def test_idle_deadline_during_a_slow_probe_needs_a_fresh_result(self):
+        self._pause_idle_probe()
+        page = self.page
+        page.evaluate("""() => {
+            const now = Date.now;
+            Date.now = () => now() + 65000;
+            document.dispatchEvent(new Event('visibilitychange'));
+            document.addEventListener('sessionverified', () => sessionStorage.prematureResume = '1');
+        }""")
+        self.assertTrue(page.evaluate("document.body.hidden"))
+        with patch("accounts.privacy.timezone.now", return_value=timezone.now() + timedelta(seconds=65)):
+            page.evaluate("window.releaseProbe()")
+            page.wait_for_url("**/auth/login/**")
+        self.assertIsNone(page.evaluate("sessionStorage.getItem('prematureResume')"))
+        self.assertIn("长时间未操作，已自动锁定", page.inner_text("main"))
+
     def test_default_mask_enabled_elsewhere_hides_codes_during_use(self):
         self.client.force_login(self.user)
         self.client.post(reverse("accounts:privacy"), {"minutes": "1"})
@@ -190,6 +235,14 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
             const viewer = document.querySelector('#tbody').dataset.viewer;
             window.listener = new BroadcastChannel('workspace-' + viewer);
             window.listener.onmessage = event => window.lastDeadline = event.data;
+            const fetch = window.fetch;
+            window.earlyRefresh = false;
+            window.verified = 0;
+            document.addEventListener('sessionverified', () => window.verified++);
+            window.fetch = (url, options) => {
+                if (document.body.hidden && options?.headers?.['X-List-Viewer']) window.earlyRefresh = true;
+                return fetch(url, options);
+            };
         }""")
         self.assertTrue(page.evaluate("document.body.hidden"))
         other = self.context.new_page()
@@ -202,3 +255,5 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
         self.assertIn("check=1", probe.value.request.post_data)
         page.wait_for_selector(".copy-btn:enabled")
         self.assertFalse(page.evaluate("document.body.hidden"))
+        self.assertFalse(page.evaluate("window.earlyRefresh"))
+        self.assertEqual(page.evaluate("window.verified"), 1)

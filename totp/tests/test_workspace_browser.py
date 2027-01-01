@@ -68,16 +68,29 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         other = page.context.new_page()
         self.addCleanup(other.close)
         other.goto(self._absolute_url(reverse("accounts:devices")))
+        other.wait_for_selector("#loginHistory")
+        self.assertEqual(other.get_attribute("script[data-touch]", "data-minutes"), "1")
+        # 先让设备页进入后台，暂停轮询。单独派发一次 visibilitychange
+        # 无法保证可见性发生变化，也无法模拟后台经过旧的空闲期限。
+        other.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
         page.fill("#idleMinutes", "0")
         with page.expect_navigation():
             page.click("#privacySettings button")
+        self.assertEqual(page.get_attribute("script[data-touch]", "data-minutes"), "0")
+        other.bring_to_front()
         with other.expect_response(lambda r: r.url.endswith(reverse("accounts:touch")), timeout=5000) as response:
             other.evaluate("""() => {
                 const now = Date.now;
                 Date.now = () => now() + 61000;
+                delete document.hidden;
                 document.dispatchEvent(new Event('visibilitychange'));
             }""")
         self.assertEqual(response.value.status, 204)
+        self.assertEqual(response.value.headers["x-idle-timeout"], "0")
+        self.assertIn("check=1", response.value.request.post_data)
         other.wait_for_selector("#loginHistory", timeout=5000)
         page.reload()
         page.wait_for_selector("#privacySettings", timeout=5000)

@@ -350,7 +350,7 @@
   // 只在前台核对当前页。空列表同样检查，未变化时不重绘、不打断验证码倒计时。
   function checkList() {
     // 搜索失败后仍要核对上一次显示的结果，避免暂停成员权限和共享状态检查。
-    if (!searchRequest) searchEntries({ sync: true, quiet: true });
+    if (!document.body.hidden && !searchRequest) searchEntries({ sync: true, quiet: true });
   }
   tbody.addEventListener('entriesmissing', checkList);
   window.appPollVisible(syncPage, checkList, tbody.dataset.space.startsWith('team') ? 10000 : 15000);
@@ -363,8 +363,9 @@
     }
     if (syncPending || qInput.value !== qInput.defaultValue) syncPage();
   });
+  document.addEventListener('sessionverified', syncPage);
   function syncPage() {
-    if (document.hidden) return;
+    if (document.hidden || document.body.hidden) return;
     if (searchRequest) {
       if (panel.hasAttribute('aria-busy')) return;
       cancelSearch();
