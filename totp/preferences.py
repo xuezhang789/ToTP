@@ -2,10 +2,10 @@ import sqlite3
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import OperationalError, transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import F, FilteredRelation, Q, Value
 from django.db.models.functions import Coalesce, Lower
-from django.http import HttpResponse, HttpResponseBadRequest
+from django.http import Http404, HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -54,22 +54,102 @@ def back_to_list(request, *, keep_position=False):
     return redirect(reverse("totp:list") + ("?" + params.urlencode() if params else ""))
 
 
+def _check_visible(user, pk):
+    visible = TOTPEntry.objects.for_user(user, by_id=True).select_for_update().only("pk")
+    get_object_or_404(visible, pk=pk)
+
+
+def _matches_previous(previous, row):
+    return previous == (f"{int(row[0])}:{int(row[1])}:{row[2] or ''}" if row else "0:0:")
+
+
+def _write_personal_wal(user, pk, previous, values):
+    """在一条原子语句里检查归属、比较旧值并写入个人偏好。"""
+    with connection.cursor() as cursor:
+        # 仅读取模式。回滚日志下提交还需要等待读者，继续用 IMMEDIATE 排队。
+        cursor.execute("PRAGMA main.journal_mode")
+        if cursor.fetchone()[0] != "wal":
+            return False
+        if not any(values.values()):
+            cursor.execute(
+                """DELETE FROM totp_entrypreference
+                   WHERE user_id=%s AND entry_id=%s
+                     AND entry_id IN (SELECT id FROM totp_totpentry
+                                      WHERE id=%s AND user_id=%s AND team_id IS NULL AND NOT is_deleted)
+                     AND (%s IS NULL OR favorite || ':' || pinned || ':' || COALESCE(NULLIF(rank, 0), '') = %s)""",
+                (user.pk, pk, pk, user.pk, previous, previous),
+            )
+            return cursor.rowcount == 1
+        cursor.execute(
+            """INSERT INTO totp_entrypreference (user_id, entry_id, favorite, pinned, rank)
+               SELECT e.user_id, e.id, %s, %s, %s
+               FROM totp_totpentry e
+               LEFT JOIN totp_entrypreference p ON p.user_id=e.user_id AND p.entry_id=e.id
+               WHERE e.user_id=%s AND e.id=%s AND e.team_id IS NULL AND NOT e.is_deleted
+                 AND (%s IS NULL OR COALESCE(p.favorite, 0) || ':' || COALESCE(p.pinned, 0)
+                      || ':' || COALESCE(NULLIF(p.rank, 0), '') = %s)
+               ON CONFLICT (user_id, entry_id) DO UPDATE SET
+                   favorite=excluded.favorite, pinned=excluded.pinned, rank=excluded.rank""",
+            (values["favorite"], values["pinned"], values["rank"], user.pk, pk, previous, previous),
+        )
+        return cursor.rowcount == 1
+
+
+def _sqlite_save_preference(user, pk, previous, values):
+    """在同一个 IMMEDIATE 事务内完成检查和写入，缩短单写者持锁时间。"""
+    key = (user.pk, pk)
+    with connection.cursor() as cursor:
+        # 等价于个人空间的活动条目查询。团队和共享条目必须走完整的授权查询。
+        cursor.execute(
+            "SELECT 1 FROM totp_totpentry WHERE user_id=%s AND id=%s AND team_id IS NULL AND NOT is_deleted",
+            key,
+        )
+        if cursor.fetchone() is None:
+            _check_visible(user, pk)
+        if previous is not None:
+            cursor.execute(
+                "SELECT favorite, pinned, rank FROM totp_entrypreference WHERE user_id=%s AND entry_id=%s",
+                key,
+            )
+            if not _matches_previous(previous, cursor.fetchone()):
+                return False
+        if any(values.values()):
+            cursor.execute(
+                """INSERT INTO totp_entrypreference (user_id, entry_id, favorite, pinned, rank)
+                   VALUES (%s, %s, %s, %s, %s)
+                   ON CONFLICT (user_id, entry_id) DO UPDATE SET
+                       favorite=excluded.favorite, pinned=excluded.pinned, rank=excluded.rank""",
+                (*key, values["favorite"], values["pinned"], values["rank"]),
+            )
+        else:
+            cursor.execute("DELETE FROM totp_entrypreference WHERE user_id=%s AND entry_id=%s", key)
+    return True
+
+
 def _save_preference(user, pk, previous, values):
-    # 最常用的个人操作只按主键、本人和未删除状态核对。团队及共享条目仍走完整授权。
-    personal = TOTPEntry.objects.filter(pk=pk, user=user, team__isnull=True).select_for_update()
-    prefs = EntryPreference.objects.filter(user=user, entry_id=pk)
+    if pk > 2**63 - 1:
+        raise Http404
+    if connection.vendor == "sqlite" and connection.get_autocommit():
+        try:
+            if _write_personal_wal(user, pk, previous, values):
+                return True
+        except OperationalError as exc:
+            # 已尝试写入时不重放请求。
+            if getattr(exc.__cause__, "sqlite_errorcode", None) == sqlite3.SQLITE_BUSY:
+                return None
+            raise
+    # 未命中（共享条目、旧值不匹配等）时，重新检查完整的当前状态。
     for attempt in range(2):
         started = False
         try:
             with transaction.atomic():
                 started = True
-                if not personal.exists():
-                    visible = TOTPEntry.objects.for_user(user, by_id=True).select_for_update().only("pk")
-                    get_object_or_404(visible, pk=pk)
+                if connection.vendor == "sqlite":
+                    return _sqlite_save_preference(user, pk, previous, values)
+                _check_visible(user, pk)
+                prefs = EntryPreference.objects.filter(user=user, entry_id=pk)
                 if previous is not None:
-                    old = prefs.first()
-                    current = f"{int(old.favorite)}:{int(old.pinned)}:{old.rank or ''}" if old else "0:0:"
-                    if previous != current:
+                    if not _matches_previous(previous, prefs.values_list("favorite", "pinned", "rank").first()):
                         return False
                 if any(values.values()):
                     EntryPreference.objects.bulk_create(

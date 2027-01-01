@@ -1,9 +1,12 @@
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
-from django.db import OperationalError, connection, transaction
-from django.test import Client, TestCase
+from django.db import OperationalError, connection, connections, transaction
+from django.http import Http404
+from django.test import Client, TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
@@ -115,6 +118,8 @@ class EntryPreferenceTests(TestCase):
         self.assertEqual(self.names(**filters, page=2), ["Mail 10", "Mail 11"])
 
     def test_invalid_input_and_trashed_entries_cannot_change_preferences(self):
+        invalid = reverse("totp:preference", args=[2**63])
+        self.assertEqual(self.client.post(invalid, {"favorite": "1"}).status_code, 404)
         entry = self.entry("Example")
         self.preference(entry, favorite="1", rank="1")
         for rank in ("-1", "0", "100000", "2.5", "word", "9" * 200):
@@ -214,10 +219,18 @@ class EntryPreferenceTests(TestCase):
             with self.assertRaises(OperationalError):
                 _save_preference(self.owner, entry.pk, None, values)
             self.assertEqual(begin.call_count, 1)
-        with patch.object(EntryPreference.objects, "bulk_create", side_effect=busy) as write:
+        writes = []
+
+        def fail_write(execute, sql, params, many, context):
+            if sql.startswith(("INSERT ", "UPDATE ")):
+                writes.append(sql)
+                raise busy
+            return execute(sql, params, many, context)
+
+        with connection.execute_wrapper(fail_write):
             with self.assertRaises(OperationalError):
                 _save_preference(self.owner, entry.pk, None, values)
-            self.assertEqual(write.call_count, 1)
+        self.assertEqual(len(writes), 1)
 
     def test_busy_response_includes_retry_hint(self):
         entry = self.entry("Busy")
@@ -226,3 +239,97 @@ class EntryPreferenceTests(TestCase):
         self.assertEqual(response.status_code, 503)
         self.assertEqual(response["Retry-After"], "2")
         self.assertFalse(entry.preferences.exists())
+
+
+class PreferenceRaceTests(TransactionTestCase):
+    def enable_wal(self):
+        if connection.vendor != "sqlite" or connection.is_in_memory_db():
+            self.skipTest("需要 SQLite 文件库")
+
+        def restore():
+            with connection.cursor() as cursor:
+                cursor.execute("PRAGMA journal_mode=DELETE")
+                self.assertEqual(cursor.fetchone(), ("delete",))
+
+        with connection.cursor() as cursor:
+            cursor.execute("PRAGMA journal_mode")
+            if cursor.fetchone() == ("delete",):
+                self.addCleanup(restore)
+            cursor.execute("PRAGMA journal_mode=WAL")
+            self.assertEqual(cursor.fetchone(), ("wal",))
+
+    def test_wal_checks_access_previous_and_does_not_replay_busy_writes(self):
+        self.enable_wal()
+        owner = get_user_model().objects.create_user("owner")
+        other = get_user_model().objects.create_user("other")
+        entry = TOTPEntry.objects.create(user=owner, name="Mail")
+        values = {"favorite": True, "pinned": False, "rank": 9}
+        with CaptureQueriesContext(connection) as queries:
+            self.assertTrue(_save_preference(owner, entry.pk, "0:0:", values))
+        self.assertEqual(sum("INSERT INTO" in q["sql"] for q in queries), 1)
+        self.assertFalse(any("BEGIN" in q["sql"] for q in queries))
+        self.assertFalse(_save_preference(owner, entry.pk, "0:0:", dict(values, rank=5)))
+        self.assertTrue(_save_preference(owner, entry.pk, "1:0:9", dict(values, rank=8)))
+        with self.assertRaises(Http404):
+            _save_preference(other, entry.pk, "0:0:", values)
+        with patch("totp.preferences._write_personal_wal") as write:
+            busy = OperationalError()
+            busy.__cause__ = sqlite3.OperationalError()
+            busy.__cause__.sqlite_errorcode = sqlite3.SQLITE_BUSY
+            write.side_effect = busy
+            self.assertIsNone(_save_preference(owner, entry.pk, "1:0:8", values))
+            write.assert_called_once()
+        TOTPEntry.objects.filter(pk=entry.pk).update(is_deleted=True)
+        with self.assertRaises(Http404):
+            _save_preference(owner, entry.pk, "1:0:8", values)
+        self.assertEqual(entry.preferences.get().rank, 8)
+
+    def test_wal_clear_only_affects_active_personal_entries_with_matching_revision(self):
+        self.enable_wal()
+        owner = get_user_model().objects.create_user("owner")
+        entry = TOTPEntry.objects.create(user=owner, name="Mail")
+        pref = EntryPreference.objects.create(user=owner, entry=entry, pinned=True)
+        clear = {"favorite": False, "pinned": False, "rank": None}
+        self.assertFalse(_save_preference(owner, entry.pk, "0:0:", clear))
+        self.assertTrue(EntryPreference.objects.filter(pk=pref.pk).exists())
+        with CaptureQueriesContext(connection) as queries:
+            self.assertTrue(_save_preference(owner, entry.pk, "0:1:", clear))
+        self.assertFalse(any("BEGIN" in q["sql"] for q in queries))
+        self.assertFalse(entry.preferences.exists())
+        self.assertTrue(_save_preference(owner, entry.pk, "0:0:", clear))
+
+    def test_wal_rechecks_team_grant_on_every_write(self):
+        self.enable_wal()
+        owner = get_user_model().objects.create_user("team_owner")
+        team = Team.objects.create(name="Engineering", owner=owner)
+        membership = team.memberships.create(user=owner, role="owner")
+        entry = TOTPEntry.objects.create(user=owner, name="Team entry", team=team)
+        values = {"favorite": True, "pinned": False, "rank": None}
+        self.assertTrue(_save_preference(owner, entry.pk, "0:0:", values))
+        membership.delete()
+        with self.assertRaises(Http404):
+            _save_preference(owner, entry.pk, "1:0:", dict(values, pinned=True))
+        self.assertFalse(entry.preferences.get().pinned)
+
+    def test_same_original_value_only_allows_one_concurrent_change(self):
+        self.check_concurrent_changes("original")
+        self.enable_wal()
+        self.check_concurrent_changes("wal")
+
+    def check_concurrent_changes(self, username):
+        user = get_user_model().objects.create_user(username)
+        entry = TOTPEntry.objects.create(user=user, name="Two tabs", secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXP"))
+        barrier = Barrier(2)
+
+        def save(rank):
+            try:
+                barrier.wait(timeout=10)
+                values = {"favorite": True, "pinned": False, "rank": rank}
+                return _save_preference(user, entry.pk, "0:0:", values)
+            finally:
+                connections.close_all()
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            results = list(pool.map(save, [1, 2]))
+        self.assertCountEqual(results, [True, False])
+        self.assertEqual(EntryPreference.objects.get(user=user, entry=entry).rank, results.index(True) + 1)
