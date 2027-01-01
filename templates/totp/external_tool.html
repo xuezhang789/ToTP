@@ -12,9 +12,10 @@
 <link rel="stylesheet" href="{% static 'css/generator.css' %}">
 {% endblock %}
 {% block settings %}
-<header class="account-header">
+<header class="account-header quick-header">
     <h1>临时验证码</h1>
     <a href="{% url 'dashboard' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>{% if user.is_authenticated %}返回验证码{% else %}返回首页{% endif %}</a>
+    <p>请按目标网站的要求选择位数和刷新周期。</p>
 </header>
 <div class="settings-grid quick-generator">
     <section class="account-panel" aria-labelledby="quickSettings">
@@ -30,7 +31,7 @@
                     {% include 'accounts/_password_toggle.html' with field_id='secret-input' toggle_label='密钥' only %}
                 </div>
                 <div id="form-alert" class="small d-none" role="alert"></div>
-                <p id="secret-note" class="settings-note"><i class="bi bi-info-circle" aria-hidden="true"></i>密钥会发送至本站服务器计算，不会保存到账号。</p>
+                <p id="secret-note" class="settings-note"><i class="bi bi-shield-lock" aria-hidden="true"></i>密钥会发送至本站服务器计算，不会保存到账号。</p>
             </div>
             <div class="quick-options">
                 <div class="auth-field-wrap">
@@ -68,9 +69,9 @@
                 <button type="button" id="otp-code" dir="ltr" title="点击复制验证码" disabled><span>•••</span><span>•••</span></button>
                 <span class="token-life" role="timer" aria-label="剩余秒数"><span id="otp-remaining">--</span></span>
             </div>
-            <small class="settings-note" id="generated-at">生成后按所选周期自动刷新</small>
+            <small class="settings-note" id="generated-at">生成后每 {{ prefill_period }} 秒自动刷新</small>
         </div>
-        <button class="btn btn-outline-primary" id="copy-btn" type="button" aria-label="复制验证码" aria-describedby="otp-code" disabled>
+        <button class="btn" id="copy-btn" type="button" aria-label="复制验证码" aria-describedby="otp-code" disabled>
             <span class="quick-copy" aria-hidden="true"><i class="bi bi-copy"></i>复制验证码</span>
         </button>
     </section>

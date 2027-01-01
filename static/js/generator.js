@@ -2,6 +2,7 @@
   const form = document.getElementById('totp-form');
   const secretInput = form.elements.secret;
   const defaultDigits = form.elements.digits.value;
+  const defaultPeriod = form.elements.period.value;
   const alertBox = document.getElementById('form-alert');
   const resultCard = document.getElementById('result-card');
   const codeEl = document.getElementById('otp-code');
@@ -46,7 +47,7 @@
     remainEl.textContent = '--';
     resultCard.style.removeProperty('--life');
     resultCard.classList.remove('is-expiring');
-    generatedAtEl.textContent = '生成后按所选周期自动刷新';
+    generatedAtEl.textContent = `生成后每 ${form.elements.period.value} 秒自动刷新`;
     showStatus('等待生成');
     codeEl.disabled = copyBtn.disabled = true;
   }
@@ -76,9 +77,10 @@
 
   form.addEventListener('input', reset);
   form.addEventListener('reset', () => {
-    // reset 事件早于浏览器复位表单，先同步占位位数，并清除预填密钥。
+    // reset 早于浏览器复位表单，先同步占位位数和周期提示，并清除预填密钥。
     secretInput.defaultValue = '';
     form.elements.digits.value = defaultDigits;
+    form.elements.period.value = defaultPeriod;
     reset();
   });
   function resume() {
@@ -164,7 +166,8 @@
       active = true;
       displayCode(data.code);
       codeEl.disabled = copyBtn.disabled = false;
-      generatedAtEl.textContent = '更新于 ' + new Date(data.timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+      const updated = new Date(data.timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false });
+      generatedAtEl.textContent = `更新于 ${updated} · 每 ${data.period} 秒刷新`;
       timer.start(remaining);
       if (remaining <= 5000) showStatus('即将刷新', 'warning');
       else showStatus('自动刷新', 'on');
@@ -201,8 +204,8 @@
       isCurrent: () => !document.hidden && !document.body.hidden && timer.sync(),
       successHtml: '<i class="bi bi-check-lg"></i>已复制',
       failureHtml: '<i class="bi bi-exclamation-circle"></i>复制失败',
-      successClass: 'text-success',
-      failureClass: 'text-danger',
+      successClass: 'is-copied',
+      failureClass: 'is-copy-error',
       toastFailure: '复制失败，请手动复制。',
     }).catch(() => {});
   }

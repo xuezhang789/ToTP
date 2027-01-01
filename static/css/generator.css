@@ -1,93 +1,261 @@
-/* 表单和结果沿用账号设置面板。短屏仍保留可触控的按钮尺寸。 */
+/* 共用账号设置的表单和导航，仅为临时验证码提供独立的双栏工作区。 */
+body:has(.quick-generator) {
+  background:
+    radial-gradient(ellipse at 82% 0, var(--app-tint), transparent 68%),
+    linear-gradient(155deg, var(--app-primary-soft), var(--app-body-bg) 60%);
+}
+main.app-main:has(.quick-generator) {
+  display: flex;
+  flex-direction: column;
+  padding-block: clamp(1.5rem, 4vh, 3.5rem) clamp(2rem, 9vh, 7rem);
+}
 .settings-workspace:has(.quick-generator) {
-  width: min(100%, 74rem);
-  margin-inline: auto;
+  width: min(100%, 82rem);
+  margin: auto;
+  gap: clamp(1.5rem, 3.6vh, 2.5rem);
 }
-.quick-generator { align-items: stretch; }
-@media (min-width: 992px) {
-  .settings-workspace:has(.quick-generator) { padding-block: clamp(.5rem, 4vh, 3.5rem); }
-  .quick-generator { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+@media (min-width: 1101px) {
+  body:has(.guest-nav):has(.quick-generator) :is(.app-navbar-shell, .app-main, .app-footer-shell).container {
+    width: min(86vw, 82rem);
+  }
 }
-.quick-generator :is(.form-select, .btn) { min-height: 46px; }
+.quick-header { display: grid; grid-template-columns: 1fr auto; gap: .5rem 1rem; }
+.quick-header h1 {
+  font-size: clamp(2rem, 3vw, 2.7rem);
+  line-height: 1.25;
+  font-weight: 730;
+  letter-spacing: -.035em;
+}
+.quick-header p {
+  grid-column: 1 / -1;
+  margin: 0;
+  color: var(--app-muted-color);
+  font-size: clamp(.95rem, 1.16vw, 1.08rem);
+}
+.quick-header > a {
+  align-self: center;
+  padding-inline: 1rem;
+  border: 1px solid var(--app-border-strong);
+  background: var(--app-surface);
+}
+.quick-header > a:is(:hover, :focus-visible) { text-decoration: none; border-color: currentColor; }
+
+.quick-generator {
+  --gutter: clamp(1.5rem, 3.1vw, 3rem);
+  --space: clamp(1.4rem, 2vw, 2rem);
+  --control: 3.25rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 0;
+  border-radius: calc(var(--app-radius-xl) + 6px);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-float);
+}
+.settings-workspace .quick-generator .account-panel {
+  padding: var(--gutter);
+  gap: var(--space);
+  border: 0;
+  border-radius: inherit;
+  box-shadow: none;
+}
+.quick-generator .account-panel h2 { font-size: clamp(1.12rem, 1.55vw, 1.32rem); gap: .75rem; }
+.quick-generator h2 > i { width: 2.5rem; font-size: 1.25rem; border-radius: .75rem; }
+.quick-generator .account-panel .auth-form-stack { gap: var(--space); }
+.quick-generator .auth-field-wrap { gap: .55rem; }
+.quick-generator .form-label { font-size: .98rem; }
 .quick-generator .form-label span { color: var(--app-muted-color); font-weight: 400; }
-#secret-note i { margin-right: .4rem; }
+.settings-workspace .quick-generator :is(.btn, .form-select, .form-control) {
+  min-height: var(--control);
+  border-radius: .75rem;
+  font-size: 1rem;
+}
+.quick-generator :is(.form-select, .form-control):not(:focus) {
+  background-color: color-mix(in srgb, var(--app-surface-alt) 46%, var(--app-surface));
+}
+.quick-generator .form-select { cursor: pointer; }
+.quick-generator .access-input:has([aria-invalid="true"]) > i { color: var(--app-danger); }
+#secret-note { display: flex; align-items: baseline; gap: .4rem; }
+#secret-note i { color: var(--team-ink); }
 #form-alert { color: var(--app-danger); }
 .quick-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: .85rem;
+  gap: 1.1rem;
 }
 .quick-actions { margin-top: auto; }
 .quick-actions #refresh-btn { flex: 1 0 auto; }
-.quick-actions [type="reset"] { flex: none; }
-.quick-result { container-type: inline-size; }
+.quick-actions [type="reset"] { flex: none; min-width: 21%; }
+
+/* 右侧面板在深浅主题下均使用蓝底，计时进度直接取自共享计时器。 */
+.quick-generator .quick-result {
+  --result-glow: #168bca;
+  --result-blue: linear-gradient(135deg, #16378e, #194ecc 45%, #102e83);
+  container-type: inline-size;
+  color: #fff;
+  background:
+    url("../img/generator-orbits.svg") center / 100% 100% no-repeat,
+    radial-gradient(ellipse at 105% -10%, var(--result-glow), transparent 52%),
+    radial-gradient(ellipse at 0 110%, rgb(43 102 246 / 58%), transparent 63%),
+    var(--result-blue);
+}
+[data-bs-theme="dark"] .quick-result {
+  --result-glow: #125683;
+  --result-blue: linear-gradient(132deg, #102b63, #153b91 50%, #0e2352);
+}
 .quick-result header, .quick-value, .quick-copy {
   display: flex;
   align-items: center;
   gap: .5rem;
 }
 .quick-result header { flex-wrap: wrap; justify-content: space-between; }
+.quick-result h2 > i { color: inherit; background: rgb(255 255 255 / 14%); }
+#quickStatus {
+  color: #fff;
+  background: rgb(2 22 75 / 28%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  padding: .32rem .75rem;
+  font-size: .85rem;
+}
+#quickStatus::before {
+  content: "";
+  width: .45rem;
+  height: .45rem;
+  border-radius: 50%;
+  background: #b6ccff;
+}
+#quickStatus.is-on::before { background: #62f5d1; }
+#quickStatus.is-warning::before { background: #ffdb8a; }
+#quickStatus.is-error::before { background: #ff9fa4; }
+
 .quick-display {
   flex: 1;
   display: grid;
   align-content: center;
   justify-items: center;
-  gap: 1rem;
-  padding: 1.5rem .5rem;
-  border: 1px solid var(--app-border-color);
-  background:
-    radial-gradient(ellipse at center, var(--app-surface) 12%, transparent 89%),
-    radial-gradient(circle, var(--app-border-strong) .75px, transparent 1px) center / 14px 14px,
-    var(--app-primary-soft);
-  border-radius: var(--app-radius-lg);
+  gap: .5rem;
+  text-align: center;
 }
 .quick-value {
-  justify-content: center;
-  gap: clamp(.6rem, 5cqw, 1.75rem);
-  color: var(--app-primary-dark);
+  --dial: clamp(4.4rem, 18cqw, 6rem);
+  width: 100%;
+  flex-direction: column-reverse;
+  gap: 1.25rem;
 }
+.quick-value .token-life {
+  position: relative;
+  width: var(--dial);
+  height: var(--dial);
+  color: #73f6ec;
+  background: #143eaa;
+  box-shadow: 0 0 0 .65rem rgb(153 218 255 / 8%), 0 0 2.5rem rgb(74 214 255 / 32%);
+}
+.quick-value .token-life::before, .quick-value .token-life::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: conic-gradient(currentColor var(--life, 0%), rgb(255 255 255 / 22%) 0);
+  mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
+}
+.quick-value .token-life::after {
+  inset: -10%;
+  background: repeating-conic-gradient(rgb(255 255 255 / 58%) 0 1.2deg, transparent 1.2deg 6deg);
+}
+.quick-result.is-expiring .token-life { color: #ffdb8a; }
+#otp-remaining {
+  background: none;
+  font: 650 calc(var(--dial) * .31) / 1 var(--app-code-font);
+  color: white;
+}
+#otp-code:disabled + .token-life {
+  background: #123999 url("../brand/shield-dark.svg") center / 50% auto no-repeat;
+}
+#otp-code:disabled + .token-life::before { background: linear-gradient(115deg, #fff, #70e9ff); }
+#otp-code:disabled + .token-life #otp-remaining { visibility: hidden; }
 #otp-code {
   display: inline-flex;
-  min-height: 44px;
   align-items: center;
+  min-height: 44px;
   padding: 0;
   background: transparent;
-  border: none;
+  border: 0;
   border-radius: var(--app-radius-md);
   color: inherit;
   gap: .32em;
-  font-family: var(--app-code-font);
-  font-size: min(3.4rem, 11cqw);
-  line-height: 1.2;
-  font-weight: 700;
-  letter-spacing: .055em;
-  user-select: all;
+  font: 700 min(4.9rem, 16cqw) / 1.1 var(--app-code-font);
+  letter-spacing: .04em;
   font-variant-numeric: tabular-nums;
+  user-select: all;
 }
-#otp-code:enabled:hover { color: var(--app-primary); }
-.quick-value .token-life { width: 3rem; height: 3rem; font-size: 1rem; }
-.quick-result:has(#copy-btn:disabled) :is(.quick-value, .token-life) { color: var(--app-muted-color-soft); }
-.quick-result #copy-btn:disabled {
-  color: var(--app-muted-color-soft);
-  background: var(--app-surface-alt);
-  border-color: var(--app-border-color);
+#otp-code:disabled { color: #dfebff; opacity: 1; }
+#otp-code:enabled:hover { color: #b8ffff; }
+.quick-result :is(#otp-code, #copy-btn):focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
+#generated-at { color: #e2ecff; font-size: .96rem; }
+#copy-btn {
+  background: #fff;
+  color: #1446ba;
+  border: 1px solid transparent;
+  box-shadow: 0 .4rem 1.1rem rgb(4 26 93 / 19%);
+}
+#copy-btn:disabled {
+  color: #e2ecff;
+  background: rgb(255 255 255 / 10%);
+  border-color: rgb(255 255 255 / 26%);
+  box-shadow: none;
   opacity: 1;
 }
-.quick-result #copy-btn:is(:hover, :active) .quick-copy { color: inherit !important; }
-@container (max-width: 20rem) {
-  .quick-value .token-life { width: 2.4rem; height: 2.4rem; font-size: .85rem; }
-  .quick-result .settings-note { font-size: .82rem; }
+#copy-btn:enabled:hover { background: #ecf4ff; }
+#copy-btn:active { background: #daeaff; }
+#copy-btn .is-copied { color: #126e54; }
+#copy-btn .is-copy-error { color: #b72536; }
+
+@media (min-width: 900px) and (max-height: 825px) {
+  main.app-main:has(.quick-generator) { padding-block: 1.25rem 2rem; }
+  .settings-workspace:has(.quick-generator) { gap: 1.3rem; }
+  .quick-generator { --gutter: clamp(1.5rem, 2.5vw, 2.25rem); --space: 1.4rem; }
 }
-@media (max-width: 991.98px) {
-  .quick-display { gap: .55rem; padding-block: 1.25rem; }
+@media (max-width: 899.98px) {
+  main.app-main:has(.quick-generator) { padding-block: 1.25rem; }
+  .settings-workspace:has(.quick-generator) { width: min(100%, 38rem); gap: 1.2rem; }
+  .quick-generator {
+    --gutter: clamp(1rem, 5vw, 1.75rem);
+    --space: 1rem;
+    --control: 3rem;
+    grid-template-columns: minmax(0, 1fr);
+    border-radius: var(--app-radius-xl);
+  }
+  .quick-value {
+    --dial: clamp(2.75rem, 15cqw, 4rem);
+    flex-direction: row;
+    justify-content: center;
+    gap: 6cqw;
+    margin-block: .5rem;
+  }
+  #otp-code { font-size: min(4.2rem, 12.7cqw); }
 }
 @media (max-width: 575.98px) {
+  .quick-header { gap: .25rem .5rem; }
+  .quick-header h1 { font-size: 1.65rem; }
+  .quick-header p, #generated-at { font-size: .86rem; }
+  .quick-header > a { padding-inline: .25rem; border-color: transparent; background: none; }
+  .quick-generator { --space: .92rem; --control: 2.9rem; }
+  .quick-generator .account-panel h2 { font-size: 1.07rem; gap: .55rem; }
+  .quick-generator h2 > i { width: 2rem; font-size: 1.05rem; border-radius: .6rem; }
+  .quick-generator .auth-field-wrap { gap: .4rem; }
+  .quick-generator .form-label { font-size: .92rem; }
+  .quick-options { gap: .75rem; }
+  .quick-actions { gap: .55rem; }
+  .settings-workspace .quick-actions .btn { padding-inline: .7rem; }
+  #quickStatus { font-size: .78rem; padding: .22rem .5rem; }
   #secret-note { font-size: .82rem; line-height: 1.5; }
-  .quick-generator .account-panel { gap: .8rem; }
-  .quick-options { gap: .65rem; }
 }
-@media (max-height: 700px) and (max-width: 991.98px) {
-  .settings-workspace .quick-generator :is(.account-panel, .auth-form-stack) { gap: .65rem; }
-  .quick-generator .account-panel { padding-block: .85rem; }
-  .quick-display { padding-block: .75rem; }
+@media (max-height: 720px) {
+  main.app-main:has(.quick-generator) { padding-block: 1rem; }
+  .settings-workspace:has(.quick-generator) { gap: 1rem; }
+  .quick-generator { --space: .85rem; --gutter: clamp(.94rem, 2.5vw, 2rem); --control: 2.85rem; }
+  .quick-value { margin-block: 0; }
+}
+@media (forced-colors: active) {
+  .quick-generator .account-panel, #quickStatus { border: 1px solid CanvasText; }
+  #otp-code:disabled + .token-life { display: none; }
 }

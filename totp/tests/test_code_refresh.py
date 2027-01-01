@@ -111,6 +111,45 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
         self.assertEqual(page.get_attribute("#refreshStatus", "data-state"), "ok")
 
     @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_quick_tool_fits_eight_digits_and_three_digit_timer(self):
+        page = self.page
+        page.route("**" + reverse("totp:external_totp"), lambda route: route.fulfill(json={
+            "ok": True, "digits": 8, "period": 120, "code": "01234567",
+            "timestamp": 1700000000, "remaining_ms": 119000,
+        }))
+        url = reverse("totp:external_totp_tool", query={"digits": 8, "period": 120})
+        for width in (1440, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                page.goto(url)
+                self.assertEqual(page.text_content("#otp-code"), "•" * 8)
+                self.assertTrue(page.is_disabled("#copy-btn"))
+                page.fill("#secret-input", "TESTINPUT")
+                page.click("#refresh-btn")
+                page.wait_for_selector("#copy-btn:enabled")
+                self.assertTrue(page.is_visible("#otp-code"))
+                self.assertTrue(page.is_visible("#otp-remaining"))
+                self.assertEqual(page.text_content("#otp-code"), "01234567")
+                self.assertRegex(page.text_content("#otp-remaining"), r"^\d{3}$")
+                self.assertTrue(page.locator(".quick-display").evaluate("""display => {
+                    const code = display.querySelector('#otp-code').getBoundingClientRect();
+                    const timer = display.querySelector('.token-life').getBoundingClientRect();
+                    return document.documentElement.scrollWidth <= innerWidth
+                        && display.scrollWidth <= display.clientWidth
+                        && (code.right <= timer.left || timer.right <= code.left
+                            || code.bottom <= timer.top || timer.bottom <= code.top);
+                }"""))
+                page.click("#copy-btn")
+                self.assertEqual(page.evaluate("window.__copiedText"), "01234567")
+                page.select_option("#period-input", "90")
+                self.assertIn("90 秒", page.inner_text("#generated-at"))
+                self.assertTrue(page.is_disabled("#copy-btn"))
+                page.click("#totp-form button[type=reset]")
+                self.assertEqual(page.text_content("#otp-code"), "•" * 8)
+                self.assertIn("120 秒", page.inner_text("#generated-at"))
+                self.assertTrue(page.is_disabled("#copy-btn"))
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
     def test_quick_tool_reconnects_only_while_active_and_ignores_old_feedback(self):
         page = self.page
         calls = []
