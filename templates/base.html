@@ -35,9 +35,10 @@
     {% block head %}{% endblock %}
 </head>
 <body{% if welcome %} class="landing"{% endif %}>
+<a href="#appMain" class="app-skip-link">跳到主要内容</a>
 <div class="app-nav-progress" id="appNavProgress" aria-hidden="true"></div>
 {% include 'navbar.html' %}
-<main class="app-main container">
+<main class="app-main container" id="appMain" tabindex="-1">
     {% block messages %}{% include 'messages.html' %}{% endblock %}
     {% block content %}{% endblock %}
 </main>

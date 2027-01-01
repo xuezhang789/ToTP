@@ -26,6 +26,10 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         page.fill("#q", "GitHub")
         page.click("#themeToggle")
         self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "dark")
+        self.assertFalse(page.evaluate("""() => ['.app-navbar', '.space-picker a'].some(selector =>
+            document.querySelector(selector).getAnimations().some(animation =>
+                animation.transitionProperty === 'background-color'))"""))
+        page.wait_for_function("!document.documentElement.hasAttribute('data-theme-sync')")
         self.assertEqual(page.input_value("#q"), "GitHub")
         self.assertTrue(page.is_hidden("#nav"))
         self.assertTrue(page.is_visible(".copy-btn"))

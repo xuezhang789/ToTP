@@ -2,7 +2,6 @@
 .landing { --inner: var(--app-layout-width); margin: 0; background: var(--app-surface); }
 .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
 .landing :is(h1, h2, p, ul, ol) { margin: 0; padding: 0; }
-.landing [hidden] { display: none; }
 .landing a { text-decoration: none; }
 .landing .container { margin-inline: auto; }
 .landing .app-navbar-shell { display: flex; flex-wrap: wrap; }

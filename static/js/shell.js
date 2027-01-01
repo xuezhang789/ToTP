@@ -104,7 +104,10 @@
     return Boolean(target && target !== '_self');
   }
 
+  let linkTimeout;
+
   function resetNavBusyState() {
+    clearTimeout(linkTimeout);
     const body = document.body;
     const main = document.querySelector('main.app-main');
     const progress = document.getElementById('appNavProgress');
@@ -162,6 +165,12 @@
   }
 
   function markNavBusy(trigger) {
+    // 导航被浏览器取消或服务端返回 204 时，不会触发 pageshow。
+    // 仅回收普通链接的进度反馈，表单继续由提交逻辑防止重复操作。
+    clearTimeout(linkTimeout);
+    if (trigger instanceof HTMLAnchorElement) {
+      linkTimeout = setTimeout(resetNavBusyState, 15000);
+    }
     const body = document.body;
     const main = document.querySelector('main.app-main');
     const progress = document.getElementById('appNavProgress');

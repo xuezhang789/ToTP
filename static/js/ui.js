@@ -11,10 +11,21 @@
   };
 
   const navMenu = document.querySelector('.app-navbar-collapse');
-  if (navMenu && window.bootstrap?.Collapse) {
+  if (navMenu) {
     const nav = navMenu.closest('nav');
     const toggle = nav.querySelector('.app-navbar-toggler');
-    const menu = window.bootstrap.Collapse.getOrCreateInstance(navMenu, { toggle: false });
+    // 外部组件加载失败时，窄屏用户仍可进入设置、切换空间和退出。
+    function localMenu() {
+      function expand(open) {
+        if (navMenu.classList.contains('show') === open) return;
+        navMenu.classList.toggle('show', open);
+        toggle.setAttribute('aria-expanded', String(open));
+        navMenu.dispatchEvent(new Event(open ? 'shown.bs.collapse' : 'hidden.bs.collapse'));
+      }
+      toggle.addEventListener('click', () => expand(!navMenu.classList.contains('show')));
+      return { show: () => expand(true), hide: () => expand(false) };
+    }
+    const menu = window.bootstrap?.Collapse?.getOrCreateInstance(navMenu, { toggle: false }) || localMenu();
     const desktop = window.matchMedia('(min-width: 992px)');
     const focusFirst = () => navMenu.querySelector('a')?.focus();
     toggle.addEventListener('keydown', event => {

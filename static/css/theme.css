@@ -37,6 +37,9 @@
   border: none;
 }
 
+/* 外部样式不可用时，也不要将隐藏的对话框内容混入正文。 */
+:where(.modal[aria-hidden="true"]:not(.show)) { display: none; }
+
 .modal {
   --bs-modal-width: min(40rem, calc(100vw - 2rem));
 }
@@ -506,7 +509,6 @@ textarea.form-control {
   align-items: center;
 }
 
-.auth-social-shell [hidden] { display: none; }
 .auth-social-shell .text-danger { color: var(--app-danger) !important; }
 .auth-social-shell [role="status"]:empty { display: none; }
 .auth-social-shell [aria-busy="true"] { opacity: .6; }
@@ -514,7 +516,6 @@ textarea.form-control {
 #password, #googleLogin { scroll-margin-top: 5rem; }
 
 .auth-field-wrap, .auth-form-stack { grid-template-columns: minmax(0, 1fr); }
-.auth-field-wrap[hidden] { display: none; }
 .access-input { position: relative; display: flex; align-items: center; }
 .access-input > i {
   position: absolute;
@@ -568,6 +569,5 @@ textarea.form-control {
 .token-panel button:focus-visible,
 .form-select:focus-visible { outline: 2px solid var(--app-primary); }
 
-.modal button[hidden] { display: none; }
 .modal-body { overflow-wrap: anywhere; }
 #appConfirmMessage { overflow-wrap: anywhere; }

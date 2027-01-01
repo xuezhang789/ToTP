@@ -109,7 +109,7 @@
 .modal .form-select { text-overflow: ellipsis; }
 .modal .form-text { font-size: .84rem; line-height: 1.55; color: var(--app-muted-color); }
 .modal .form-text:empty { display: none; }
-.modal :is([hidden], .d-none) { display: none !important; }
+.modal .d-none { display: none !important; }
 .code-actions .dropdown-item { gap: .7rem; }
 .code-actions .dropdown-item > i { color: var(--app-muted-color); }
 .token-table .is-open .token-manage {

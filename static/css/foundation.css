@@ -100,6 +100,30 @@ iframe {
   border: 0;
 }
 
+/* 即使外部样式加载失败，按钮、网格等组件也不能覆盖原生隐藏状态。 */
+[hidden]:not([hidden="until-found"]) { display: none !important; }
+
+:root[data-theme-sync] :is(.app-navbar, a, button, label, input, select, textarea) {
+  transition: none !important;
+}
+
+.app-skip-link {
+  position: fixed;
+  z-index: 1091;
+  inset: calc(var(--app-safe-top) + .75rem) auto auto calc(var(--app-safe-left) + .75rem);
+  transform: translateY(calc(-100% - var(--app-safe-top) - 2rem));
+  padding: .65rem 1rem;
+  border-radius: var(--app-radius-md);
+  color: var(--app-text-color);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-float);
+  font-weight: 600;
+}
+
+.app-skip-link:focus {
+  transform: none;
+}
+
 .app-nav-progress {
   position: fixed;
   inset: 0 0 auto 0;
@@ -297,6 +321,7 @@ a:where(:hover, :focus) {
 .app-navbar-toggler[aria-expanded="true"] { background: var(--app-primary-soft); }
 
 @media (max-width: 991.98px) {
+  .app-navbar-collapse.collapse:not(.show) { display: none; }
   .app-navbar-shell > .theme-toggle { margin-left: auto; }
   .app-navbar-toggler { order: 1; }
   .app-navbar-collapse {
@@ -412,6 +437,7 @@ a:where(:hover, :focus) {
 
 main.app-main {
   flex: 1 0 auto;
+  scroll-margin-top: var(--app-nav-height);
   padding-block: clamp(1.5rem, 2vw, 2.75rem);
   padding-inline: 0;
   min-width: 0;

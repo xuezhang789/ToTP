@@ -5,10 +5,19 @@
     const system = window.matchMedia('(prefers-color-scheme: dark)');
     const root = document.documentElement;
     const tint = document.querySelector('meta[name="theme-color"]');
-    let button, preference;
+    let button, preference, themeFrame;
     function apply() {
         const dark = preference ? preference === 'dark' : system.matches;
-        root.dataset.bsTheme = dark ? 'dark' : 'light';
+        const theme = dark ? 'dark' : 'light';
+        if (root.dataset.bsTheme && root.dataset.bsTheme !== theme) {
+            // 切换时文字和背景一起换色，绘制完成后恢复悬停反馈。
+            root.setAttribute('data-theme-sync', '');
+            cancelAnimationFrame(themeFrame);
+            themeFrame = requestAnimationFrame(() => {
+                themeFrame = requestAnimationFrame(() => root.removeAttribute('data-theme-sync'));
+            });
+        }
+        root.dataset.bsTheme = theme;
         tint.content = dark ? '#0b1426' : '#f3f7fc';
         if (!button) return;
         button.setAttribute('aria-pressed', String(dark));
