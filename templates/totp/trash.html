@@ -106,7 +106,7 @@
                     <td class="trash-name">
                         <div class="token-identity">
                             <span class="token-initial" aria-hidden="true">{{ e.name|slice:":1"|upper }}</span>
-                            <strong class="entry-name">{{ e.name }}</strong>
+                            <strong class="entry-name"{% if e.service %} data-service="{{ e.service }}"{% endif %}>{{ e.name }}</strong>
                         </div>
                     </td>
                     <td class="trash-owner" id="trashOwner{{ e.pk }}">

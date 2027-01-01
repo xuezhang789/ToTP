@@ -898,7 +898,8 @@ def trash_view(request):
     filters = _trash_filters(request.GET)
     teams = [m for m in _team_memberships_for_user(request.user) if m.can_manage_entries] if space == "team" else []
     entry_qs = _trash_entries(request.user, space, team_id, filters).select_related("group", "team", "asset").only(
-        "name", "is_deleted", "deleted_at", "group__name", "team__name", "asset__name", "asset__access", "asset__updated_at",
+        "name", "service", "is_deleted", "deleted_at", "group__name", "team__name",
+        "asset__name", "asset__access", "asset__updated_at",
     )
     paginator = Paginator(entry_qs, 15)
     page_number = request.GET.get("page")
@@ -909,7 +910,7 @@ def trash_view(request):
         entry.days_left = entry.recycle_remaining_days
         entry.expires_at = entry.deleted_at + TOTPEntry.TRASH_RETENTION if entry.deleted_at else None
         rows.append((
-            entry.trash_version, entry.days_left,
+            entry.trash_version, entry.days_left, entry.service,
             entry.team and entry.team.name, entry.asset and entry.asset.name, entry.group and entry.group.name,
         ))
     access = _page_revision(request.user.pk, request.user.has_usable_password(), space, team_id, [(m.team_id, m.team.name) for m in teams])

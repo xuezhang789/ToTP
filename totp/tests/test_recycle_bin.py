@@ -4,7 +4,9 @@ from unittest.mock import patch
 from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
@@ -245,6 +247,37 @@ class RecycleBinTests(TestCase):
             user=self.user, name=name, secret_encrypted=self.secret,
             is_deleted=True, deleted_at=timezone.now() - age, **fields,
         )
+
+    def test_trash_icons_use_scoped_service_names_without_per_row_queries(self):
+        team = Team.objects.create(owner=self.user, name="Work")
+        team.memberships.create(user=self.user, role="owner")
+        personal = self._trashed("个人邮箱", service="Gmail", account="personal@example.org")
+        personal.shared_teams.add(team)
+        self._trashed("旧账号")
+        self._trashed("研发账号", team=team, service="GitLab", notes="内部说明")
+        self._trashed("另一个账号", team=team)
+        url = reverse("totp:trash")
+        for space, service in (("personal", "Gmail"), ("team", "GitLab")):
+            with self.subTest(space=space):
+                with CaptureQueriesContext(connection) as queries:
+                    result = self.client.get(url, {"space": space})
+                reads = [q["sql"] for q in queries if '"totp_totpentry"."service"' in q["sql"]]
+                self.assertEqual(len(reads), 1)
+                self.assertContains(result, 'data-service="', count=1)
+                self.assertContains(result, f'data-service="{service}"')
+                self.assertNotContains(result, "personal@example.org")
+                self.assertNotContains(result, "内部说明")
+                self.assertNotContains(result, self.secret)
+
+    def test_trash_sync_detects_service_change_without_returning_details(self):
+        entry = self._trashed("我的邮箱", service="Gmail")
+        url = reverse("totp:trash")
+        revision = self.client.get(url).context["revision"]
+        TOTPEntry.all_objects.filter(pk=entry.pk).update(service="Outlook")
+        sync = self.client.get(url, HTTP_X_REQUESTED_WITH="trash-sync", HTTP_X_TRASH_REVISION=revision)
+        self.assertEqual(sync.status_code, 204)
+        self.assertNotEqual(sync["X-Trash-Revision"], revision)
+        self.assertNotIn("Outlook", str(sync.headers))
 
     def test_search_matches_names_and_assignments_but_not_account_details(self):
         group = Group.objects.create(user=self.user, name="财务")
