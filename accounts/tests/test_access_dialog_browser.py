@@ -115,6 +115,16 @@ class AccessDialogBrowserTests(BrowserLiveServerTestCase):
             page.wait_for_url(f"**{path}?**")
             self.assertEqual(page.input_value('main input[name="next"]'), target)
 
+    @override_settings(EMAIL_HOST="", EMAIL_BACKEND="django.core.mail.backends.smtp.EmailBackend")
+    def test_forgot_password_keeps_destination_when_switching_back_or_using_recovery_code(self):
+        page = self.page
+        target = reverse("totp:list", query={"space": "team:5", "q": "工作 + 邮箱"})
+        page.goto(reverse("accounts:login", query={"next": target}))
+        for view in ("login", "recovery_login"):
+            page.locator(f'main a[href^="{reverse("accounts:password_reset")}"]').click()
+            page.locator(f'main a[href^="{reverse("accounts:" + view)}"]').click()
+            self.assertEqual(page.input_value('main input[name="next"]'), target)
+
     def test_recovery_code_is_masked_again_before_verification(self):
         page = self.page
         page.set_viewport_size({"width": 360, "height": 740})

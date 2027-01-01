@@ -22,7 +22,9 @@ main.app-main:has(.access-page) {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
 }
-.access-art, .access-page [hidden], .access-header .brand-dial { display: none; }
+.access-art, .access-header .brand-dial { display: none; }
+/* 第三方样式加载失败时，也只显示当前登录步骤可用的链接和按钮。 */
+.access-page [hidden] { display: none !important; }
 body:has(.access-art) {
   background:
     radial-gradient(ellipse at 26% 42%, var(--access-horizon) 12%, transparent 64%),

@@ -2,7 +2,7 @@ import re
 from datetime import datetime, timedelta
 from smtplib import SMTPRecipientsRefused
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from django.contrib.auth import get_user_model
 from django.contrib.auth.tokens import default_token_generator
@@ -35,6 +35,28 @@ class PasswordResetTests(TestCase):
         self.assertIn("totp.pro", mail.outbox[-1].subject)
         self.assertIn("totp.pro", mail.outbox[-1].body)
         return urlsplit(re.search(r"https?://\S+", mail.outbox[-1].body).group())
+
+    def test_reset_steps_preserve_return_page_without_adding_it_to_mail(self):
+        target = reverse("totp:list", query={"space": "team:7", "q": "工作 + 邮箱"})
+        start = reverse("accounts:password_reset", query={"next": target})
+        back = f'{reverse("accounts:login")}?next={quote(target)}'
+        self.assertContains(self.client.get(start), f'href="{back}"')
+        self.assertContains(self.client.post(start, {"email": "invalid"}), f'href="{back}"')
+        sent = self.client.post(start, {"email": self.user.email}, follow=True)
+        self.assertRedirects(sent, reverse("accounts:password_reset_done", query={"next": target}))
+        self.assertContains(sent, f'href="{self.start}?next={quote(target)}"')
+        self.assertContains(sent, f'href="{back}"')
+        link = urlsplit(re.search(r"https?://\S+", mail.outbox[-1].body).group())
+        self.assertEqual(link.query, "")
+        self.assertEqual(resolve(link.path).view_name, "accounts:password_reset_confirm")
+
+    def test_reset_does_not_propagate_private_or_retired_destinations(self):
+        for path in (self.start, self.sent):
+            for target in ("/auth/profile/", "/s/private-value/", "https://example.org/"):
+                with self.subTest(path=path, target=target):
+                    response = self.client.get(path, {"next": target})
+                    self.assertFalse(response.context["next"])
+                    self.assertNotContains(response, "?next=" + quote(target))
 
     def test_reset_single_use_password_validation_and_session_invalidation(self):
         other_device = Client()

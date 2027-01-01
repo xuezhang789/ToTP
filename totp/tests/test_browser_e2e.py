@@ -1949,6 +1949,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.page.route("https://accounts.google.com/gsi/client", lambda route: route.abort())
         self.page.goto(self._absolute_url(reverse("accounts:login")))
         self.page.locator("#googleRetry").wait_for()
+        self.assertTrue(self.page.locator("#googlePasswordLogin").is_hidden())
         self.page.fill("#loginUsername", "fallback")
         self.page.fill("#loginPassword", "StrongPass123!")
         self.page.locator("#password-toggle").click()
@@ -1956,6 +1957,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self._mock_google_sdk()
         self.page.locator("#googleRetry").click()
         self.page.locator("#googleButton button").wait_for()
+        self.assertTrue(self.page.locator("#googleRetry").is_hidden())
         with self.page.expect_navigation(wait_until="domcontentloaded"):
             self.page.locator("form button[type='submit']").click()
             self._slide(self.page)

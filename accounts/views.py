@@ -295,16 +295,19 @@ def password_reset(request):
     """只向已登记的密码账号发送重置链接，所有有效邮箱使用相同响应。"""
     form = RecoveryForm(request.POST if request.method == "POST" else None)
     available = mail_available()
+    # 仅在当前浏览器的找回步骤之间保留返回页，不写入邮件或重置凭据。
+    nxt = next_url(request, fallback="")
+    context = {"form": form, "available": available, "next": nxt}
     if available and request.method == "POST" and not captcha.consume(
         request, "password_reset", request.POST.get("captcha_ticket")
     ):
         form.add_error(None, captcha.REQUIRED)
-        return render(request, "accounts/password_reset.html", {"form": form, "available": True}, status=400)
+        return render(request, "accounts/password_reset.html", context, status=400)
     if available and request.method == "POST" and form.is_valid():
         email = form.cleaned_data["email"].casefold()
         if not _rate_limit_allow(f"auth:reset:ip:{client_ip(request)}", limit=10, window_seconds=900):
             form.add_error(None, "请求过于频繁，请 15 分钟后再试。")
-            return render(request, "accounts/password_reset.html", {"form": form, "available": True}, status=429)
+            return render(request, "accounts/password_reset.html", context, status=429)
         key = "auth:reset:email:" + sha256(email.encode()).hexdigest()
         if _rate_limit_allow(key, limit=3, window_seconds=900):
             form.save(
@@ -314,14 +317,14 @@ def password_reset(request):
                 subject_template_name="accounts/password_reset_subject.txt",
                 email_template_name="accounts/password_reset_email.txt",
             )
-        return redirect("accounts:password_reset_done")
-    return render(request, "accounts/password_reset.html", {"form": form, "available": available})
+        return redirect(reverse("accounts:password_reset_done", query={"next": nxt} if nxt else None))
+    return render(request, "accounts/password_reset.html", context)
 
 
 @never_cache
 @require_http_methods(["GET"])
 def password_reset_done(request):
-    return render(request, "accounts/password_reset.html", {"sent": True})
+    return render(request, "accounts/password_reset.html", {"sent": True, "next": next_url(request, fallback="")})
 
 
 class ResetPasswordConfirm(PasswordResetConfirmView):

@@ -18,7 +18,7 @@
 <div class="auth-field-wrap">
     <div class="access-label-row">
         <label class="form-label" for="loginPassword">密码</label>
-        <a class="small" href="{% url 'accounts:password_reset' %}">忘记密码？</a>
+        <a class="small" href="{% url 'accounts:password_reset' %}{% if next and next != '/' %}?next={{ next|urlencode }}{% endif %}">忘记密码？</a>
     </div>
     <div class="access-input">
         <i class="bi bi-lock" aria-hidden="true"></i>

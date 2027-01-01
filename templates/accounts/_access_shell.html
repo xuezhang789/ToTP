@@ -28,7 +28,7 @@
         {% include 'messages.html' %}
         {% block panel %}{% endblock %}
         <footer class="auth-panel-foot">
-            {% block switch %}<a href="{% url 'accounts:login' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>{% endblock %}
+            {% block switch %}<a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>{% endblock %}
         </footer>
     </section>
 </div>
