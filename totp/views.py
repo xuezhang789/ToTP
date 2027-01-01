@@ -37,7 +37,7 @@ from .models import (
     log_entry_audit,
     log_team_audit,
 )
-from .preferences import back_to_list, personal_order
+from .preferences import back_to_list, personal_order, with_preferences
 from .querysets import creator_links, entries_queryset_for_list, personal_page, team_page
 from .utils import (
     encrypt_str,
@@ -287,7 +287,7 @@ def list_view(request):
         category_id = str(int(category_id))
     group_id = "" if selected_team else category_id
     asset_id = category_id if selected_team else ""
-    entry_qs, groups = entries_queryset_for_list(
+    filters = dict(
         user=request.user,
         selected_team=selected_team,
         can_manage=can_manage,
@@ -296,6 +296,7 @@ def list_view(request):
         group_id=group_id,
         asset_id=asset_id,
     )
+    entry_qs, groups = entries_queryset_for_list(**filters)
     available_team_assets = []
     if selected_team is not None:
         available_team_assets = list(
@@ -316,13 +317,21 @@ def list_view(request):
 
     ordered, sort_mode, favorites = personal_order(request, entry_qs)
     number = request.GET.get("page")
-    if space == "personal":
+    if space == "personal" and q and not favorites and sort_mode == "new":
+        # 模糊搜索只执行一次匹配。窗口中不传输备注等详情，限制排序所用的临时空间。
+        page_obj = team_page(ordered, number, per_page=10, details=ordered)
+    elif space == "personal":
         page_obj = personal_page(
             entry_qs, ordered, number, user=request.user, favorites=favorites, per_page=10,
             newest=sort_mode == "new" and not q and not group_id,
         )
-    else:
+    elif q or asset_id or favorites:
         page_obj = team_page(ordered, number, per_page=10)
+    else:
+        details, _ = entries_queryset_for_list(**filters, by_id=True)
+        page_obj = team_page(
+            ordered, number, per_page=10, details=with_preferences(details, request.user, favorites),
+        )
     paginator = page_obj.paginator
     if space == "personal" and writable:
         # 个人列表仅需共享目标 ID。直接读取当前页的关联表，不实例化团队和逐行的关联管理器。

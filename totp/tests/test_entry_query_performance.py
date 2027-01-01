@@ -21,6 +21,44 @@ class EntryQueryTests(TestCase):
         cls.team = Team.objects.create(owner=cls.other, name="Engineering")
         cls.team.memberships.create(user=cls.user, role="member")
 
+    def test_deep_pages_keep_pinned_boundary_and_partial_last_page(self):
+        instant = timezone.now()
+        rows = TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.user, name=f"Deep-{i}", created_at=instant) for i in range(533)
+        ])
+        self.client.force_login(self.user)
+        for n in (0, 3, 507, 533):
+            EntryPreference.objects.all().delete()
+            EntryPreference.objects.bulk_create([
+                EntryPreference(user=self.user, entry=e, pinned=True) for e in rows[:n]
+            ])
+            expected = rows[:n][::-1] + rows[n:][::-1]
+            for number in (50, 51, 53, 54, 999):
+                with self.subTest(pinned=n, page=number):
+                    response = self.client.get(reverse("totp:list"), {"page": number})
+                    page = response.context["page_obj"]
+                    start = (min(54, number) - 1) * 10
+                    self.assertEqual(page.paginator.count, len(rows))
+                    self.assertEqual(list(page), expected[start:start + 10])
+
+    def test_team_and_search_pages_sort_only_ids_before_loading_details(self):
+        self.client.force_login(self.user)
+        for space, team, q in (("personal", None, "Mail"), ("teams", self.team, ""), (f"team:{self.team.pk}", self.team, "")):
+            if not space.startswith("team:"):
+                items = TOTPEntry.objects.bulk_create([
+                    TOTPEntry(user=self.user, team=team, name=f"Mail {i:02d}") for i in range(24)
+                ])
+                EntryPreference.objects.create(user=self.user, entry=items[0], pinned=True)
+            with self.subTest(space=space), CaptureQueriesContext(connection) as queries:
+                response = self.client.get(reverse("totp:list"), {"space": space, "q": q, "page": 2})
+            page = response.context["page_obj"]
+            self.assertEqual(list(page), items[::-1][9:19])
+            self.assertEqual(page.paginator.count, 24)
+            windows = [q["sql"] for q in queries if "OVER (" in q["sql"]]
+            self.assertEqual(len(windows), 1)
+            self.assertNotIn('"notes"', windows[0])
+            self.assertNotIn('"secret_encrypted"', windows[0])
+
     def test_personal_refresh_uses_primary_key_order_and_returns_requested_rows_only(self):
         from totp.utils import encrypt_str
 

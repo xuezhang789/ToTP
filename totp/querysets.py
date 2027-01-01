@@ -13,8 +13,8 @@ def creator_links(user):
     return OneTimeLink.objects.filter(Exists(entries), created_by=user)
 
 
-def team_page(queryset, number, *, per_page):
-    """用同一次查询获取团队列表及总数，避免翻页和后台同步重复执行筛选。"""
+def team_page(queryset, number, *, per_page, details=None):
+    """窗口查询合并筛选和统计。宽表可单独按当前页 ID 加载详情。"""
     # 仅用于每个对象恰好一行的查询。窗口计数在 DISTINCT 去重前执行。
     paginator = Paginator(queryset, per_page)
     try:
@@ -24,11 +24,18 @@ def team_page(queryset, number, *, per_page):
     start = (page - 1) * paginator.per_page
     if start < 0 or start >= 2**63:
         return paginator.get_page(number)
-    rows = list(queryset.annotate(result_count=Window(Count("*")))[start:start + per_page])
+    window = queryset.annotate(result_count=Window(Count("*")))
+    if details is not None:
+        window = window.values_list("pk", "result_count", named=True)
+    rows = list(window[start:start + per_page])
     if not rows and page != 1:
         # 删除或筛选后原页已超出范围，没有可读取总数的行，按原规则回到末页。
         return paginator.get_page(number)
     paginator.count = rows[0].result_count if rows else 0
+    if rows and details is not None:
+        # 仅装载已命中的条目，第二次读取仍需通过当前的权限范围。
+        by_id = {item.pk: item for item in details.filter(pk__in=[row.pk for row in rows])}
+        rows = [by_id[row.pk] for row in rows if row.pk in by_id]
     return Page(rows, page, paginator)
 
 
@@ -38,13 +45,25 @@ def personal_page(entries, ordered, number, *, user, favorites, newest, per_page
     if not favorites:
         paginator.count = entries.count()
     page = paginator.get_page(number)
+    if not newest or favorites or paginator.count <= per_page:
+        return page
     end = page.number * per_page
-    if newest and not favorites and end * 2 < paginator.count:
+    pinned = EntryPreference.objects.filter(user=user, pinned=True).values("entry_id")
+    if end > 500:
+        # 从列表末尾反向计数时，未置顶条目按创建时间、主键升序排在最前面。
+        # 所以深页通常只需反向扫描索引、跳过置顶项，再按当前页的几个 ID 取详情。
+        # 若页面跨入置顶区，保留原始分页查询来处理任意数量的置顶。
+        skip = max(0, paginator.count - end)
+        take = paginator.count - (end - per_page) - skip
+        oldest = entries.exclude(pk__in=pinned).order_by("created_at", "pk")
+        rows = list(ordered.filter(pk__in=oldest.values("pk")[skip:skip + take]))
+        if len(rows) == take:
+            page.object_list = rows
+    elif end * 2 < paginator.count:
         # 第 N 位之后的非置顶项不可能因前面的条目被置顶而前移。按创建时间、主键
         # 取前 N 个候选，并入全部置顶 ID，外层仍按原账号、可见性和偏好过滤排序。
         # SQLite 的 UNION 分支不能直接带 LIMIT，用嵌套的 IN 保留索引截取。
         recent = entries.values("pk")[:end]
-        pinned = EntryPreference.objects.filter(user=user, pinned=True).values("entry_id")
         candidates = pinned.union(TOTPEntry.objects.filter(pk__in=recent).values("pk"), all=True)
         page.object_list = ordered.filter(pk__in=candidates)[end - per_page:end]
     return page
@@ -52,17 +71,18 @@ def personal_page(entries, ordered, number, *, user, favorites, newest, per_page
 
 def entries_queryset_for_list(
     *, user, space: str, selected_team: Team | None, can_manage: bool, q: str, group_id: str, asset_id: str = "",
+    by_id: bool = False,
 ):
     groups = []
     # 无管理面板时仍可按标签检索，但列表无需读取标签、网址与备注。
     details = DETAIL_FIELDS if can_manage else ("service", "account")
     if space == "teams":
-        entry_qs = TOTPEntry.objects.team_codes(user).select_related("team").only(
+        entry_qs = TOTPEntry.objects.team_codes(user, by_id=by_id).select_related("team").only(
             *details, "name", "updated_at", "asset_id", "team__name",
         )
     elif selected_team is not None:
         entry_qs = (
-            TOTPEntry.objects.in_team(selected_team, viewer=user)
+            TOTPEntry.objects.in_team(selected_team, viewer=user, by_id=by_id)
             .select_related("team", "asset", "user")
             .only(*details, "name", "updated_at", "team__name", "asset__name", "user__username")
         )

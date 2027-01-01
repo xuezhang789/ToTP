@@ -22,16 +22,23 @@ def personal_order(request, entries):
     if mode not in SORTS:
         saved = SortPreference.objects.filter(user=request.user).values_list("mode", flat=True).first()
         mode = saved if saved in SORTS else "new"
+    favorites = request.GET.get("favorites") == "1"
+    entries = with_preferences(entries, request.user, favorites)
+    return entries.order_by(F("is_pinned").desc(nulls_last=True), *SORTS[mode], "-created_at", "-pk"), mode, favorites
+
+
+def with_preferences(entries, user, favorites):
     # 只连接当前用户的偏好，避免把团队成员的收藏状态带入计数或分页。
     entries = entries.annotate(
-        pref=FilteredRelation("preferences", condition=Q(preferences__user=request.user)),
+        pref=FilteredRelation("preferences", condition=Q(preferences__user=user)),
     ).annotate(
         is_favorite=F("pref__favorite"), is_pinned=Coalesce(F("pref__pinned"), Value(False)), personal_rank=F("pref__rank"),
     )
-    favorites = request.GET.get("favorites") == "1"
     if favorites:
-        entries = entries.filter(is_favorite=True)
-    return entries.order_by(F("is_pinned").desc(nulls_last=True), *SORTS[mode], "-created_at", "-pk"), mode, favorites
+        # 从本人的收藏集合取候选，避免为未收藏的条目逐一探测偏好。
+        selected = EntryPreference.objects.filter(user=user, favorite=True).values("entry_id")
+        entries = entries.filter(pk__in=selected)
+    return entries
 
 
 def back_to_list(request, *, keep_position=False):
