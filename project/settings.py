@@ -184,12 +184,25 @@ if DJANGO_ENV == "production":
         raise ImproperlyConfigured("数据库和密钥文件不能放在静态资源目录中")
 
 
+try:
+    _sqlite_conn_max_age = int(_env.get("DJANGO_SQLITE_CONN_MAX_AGE", "0" if DEBUG else "60"))
+    if _sqlite_conn_max_age < 0:
+        raise ValueError
+except ValueError as exc:
+    raise ImproperlyConfigured("DJANGO_SQLITE_CONN_MAX_AGE 应为非负整数秒数") from exc
+
 DATABASES = {
     "default": {
         "ENGINE": "django.db.backends.sqlite3",
         "NAME": _db_path,
-        # 显式事务开始时排队获取写锁，避免同时邀请、加入时由读锁升级引发冲突。
-        "OPTIONS": {"transaction_mode": "IMMEDIATE"},
+        # WSGI 在同一工作线程内复用连接。开发服务器每个请求新建线程，默认不复用。
+        "CONN_MAX_AGE": _sqlite_conn_max_age,
+        "OPTIONS": {
+            # 先获取写锁，避免读锁升级冲突。日志模式仅在停写维护时切换。
+            "transaction_mode": "IMMEDIATE",
+            # 部分发行版在 WAL 下会默认改用 NORMAL，每次连接都显式保持 FULL。
+            "init_command": "PRAGMA synchronous=FULL",
+        },
     }
 }
 

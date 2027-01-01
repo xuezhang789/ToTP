@@ -82,6 +82,18 @@ class EnvironmentTests(SimpleTestCase):
         self.assertTrue(settings["DEBUG"])
         self.assertTrue(settings["TOTP_ALLOW_SECRET_KEY_ENCRYPTION_FALLBACK"])
 
+    def test_sqlite_connection_settings(self):
+        db = self.config()["DATABASES"]["default"]
+        self.assertEqual(db["CONN_MAX_AGE"], 0)
+        self.assertEqual(db["OPTIONS"]["transaction_mode"], "IMMEDIATE")
+        self.assertEqual(db["OPTIONS"]["init_command"], "PRAGMA synchronous=FULL")
+        for age in ("0", "15"):
+            configured = self.config(DJANGO_SQLITE_CONN_MAX_AGE=age)
+            self.assertEqual(configured["DATABASES"]["default"]["CONN_MAX_AGE"], int(age))
+        for invalid in ("-1", "NaN", "1.2"):
+            with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_SQLITE_CONN_MAX_AGE"):
+                self.config(DJANGO_SQLITE_CONN_MAX_AGE=invalid)
+
     def test_admin_path_and_limits(self):
         self.assertFalse(self.config()["ADMIN_TOTP_ENABLED"])
         self.assertTrue(self.config(ADMIN_TOTP_ENABLED="1")["ADMIN_TOTP_ENABLED"])
@@ -149,6 +161,7 @@ class EnvironmentTests(SimpleTestCase):
         self.assertTrue(settings["SECURE_SSL_REDIRECT"])
         self.assertTrue(settings["USE_MANIFEST_STATIC"])
         self.assertEqual(settings["DATABASES"]["default"]["NAME"], ROOT / "var/production/db.sqlite3")
+        self.assertEqual(settings["DATABASES"]["default"]["CONN_MAX_AGE"], 60)
         self.assertEqual(settings["STATIC_ROOT"], ROOT / "var/static")
         self.assertNotIn("SECURE_PROXY_SSL_HEADER", settings)
         self.assertTrue(settings["CSP_ENABLED"])
