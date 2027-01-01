@@ -19,8 +19,10 @@ import tempfile
 import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import closing
+from contextlib import closing, contextmanager, nullcontext
 from pathlib import Path
+from unittest.mock import patch
+from urllib.parse import urlencode
 
 from perf_seed import BASELINE, TEST_DATA_KEY
 
@@ -51,7 +53,9 @@ SCENARIOS = {
     "browse": ["personal", "teams", "team", "trash"],
     "mixed": ["tokens", "save", "team_tokens", "personal", "tokens", "team", "save", "team_tokens"],
     "write": ["save"],
+    "guarded": ["save"],
 }
+DEFAULT_SCENARIOS = ["refresh", "browse", "mixed", "write"]
 
 
 def snapshot(root, version, seed):
@@ -83,16 +87,38 @@ def record_error(sender, request, **kwargs):
     request.environ["perf_error"] = getattr(exc.__cause__, "sqlite_errorname", type(exc).__name__)
 
 
-def setup(root):
+def setup(root, wal=False, age=None):
     sys.path.insert(0, str(root))
     import django
     from django.conf import settings
     from django.core.signals import got_request_exception
 
-    if settings.BASE_DIR != root or settings.DATABASES["default"]["NAME"] != root / "db.sqlite3":
+    config = settings.DATABASES["default"]
+    if settings.BASE_DIR != root or config["NAME"] != root / "db.sqlite3":
         raise RuntimeError("数据路径未隔离")
+    if age is not None:
+        config["CONN_MAX_AGE"] = age
+    if wal and not config["OPTIONS"].get("init_command"):
+        # 历史版本没有初始化命令，补齐 FULL 以便公平对比。当前版本使用自身配置。
+        options = config["OPTIONS"]
+        options["init_command"] = "PRAGMA synchronous=FULL"
     django.setup()
     got_request_exception.connect(record_error)
+
+
+def database_info():
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute("PRAGMA journal_mode")
+        journal_mode = cursor.fetchone()[0]
+        cursor.execute("PRAGMA synchronous")
+        synchronous = cursor.fetchone()[0]
+    return dict(
+        journal_mode=journal_mode,
+        synchronous=synchronous,
+        conn_max_age=connection.settings_dict["CONN_MAX_AGE"],
+    )
 
 
 def client(uid):
@@ -113,6 +139,17 @@ def first_entry(uid):
     return 1 if uid == 1 else 100001 + (uid - 2) * 500
 
 
+def guarded_fields(step):
+    # 对应前端弹窗提交的复选框和排序序号。每八次包含清空和重建，末次可统一核验。
+    index = step % 8
+    fields = {"rank": str(step + 1) if index in {2, 5, 6, 7} else ""}
+    if index in {0, 1, 2, 5, 7}:
+        fields["favorite"] = "1"
+    if index in {1, 4, 5}:
+        fields["pinned"] = "1"
+    return fields
+
+
 def request(c, uid, scene, step):
     """以完整 WSGI 中间件栈处理请求，消费响应并关闭连接。"""
     from django.test import RequestFactory
@@ -124,13 +161,23 @@ def request(c, uid, scene, step):
     expected = 200
     if scene == "save":
         expected = 302
-        req = factory.post(
-            f"/totp/preferences/{first}/",
-            {"favorite": "1", "rank": str(step + 1)},
-            HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value,
-            HTTP_ORIGIN="https://testserver",
-            **headers,
-        )
+        url = f"/totp/preferences/{first}/"
+        headers["HTTP_ORIGIN"] = "https://testserver"
+        if hasattr(c, "previous"):
+            fields = guarded_fields(step)
+            form = dict(
+                fields, previous=c.previous, csrfmiddlewaretoken=c.cookies["csrftoken"].value
+            )
+            req = factory.post(
+                url, urlencode(form), content_type="application/x-www-form-urlencoded", **headers
+            )
+        else:
+            req = factory.post(
+                url,
+                {"favorite": "1", "rank": str(step + 1)},
+                HTTP_X_CSRFTOKEN=c.cookies["csrftoken"].value,
+                **headers,
+            )
     elif scene in ("tokens", "team_tokens"):
         team = scene == "team_tokens"
         start = 200001 if team else first
@@ -157,8 +204,13 @@ def request(c, uid, scene, step):
             items = json.loads(body)["items"]
             if sorted(x["id"] for x in items if len(x.get("code", "")) == 6) != ids:
                 return "invalid-items"
-        elif scene == "save" and not response["Location"].startswith("/totp/list/"):
-            return "invalid-redirect"
+        elif scene == "save":
+            if not response["Location"].startswith("/totp/list/"):
+                return "invalid-redirect"
+            if hasattr(c, "previous"):
+                c.previous = (
+                    f"{fields.get('favorite', '0')}:{fields.get('pinned', '0')}:{fields['rank']}"
+                )
         elif (
             scene in PATHS
             and PATHS[scene].startswith(LIST)
@@ -177,27 +229,41 @@ def request(c, uid, scene, step):
 def measure(c, uid, scene, step):
     start = time.perf_counter()
     status = request(c, uid, scene, step)
-    return start, time.perf_counter(), status
+    return start, time.perf_counter(), status, scene
 
 
-def report(label, rows, **extra):
-    seconds = max(end for _, end, _ in rows) - min(start for start, _, _ in rows)
-    ms = sorted((end - start) * 1000 for start, end, _ in rows)
-    errors = Counter(status for _, _, status in rows if status != "ok")
-    result = dict(
-        scene=label,
+def latency(rows):
+    ms = sorted((end - start) * 1000 for start, end, _, _ in rows)
+    errors = Counter(status for _, _, status, _ in rows if status != "ok")
+    return dict(
         n=len(ms),
         p50=round(statistics.median(ms), 2),
         p95=round(ms[math.ceil(len(ms) * 0.95) - 1], 2),
         p99=round(ms[math.ceil(len(ms) * 0.99) - 1], 2),
         max_ms=round(ms[-1], 2),
-        seconds=round(seconds, 3),
-        rps=round((len(ms) - errors.total()) / seconds, 2),
         errors=errors,
+    )
+
+
+def report(label, rows, **extra):
+    seconds = max(row[1] for row in rows) - min(row[0] for row in rows)
+    stats = latency(rows)
+    result = dict(
+        scene=label,
+        **stats,
+        seconds=round(seconds, 3),
+        rps=round((len(rows) - stats["errors"].total()) / seconds, 2),
         **extra,
     )
+    if label == "mixed":
+        result["read"] = latency([row for row in rows if row[3] != "save"])
+        result["write"] = latency([row for row in rows if row[3] == "save"])
+        result["by_scene"] = {
+            key: latency([row for row in rows if row[3] == key])
+            for key in sorted(set(SCENARIOS["mixed"]))
+        }
     print(json.dumps(result), flush=True)
-    return bool(errors)
+    return bool(stats["errors"])
 
 
 def serial(repeats, profile):
@@ -250,6 +316,7 @@ def download(root):
                 start = time.perf_counter()
                 try:
                     with closing(sqlite3.connect(root / "db.sqlite3", timeout=0.25)) as db, db:
+                        db.execute("PRAGMA synchronous=FULL")
                         db.execute("UPDATE auth_user SET first_name='perf' WHERE id=1000")
                 except sqlite3.OperationalError as error:
                     if error.sqlite_errorcode != sqlite3.SQLITE_BUSY:
@@ -275,36 +342,88 @@ def download(root):
     return write != "ok"
 
 
-def initialize(root, start):
+def initialize(root, start, wal, age):
     global barrier
     barrier = start
-    setup(root)
+    setup(root, wal, age)
+
+
+@contextmanager
+def observe_transactions(db, samples):
+    """仅在计时线程内记录显式事务边界。耗时包括驱动调用，不等同于纯锁等待。"""
+    acquired = None
+
+    def timed(action, operation, *args):
+        nonlocal acquired
+        status = "ok"
+        start = time.perf_counter()
+        try:
+            return operation(*args)
+        except Exception as exc:
+            status = getattr(exc.__cause__, "sqlite_errorname", type(exc).__name__)
+            raise
+        finally:
+            end = time.perf_counter()
+            samples.append((start, end, status, action))
+            if action == "begin":
+                acquired = end if status == "ok" else None
+            elif action == "commit" and acquired is not None:
+                samples.append((acquired, end, status, "transaction"))
+                acquired = None
+
+    def trace(execute, sql, params, many, context):
+        if sql == "BEGIN IMMEDIATE":
+            return timed("begin", execute, sql, params, many, context)
+        if sql.startswith(("INSERT ", "UPDATE ", "DELETE ")) and db.get_autocommit():
+            return timed("autocommit_write", execute, sql, params, many, context)
+        return execute(sql, params, many, context)
+
+    # Django 提交时直接调用数据库驱动，execute_wrapper 只能观测 BEGIN。
+    commit = db._commit
+    with db.execute_wrapper(trace), patch.object(db, "_commit", lambda: timed("commit", commit)):
+        yield
 
 
 def worker(args):
     from django.core.handlers.wsgi import WSGIHandler
     from django.db import connections
 
-    offset, count, label, rounds = args
+    offset, count, label, rounds, locks, expected_db = args
+    if database_info() != expected_db:
+        raise RuntimeError("压测子进程连接配置与主进程不一致")
     cases = SCENARIOS[label]
     clients = []
     for i in range(offset, offset + count):
         uid = 1 if label == "browse" else i + 1
         c = client(uid)
         c.wsgi = WSGIHandler()
+        if label == "guarded":
+            from totp.models import EntryPreference
+
+            # 上一场景可能已保存过偏好。预热时读取真实原值，之后按成功提交的数据递进。
+            old = EntryPreference.objects.filter(user_id=uid, entry_id=first_entry(uid)).first()
+            c.previous = (
+                f"{int(old.favorite)}:{int(old.pinned)}:{old.rank or ''}" if old else "0:0:"
+            )
         clients.append((c, uid, i))
     connections.close_all()
 
     def run(job):
         c, uid, i = job
-        barrier.wait(timeout=120)
+        samples = []
+        trace = observe_transactions(connections["default"], samples) if locks else nullcontext()
         try:
-            return [measure(c, uid, cases[(step + i) % len(cases)], step) for step in range(rounds)]
+            with trace:
+                barrier.wait(timeout=120)
+                rows = [
+                    measure(c, uid, cases[(step + i) % len(cases)], step) for step in range(rounds)
+                ]
+                return rows, samples
         finally:
             connections.close_all()
 
     with ThreadPoolExecutor(max_workers=count) as pool:
-        return [row for batch in pool.map(run, clients) for row in batch]
+        return list(pool.map(run, clients))
 
 
 def verify_saves(concurrency, cases, rounds):
@@ -326,22 +445,32 @@ def verify_saves(concurrency, cases, rounds):
         raise RuntimeError("写入后校验失败，请检查各用户的偏好保存状态")
 
 
-def parallel(root, concurrency, rounds, scenarios):
+def parallel(root, concurrency, args, db_info):
     from django.db import connections
 
     connections.close_all()
     ctx = multiprocessing.get_context("spawn")
     start = ctx.Barrier(concurrency)
-    procs = 4
+    procs = args.processes
     count = concurrency // procs
     failed = False
-    with ctx.Pool(procs, initialize, (root, start)) as pool:
-        for label in scenarios:
-            jobs = [(i * count, count, label, rounds) for i in range(procs)]
-            results = pool.map(worker, jobs, chunksize=1)
-            failed |= report(label, [row for part in results for row in part], clients=concurrency)
+    with ctx.Pool(procs, initialize, (root, start, args.wal, args.connections)) as pool:
+        for label in args.scenarios:
+            jobs = [
+                (i * count, count, label, args.rounds, args.locks, db_info) for i in range(procs)
+            ]
+            results = [item for batch in pool.map(worker, jobs, chunksize=1) for item in batch]
+            extra = {}
+            if args.locks:
+                samples = [s for _, timings in results for s in timings]
+                extra["locks"] = {
+                    action: latency([s for s in samples if s[3] == action])
+                    for action in sorted({s[3] for s in samples})
+                }
+            rows = [row for requests, _ in results for row in requests]
+            failed |= report(label, rows, clients=concurrency, processes=procs, **extra)
             if "save" in SCENARIOS[label]:
-                verify_saves(concurrency, SCENARIOS[label], rounds)
+                verify_saves(concurrency, SCENARIOS[label], args.rounds)
                 connections.close_all()
     return failed
 
@@ -349,16 +478,33 @@ def parallel(root, concurrency, rounds, scenarios):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path)
-    parser.add_argument("version", choices=["5131423", "26a130f", "work"])
+    parser.add_argument("version", choices=["5131423", "26a130f", "bed6ec0", "work"])
     parser.add_argument(
         "--clients", type=int, choices=[4, 8, 16, 32, 64], nargs="*", default=[8, 32]
     )
     parser.add_argument("--repeat", type=int, default=7)
+    parser.add_argument("--processes", type=int, choices=(1, 2, 4, 8), default=4)
     parser.add_argument("--rounds", type=int, choices=[8, 16, 32, 64], default=8)
-    parser.add_argument("--scenarios", choices=list(SCENARIOS), nargs="+", default=list(SCENARIOS))
+    parser.add_argument(
+        "--scenarios", choices=list(SCENARIOS), nargs="+", default=DEFAULT_SCENARIOS
+    )
+    parser.add_argument("--locks", action="store_true", help="统计并发请求开始和提交事务的耗时")
+    parser.add_argument("--wal", action="store_true", help="只为本次临时数据库启用 WAL")
+    parser.add_argument(
+        "--connections",
+        type=int,
+        nargs="?",
+        const=60,
+        metavar="SECONDS",
+        help="覆盖 WSGI 连接复用秒数，单独传开关为 60 秒，传 0 关闭，默认沿用被测版本",
+    )
     parser.add_argument("--profile", action="store_true")
     parser.add_argument("--download", action="store_true")
     args = parser.parse_args()
+    if args.connections is not None and args.connections < 0:
+        parser.error("--connections 必须是非负整数")
+    if any(n % args.processes for n in args.clients):
+        parser.error("--clients 应为 --processes 的整数倍")
     with tempfile.TemporaryDirectory(prefix="totp-perf-") as directory:
         root = Path(directory).resolve()
         snapshot(root, args.version, args.seed)
@@ -371,15 +517,25 @@ def main():
             DJANGO_STATIC_MANIFEST="0",
             TOTP_DATA_KEY=TEST_DATA_KEY,
         )
-        setup(root)
+        setup(root, args.wal, args.connections)
         from django.core.management import call_command
         from django.db import connection
 
         call_command("migrate", interactive=False, verbosity=0)
-        print(json.dumps(dict(version=args.version, sqlite=sqlite3.sqlite_version)), flush=True)
+        if args.wal:
+            with connection.cursor() as cursor:
+                cursor.execute("PRAGMA journal_mode=WAL")
+                if cursor.fetchone()[0] != "wal":
+                    raise RuntimeError("临时数据库未启用 WAL")
+        connection.close()
+        db_info = database_info()
+        if args.wal and (db_info["journal_mode"] != "wal" or db_info["synchronous"] != 2):
+            raise RuntimeError("临时数据库重连后未保持 WAL 和 FULL")
+        info = dict(version=args.version, sqlite=sqlite3.sqlite_version, **db_info)
+        print(json.dumps(info), flush=True)
         failed = serial(args.repeat, args.profile) if args.repeat > 0 else False
         for n in args.clients:
-            failed |= parallel(root, n, args.rounds, args.scenarios)
+            failed |= parallel(root, n, args, db_info)
         if args.download:
             failed |= download(root)
         connection.check_constraints()
