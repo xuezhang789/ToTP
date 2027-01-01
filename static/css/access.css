@@ -139,6 +139,7 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   background: color-mix(in srgb, var(--app-warning) 10%, var(--app-surface));
 }
 .access-header h1 {
+  text-wrap: balance;
   font-size: clamp(1.4rem, 2.05vw, 1.8rem);
   letter-spacing: -.028em;
   font-weight: 720;
@@ -170,16 +171,8 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
 }
 .auth-panel .access-input > i { color: var(--app-muted-color-soft); }
 .auth-panel .access-input:focus-within > i { color: var(--app-primary); }
-.auth-panel .access-input:has([aria-invalid=true]) > i { color: var(--app-danger); }
 .auth-panel .form-text { margin: 0; font-size: .85rem; line-height: 1.55; }
 .auth-panel .form-label span { font-size: .88rem; font-weight: 400; color: var(--app-muted-color); }
-.auth-panel .auth-field-wrap:has([data-caps-lock]) .form-label::after {
-  content: "大写锁定";
-  margin-inline-start: .55rem;
-  font-size: .8rem;
-  font-weight: 500;
-  color: var(--app-warning);
-}
 .access-label-row { justify-content: space-between; gap: .45rem; flex-wrap: wrap; }
 .auth-panel :is(a:not(.btn), #password-generate-btn) {
   display: inline-flex;
@@ -217,22 +210,6 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   margin-top: .32rem;
   letter-spacing: .025em;
   box-shadow: 0 8px 20px -8px rgb(19 78 199 / 48%);
-}
-/* 强度栏始终占一行，输入和清空密码时不移动确认框或提交按钮。 */
-.auth-panel .auth-field-wrap:has(.password-assistant) { margin-bottom: 0; }
-.auth-panel .password-assistant {
-  display: grid;
-  grid-template-columns: 16% minmax(0, 1fr);
-  gap: .35rem .6rem;
-  align-items: center;
-}
-.auth-panel #passwordHint { grid-column: 1 / -1; text-wrap: pretty; }
-.auth-panel .password-strength-bar { margin-top: 0 !important; background-color: var(--app-border-strong); }
-.auth-panel #password-strength-label { color: var(--app-success); }
-.auth-panel .password-assistant:has(.bg-secondary) #password-strength-label { color: var(--app-muted-color); }
-.auth-panel .invalid-feedback { display: block; font-size: .86rem; }
-.auth-panel .form-control[aria-invalid=true]:focus {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-danger) 14%, transparent);
 }
 .auth-divider {
   gap: .8rem;

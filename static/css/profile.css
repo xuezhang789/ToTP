@@ -23,18 +23,6 @@
 .profile-heading time { white-space: nowrap; }
 .profile-grid .auth-form-stack { gap: 1rem; }
 .profile-grid .auth-field-wrap { min-width: 0; }
-.profile-grid .auth-field-wrap:has(.password-assistant) { margin-bottom: 0; }
-/* 预留一行强度反馈，输入第一位或清空时不移动确认密码框。 */
-.profile-grid .password-assistant {
-  display: grid;
-  grid-template-columns: 16% minmax(0, 1fr);
-  gap: .35rem .6rem;
-  align-items: center;
-}
-.profile-grid #passwordHint { grid-column: 1 / -1; }
-.profile-grid .password-strength-bar { margin-top: 0 !important; background: var(--app-border-strong); }
-.profile-grid #password-strength-label { margin: 0; }
-.profile-grid .password-assistant:has(.bg-success) #password-strength-label { color: var(--app-success); }
 .profile-grid .account-panel .btn {
   font-size: .925rem;
   min-height: 44px;
@@ -63,6 +51,10 @@
   }
   .profile-grid .auth-field-wrap > :not(label) { grid-column: 2; min-width: 0; }
   .profile-grid .auth-field-wrap > label { padding-top: .72rem; }
+  .profile-grid .auth-field-wrap:has([data-caps-lock]) .form-label::after {
+    display: block;
+    margin-inline-start: 0;
+  }
   .profile-grid .account-names { grid-template-columns: calc(50% + 1.4rem) minmax(0, 1fr); }
   .profile-grid .account-names > :last-child { grid-template-columns: 1.4rem minmax(0, 1fr); }
   .profile-notice { margin-inline-start: calc(var(--label-width) + .9rem); }

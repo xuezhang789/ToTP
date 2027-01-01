@@ -110,16 +110,19 @@
     const passwordInput = document.getElementById(assistant.dataset.passwordField);
     const usernameInput = document.getElementById('signup-username');
     const confirmation = passwordInput.form.elements.new_password2;
-    function checkConfirmation() {
+    function checkConfirmation(changedPassword = false) {
       if (!confirmation) return;
       const mismatch = confirmation.value && confirmation.value !== passwordInput.value;
       confirmation.setCustomValidity(mismatch ? '两次输入的密码不一致，请重新确认。' : '');
-      if (confirmation.hasAttribute('data-access-error') && confirmation.validity.valid) clearFeedback(confirmation);
+      // 确认框已填写后又修改新密码，同步更新错误和读屏描述。
+      if (changedPassword && passwordInput.value && (mismatch || confirmation.hasAttribute('data-access-error'))) {
+        showFieldError(confirmation);
+      }
     }
     const generateBtn = document.getElementById('password-generate-btn');
     const bar = document.getElementById('password-strength-fill');
     const label = document.getElementById('password-strength-label');
-    function updateStrength() {
+    function updateStrength(event) {
       const pwd = passwordInput.value;
       const username = (usernameInput?.value.trim().normalize('NFKC') || assistant.dataset.username).toLowerCase();
       const length = [...pwd].length;
@@ -131,7 +134,7 @@
       else if (types < 3) error = '请使用至少三类字符';
       passwordInput.setCustomValidity(pwd ? error : '');
       if (passwordInput.hasAttribute('data-access-error') && passwordInput.validity.valid) clearFeedback(passwordInput);
-      checkConfirmation();
+      checkConfirmation(event?.target === passwordInput);
       const strong = length >= 12 && types >= 3;
       const state = !pwd ? 'secondary' : error ? 'warning' : strong ? 'success' : 'primary';
       if (!bar.classList.contains('bg-' + state)) {
@@ -144,7 +147,7 @@
     }
     passwordInput.addEventListener('input', updateStrength);
     usernameInput?.addEventListener('input', updateStrength);
-    confirmation?.addEventListener('input', checkConfirmation);
+    confirmation?.addEventListener('input', () => checkConfirmation());
     updateStrength();
 
     function generatePassword(){
@@ -212,9 +215,9 @@
     }
   }
 
-  if (access) {
+  for (const form of document.querySelectorAll(':is(.access-page, .profile-grid) .auth-form-stack')) {
     let focusing = false;
-    for (const field of access.querySelectorAll('.auth-field-wrap .access-input input.form-control')) {
+    for (const field of form.querySelectorAll('.auth-field-wrap .access-input input.form-control:not([readonly])')) {
       if (field.type === 'password' && field.name !== 'code') {
         const checkCapsLock = event => {
           const on = event.getModifierState('CapsLock');
@@ -236,7 +239,7 @@
       field.addEventListener('blur', () => {
         field.removeAttribute('data-caps-lock');
         // 指针按下到抬起之间插入错误行会把按钮推离点击位置。提交时由 invalid 统一提示。
-        if (field.value && !field.validity.valid && !document.querySelector('.access-page :is(button, a):active')) {
+        if (field.value && !field.validity.valid && !document.querySelector(':is(button, a):active')) {
           showFieldError(field);
         }
       });
@@ -272,9 +275,18 @@
       active.setAttribute('aria-current', 'location');
       current = active;
     }
-    window.addEventListener('scroll', trackSection, { passive: true });
-    window.addEventListener('resize', trackSection);
-    window.addEventListener('hashchange', trackSection);
+    let scheduled = false;
+    function scheduleTracking() {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        trackSection();
+      });
+    }
+    window.addEventListener('scroll', scheduleTracking, { passive: true });
+    window.addEventListener('resize', scheduleTracking);
+    window.addEventListener('hashchange', scheduleTracking);
     trackSection();
   }
 

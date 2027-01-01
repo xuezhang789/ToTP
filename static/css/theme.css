@@ -533,14 +533,33 @@ textarea.form-control {
 .access-input .form-control:focus { border-color: var(--app-primary); box-shadow: var(--app-shadow-focus); }
 .access-input:focus-within > i { color: var(--app-primary); }
 .auth-field-wrap .form-control:is(:user-invalid, [aria-invalid=true]) { border-color: var(--app-danger); }
-.auth-field-wrap .invalid-feedback { color: var(--app-danger); margin-top: 0; }
+.auth-field-wrap .form-control[aria-invalid=true]:focus {
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--app-danger) 14%, transparent);
+}
+.auth-field-wrap .access-input:has([aria-invalid=true]) > i { color: var(--app-danger); }
+.auth-field-wrap .invalid-feedback { display: block; color: var(--app-danger); margin-top: 0; font-size: .86rem; }
 .auth-field-wrap:has([aria-invalid=true]) { scroll-margin-top: 5rem; }
-.auth-field-wrap .password-assistant { margin-top: 0 !important; font-size: .93rem; }
-.auth-field-wrap .password-strength-bar { height: 4px; }
-.auth-field-wrap #password-strength-label { min-height: 1.55em; }
+.auth-field-wrap:has([data-caps-lock]) .form-label::after {
+  content: "大写锁定";
+  margin-inline-start: .55rem;
+  font-size: .8rem;
+  font-weight: 500;
+  color: var(--app-warning);
+}
+/* 注册、重置和修改密码共用同一行反馈，输入时不移动确认框。 */
+.auth-field-wrap .password-assistant {
+  display: grid;
+  grid-template-columns: 16% minmax(0, 1fr);
+  gap: .35rem .6rem;
+  align-items: center;
+  font-size: .93rem;
+  text-wrap: pretty;
+}
+.auth-field-wrap #passwordHint { grid-column: 1 / -1; }
+.auth-field-wrap .password-strength-bar { height: 4px; background: var(--app-border-strong); }
+.auth-field-wrap #password-strength-label { margin: 0; min-height: 1.55em; color: var(--app-muted-color); }
 .auth-field-wrap .password-assistant:has(#password-strength-label:empty) .password-strength-bar { visibility: hidden; }
-.auth-field-wrap:has(.password-assistant) { margin-bottom: -1rem; }
-.auth-field-wrap .password-assistant { text-wrap: pretty; }
+.auth-field-wrap .password-assistant:has(.bg-success, .bg-primary) #password-strength-label { color: var(--app-success); }
 .auth-field-wrap .password-assistant:has(.bg-warning) #password-strength-label { color: var(--app-danger); }
 @media (max-width: 399px) {
   .account-panel .access-input:has(#id_email) > i { display: none; }
