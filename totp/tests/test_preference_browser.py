@@ -32,6 +32,25 @@ class ListPreferenceBrowserTests(BrowserLiveServerTestCase):
         page.wait_for_selector(".copy-btn:enabled")
         self.assertEqual(page.get_attribute("#maskCodes", "aria-pressed"), "false")
 
+    def test_opening_preferences_during_search_keeps_the_latest_keyword(self):
+        page = self.page
+        page.goto(self._absolute_url(reverse("totp:list")) + "?sort=name")
+        page.evaluate("""() => {
+            const q = document.getElementById('q');
+            q.value = 'Alpha';
+            q.dispatchEvent(new Event('input'));
+            document.querySelector('.entry-pref').click();
+        }""")
+        self.assertEqual(page.inner_text("#preferenceAccount"), "Alpha")
+        self.assertIn("q=Alpha", page.get_attribute("#preferenceDialog form", "action"))
+        page.check('#preferenceDialog [name="favorite"]')
+        with page.expect_navigation():
+            page.click('#preferenceDialog button[type="submit"]')
+        page.wait_for_selector('.entry-pref[data-favorite="1"]')
+        self.assertEqual(page.input_value("#q"), "Alpha")
+        self.assertIn("sort=name", page.url)
+        self.assertEqual(page.locator(".entry-name").all_text_contents(), ["Alpha"])
+
     def test_enter_saves_rename_and_reorders_while_invalid_details_expand(self):
         page = self.page
         page.goto(self._absolute_url(reverse("totp:list")) + "?sort=name")

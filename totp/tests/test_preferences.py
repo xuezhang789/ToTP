@@ -2,7 +2,7 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 from django.urls import reverse
 
-from totp.models import Group, Team, TOTPEntry
+from totp.models import Group, SortPreference, Team, TOTPEntry
 from totp.utils import encrypt_str
 
 
@@ -64,6 +64,15 @@ class EntryPreferenceTests(TestCase):
         self.assertEqual(self.names(space=self.space), ["Alpha", "Bravo"])
         self.client.force_login(self.member)
         self.assertEqual(self.names(space=self.space), ["Bravo", "Alpha"])
+
+    def test_unknown_saved_order_falls_back_without_overwriting_preferences(self):
+        self.entry("Alpha")
+        self.entry("Bravo")
+        saved = SortPreference.objects.create(user=self.owner, mode="legacy")
+        self.assertEqual(self.names(), ["Bravo", "Alpha"])
+        self.assertEqual(self.names(sort="name"), ["Alpha", "Bravo"])
+        saved.refresh_from_db()
+        self.assertEqual(saved.mode, "legacy")
 
     def test_read_only_member_preferences_are_personal_and_do_not_preserve_access(self):
         team_entry = self.entry("Shared", team=self.team)

@@ -20,7 +20,8 @@ SORTS = {
 def personal_order(request, entries):
     mode = request.GET.get("sort")
     if mode not in SORTS:
-        mode = SortPreference.objects.filter(user=request.user).values_list("mode", flat=True).first() or "new"
+        saved = SortPreference.objects.filter(user=request.user).values_list("mode", flat=True).first()
+        mode = saved if saved in SORTS else "new"
     # 只连接当前用户的偏好，避免把团队成员的收藏状态带入计数或分页。
     entries = entries.annotate(
         pref=FilteredRelation("preferences", condition=Q(preferences__user=request.user)),

@@ -48,7 +48,9 @@
     const button = event.target.closest('.entry-pref');
     if (!button) return;
     const data = button.dataset;
-    prefForm.action = data.url + location.search;
+    // 原生 dialog 不会触发 Bootstrap 事件。暂停未完成的搜索，保存时带上最新关键词。
+    pauseSearchForDialog();
+    prefForm.action = data.url + (qInput.value !== qInput.defaultValue ? '?' + filterParams() : location.search);
     prefForm.elements.previous.value = [data.favorite, data.pinned, data.rank].join(':');
     prefForm.elements.favorite.checked = data.favorite === '1';
     prefForm.elements.pinned.checked = data.pinned === '1';
@@ -402,14 +404,15 @@
   qInput.addEventListener('input', queueSearch);
   qInput.addEventListener('compositionend', queueSearch);
   window.addEventListener('pagehide', cancelSearch);
-  document.addEventListener('show.bs.modal', () => {
+  function pauseSearchForDialog() {
     const pending = searchRequest;
     cancelSearch();
     if (pending) {
       syncPending = true;
       tbody.dispatchEvent(new Event('refreshcodes'));
     }
-  });
+  }
+  document.addEventListener('show.bs.modal', pauseSearchForDialog);
   function clearSearch() {
     cancelSearch();
     qInput.value = '';
@@ -444,7 +447,7 @@
         || target.tagName === 'INPUT'
         || target.tagName === 'TEXTAREA'
         || target.tagName === 'SELECT');
-    if (key === '/' && !isTypingTarget) {
+    if (key === '/' && !isTypingTarget && !event.ctrlKey && !event.metaKey && !event.altKey) {
       if (qInput) {
         event.preventDefault();
         qInput.scrollIntoView({ block: 'center' });
