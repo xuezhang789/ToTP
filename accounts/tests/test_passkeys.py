@@ -3,7 +3,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import Client, TestCase, override_settings
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 from webauthn.helpers import bytes_to_base64url
@@ -63,6 +65,24 @@ class PasskeyTests(TestCase):
         self.client.post(self.manage, {"key": other.pk, "action": "remove"})
         self.assertFalse(Passkey.objects.filter(pk=other.pk).exists())
         self.assertTrue(Passkey.objects.filter(pk=key.pk).exists())
+
+    def test_list_and_options_load_only_the_fields_they_use(self):
+        self._confirm()
+        self._register()
+        self._register(b"second")
+        for mode in ("manage", "register", "reauth"):
+            with self.subTest(mode=mode):
+                with CaptureQueriesContext(connection) as queries:
+                    response = self.client.get(self.manage) if mode == "manage" else self._post(mode)
+                    self.assertEqual(response.status_code, 200)
+                sql = [q["sql"] for q in queries if Passkey._meta.db_table in q["sql"]]
+                self.assertEqual(len(sql), 1)
+                self.assertNotIn("public_key", sql[0])
+                self.assertNotIn("sign_count", sql[0])
+                if mode == "manage":
+                    self.assertNotIn("credential_id", sql[0])
+                if mode != "register":
+                    self.assertNotIn("user_handle", sql[0])
 
     def test_login_reauth_and_session_binding(self):
         self._confirm()

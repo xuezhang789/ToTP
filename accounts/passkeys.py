@@ -63,7 +63,7 @@ def manage(request):
         pk = request.POST.get("key", "")
         if not pk.isascii() or not pk.isdecimal() or len(pk) > 18:
             return HttpResponseBadRequest("请选择通行密钥。")
-        key = get_object_or_404(Passkey, pk=pk, user=request.user)
+        key = get_object_or_404(Passkey.objects.only("pk"), pk=pk, user=request.user)
         action = request.POST.get("action")
         if action == "remove":
             key.delete()
@@ -82,7 +82,8 @@ def manage(request):
         return redirect("accounts:passkeys")
     return render(request, "accounts/passkeys.html", {
         "remaining": remaining_codes(request.user),
-        "keys": request.user.passkeys.all(), "rp_id": urlsplit("//" + request.get_host()).hostname,
+        "keys": request.user.passkeys.values("pk", "name", "rp_id", "created_at", "last_used_at"),
+        "rp_id": urlsplit("//" + request.get_host()).hostname,
     })
 
 
@@ -93,7 +94,10 @@ def _error(message, status=400):
 def _options(request, mode, rp, target):
     if not request.session.session_key:
         request.session.create()
-    keys = list(request.user.passkeys.filter(rp_id=rp)) if mode != "login" else []
+    keys = []
+    if mode != "login":
+        fields = ("credential_id", "user_handle") if mode == "register" else ("credential_id",)
+        keys = list(request.user.passkeys.filter(rp_id=rp).values_list(*fields, named=True))
     if mode == "reauth" and not keys:
         return _error("当前账号在此域名尚未添加通行密钥。")
     descriptors = [PublicKeyCredentialDescriptor(id=base64url_to_bytes(k.credential_id)) for k in keys]

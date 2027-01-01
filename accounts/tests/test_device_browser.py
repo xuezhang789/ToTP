@@ -89,6 +89,28 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
                 self.assertEqual(page.evaluate("location.pathname"), reverse("accounts:profile"))
                 self.assertEqual(page.evaluate("location.hash"), "#accountData" if route.startswith("totp:") else "#security")
 
+    def test_recovery_sheet_cannot_print_an_empty_list_after_history_restore(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.goto(reverse("accounts:recovery"))
+        page.click(f'a[href^="{reverse("accounts:reauth")}"]')
+        page.fill("#reauthPassword", "StrongPass123!")
+        page.click(".auth-submit-btn")
+        page.click('button[value="generate"]')
+        page.wait_for_selector("#printRecovery")
+        self.assertEqual(page.locator("#recoveryCodes code").count(), 8)
+        page.evaluate("""() => {
+            for (const event of ['pagehide', 'pageshow']) {
+                window.dispatchEvent(new PageTransitionEvent(event, { persisted: true }));
+            }
+        }""")
+        self.assertEqual(page.locator("#recoveryCodes code").count(), 0)
+        self.assertFalse(page.is_visible("#printRecovery"))
+        self.assertIn("无法再次查看", page.inner_text("#issuedHint"))
+        page.get_by_role("link", name="返回恢复码管理").click()
+        page.wait_for_selector("#availableTitle")
+        self.assertEqual(self.user.recovery_codes.count(), 8)
+
     def test_remote_logout_detected_when_static_page_resumes(self):
         page = self.page
         page.goto(reverse("accounts:devices"))

@@ -6,8 +6,8 @@
 {% include 'accounts/_settings_header.html' with title='一次性恢复码' %}
 {% if codes %}
 <section class="account-panel recovery-sheet" aria-labelledby="issuedTitle">
-    <h2 id="issuedTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i>请立即保存这 {{ codes|length }} 枚恢复码</h2>
-    <p class="settings-note">本页仅显示一次。请抄写或打印后单独保管，每枚恢复码只能使用一次。</p>
+    <h2 id="issuedTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i><span>请立即保存这 {{ codes|length }} 枚恢复码</span></h2>
+    <p class="settings-note" id="issuedHint">本页仅显示一次。请抄写或打印后单独保管，每枚恢复码只能使用一次。</p>
     <ul id="recoveryCodes" aria-label="一次性恢复码">
         {% for item in codes %}
         <li><span aria-hidden="true">{{ forloop.counter }}</span><code dir="ltr">{{ item }}</code></li>
@@ -15,12 +15,19 @@
     </ul>
     <div class="settings-actions">
         <button class="btn btn-outline-primary" type="button" id="printRecovery"><i class="bi bi-printer" aria-hidden="true"></i>打印恢复码</button>
-        <a class="btn btn-primary" href="{% url 'accounts:recovery' %}">已保存，关闭</a>
+        <a class="btn btn-primary" id="closeRecovery" href="{% url 'accounts:recovery' %}">已保存，关闭</a>
     </div>
 </section>
 <script nonce="{{ csp_nonce }}">
     document.getElementById('printRecovery').addEventListener('click', () => window.print());
-    window.addEventListener('pagehide', () => document.getElementById('recoveryCodes')?.replaceChildren());
+    window.addEventListener('pagehide', () => {
+        document.getElementById('recoveryCodes').replaceChildren();
+        // 浏览器从往返缓存恢复旧页面时，避免继续提示保存或打印空白列表。
+        document.getElementById('printRecovery').remove();
+        document.querySelector('#issuedTitle span').textContent = '恢复码已隐藏';
+        document.getElementById('issuedHint').textContent = '离开后无法再次查看这组恢复码。如未保存，请重新生成，旧码将随之失效。';
+        document.getElementById('closeRecovery').textContent = '返回恢复码管理';
+    }, { once: true });
 </script>
 {% else %}
 <div class="settings-grid">

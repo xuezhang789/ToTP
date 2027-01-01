@@ -6,6 +6,29 @@ from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 
 @override_settings(GOOGLE_CLIENT_ID="")
 class AccessDialogBrowserTests(BrowserLiveServerTestCase):
+    def test_passkey_network_wait_can_time_out_and_retry(self):
+        page = self.page
+        page.clock.install()
+        page.goto(reverse("accounts:login"))
+        start = "**" + reverse("accounts:passkey_ceremony", args=["login", "start"])
+        pending = []
+        page.route(start, lambda route: pending.append(route), times=1)
+        button = page.locator("#passkeyLogin")
+        with page.expect_request(start):
+            button.click()
+        self.assertTrue(button.is_disabled())
+        self.assertEqual(button.get_attribute("aria-busy"), "true")
+        page.clock.fast_forward(16000)
+        page.locator("[data-passkey-error]").wait_for(timeout=2000)
+        self.assertIn("超时", page.inner_text("[data-passkey-error]"))
+        self.assertTrue(button.is_enabled())
+        self.assertIsNone(button.get_attribute("aria-busy"))
+        page.route(start, lambda route: route.abort(), times=1)
+        button.click()
+        page.locator("[data-passkey-error]").filter(has_text="网络").wait_for(timeout=2000)
+        self.assertTrue(button.is_enabled())
+        self.assertTrue(page.locator(".auth-submit-btn").is_enabled())
+
     def test_guest_forms_load_one_background_per_viewport(self):
         page = self.page
         for view, width, theme, asset in (
