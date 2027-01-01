@@ -80,6 +80,21 @@
   const copyBtn = document.getElementById('copyOneTimeCode');
   const reloadBtn = document.getElementById('reloadLinkBtn');
   const progressBar = document.getElementById('oneTimeProgress');
+  const navigation = performance.getEntriesByType('navigation')[0];
+  const age = performance.now() - (navigation?.requestStart || 0);
+  const linkRemaining = window.appCodeDeadline({{ link_remaining_ms|default:0 }} - age);
+  let linkTimeout;
+  function syncLink() {
+    clearTimeout(linkTimeout);
+    const ms = linkRemaining();
+    if (ms <= 0) {
+      countdownEl.textContent = '分享链接已过期';
+      reloadBtn.disabled = true;
+      return false;
+    }
+    linkTimeout = setTimeout(syncLink, Math.ceil(ms));
+    return true;
+  }
   const timer = window.appCodeTimer((seconds) => {
     countdownEl.textContent = '剩余 ' + seconds + ' 秒';
     progressBar.style.width = (seconds / 30 * 100) + '%';
@@ -87,30 +102,31 @@
   }, () => {
     code.textContent = '••••••';
     copyBtn.disabled = true;
-    {% if link_expires_first %}
-    countdownEl.textContent = '分享链接已过期';
-    reloadBtn.disabled = true;
-    {% else %}
+    window.appResetCopyFeedback(copyBtn);
     countdownEl.textContent = '验证码已过期';
-    {% endif %}
+    syncLink();
     progressBar.style.width = '0%';
     progressBar.parentElement.setAttribute('aria-valuenow', '0');
   });
-  const navigation = performance.getEntriesByType('navigation')[0];
-  const age = performance.now() - (navigation?.requestStart || 0);
   timer.start({{ remaining_ms|default:0 }} - age);
-  document.addEventListener('visibilitychange', timer.sync);
-  window.addEventListener('pageshow', timer.sync);
+  function resume() {
+    if (!timer.sync()) syncLink();
+  }
+  document.addEventListener('visibilitychange', resume);
+  window.addEventListener('pageshow', resume);
 
   copyBtn.addEventListener('click', () => {
     if (!timer.sync()) return;
     window.appCopyWithFeedback(copyBtn, code.textContent.trim(), {
+      isCurrent: () => !document.hidden && timer.sync(),
       clearClasses: ['btn-primary'],
       toastFailure: '复制失败，请手动复制。',
     }).catch(() => {});
   });
 
   reloadBtn?.addEventListener('click', () => {
+    if (!syncLink() || reloadBtn.disabled) return;
+    reloadBtn.disabled = true;
     window.location.reload();
   });
 })();

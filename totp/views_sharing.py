@@ -1123,7 +1123,7 @@ def one_time_view(request, token: str):
             "code": code,
             "remaining": (min(code_ms, link_ms) + 999) // 1000,
             "remaining_ms": min(code_ms, link_ms),
-            "link_expires_first": link_ms <= code_ms,
+            "link_remaining_ms": link_ms,
             "owner": link.created_by,
             "remaining_views": max(0, link.max_views - link.view_count),
             "expires_at": link.expires_at,

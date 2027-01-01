@@ -1328,12 +1328,24 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page = self.page
         page.goto(self._absolute_url(reverse("totp:one_time_view", args=[token])))
         page.evaluate("""() => {
+            navigator.clipboard.writeText = () => new Promise(resolve => window.finishCopy = resolve);
+            document.getElementById('copyOneTimeCode').click();
             const original = Date.now;
             Date.now = () => original() + 31000;
             document.dispatchEvent(new Event('visibilitychange'));
         }""")
         self.assertEqual(page.locator("#oneTimeCode").inner_text(), "••••••")
         self.assertTrue(page.locator("#copyOneTimeCode").is_disabled())
+        page.evaluate("window.finishCopy?.()")
+        self.assertNotIn("已复制", page.inner_text("#copyOneTimeCode"))
+        self.assertTrue(page.is_enabled("#reloadLinkBtn"))
+        page.evaluate("""() => {
+            const original = Date.now;
+            Date.now = () => original() + 600000;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        self.assertTrue(page.is_disabled("#reloadLinkBtn"))
+        self.assertIn("分享链接已过期", page.inner_text("#oneTimeCountdown"))
         link.refresh_from_db()
         self.assertEqual(link.view_count, 1)
 
