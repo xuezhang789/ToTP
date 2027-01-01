@@ -135,6 +135,8 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         page.click('#guestLinks a[href="#guide"]')
         self.assertTrue(page.is_hidden("#guestLinks"))
         self.assertTrue(page.url.endswith("#guide"))
+        page.wait_for_function("document.activeElement.id === 'guide'")
+        page.wait_for_selector('#guestLinks [aria-current="location"]', state="attached")
         page.set_viewport_size({"width": 1200, "height": 840})
         self.assertTrue(page.is_visible("#guestLinks"))
         self.assertTrue(toggle.is_hidden())

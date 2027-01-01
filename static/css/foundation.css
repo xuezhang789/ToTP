@@ -10,6 +10,7 @@ html {
   --app-safe-right: env(safe-area-inset-right, 0px);
   --app-safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-safe-left: env(safe-area-inset-left, 0px);
+  --app-layout-width: min(91%, 88rem);
   --app-nav-height: calc(72px + var(--app-safe-top));
   --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --app-code-font: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -142,7 +143,7 @@ a:where(:hover, :focus) {
 /* 全站前台共享同一条内容边线。正文与横向工具栏在窄屏下由 mobile.css 排版。 */
 @media (min-width: 769px) {
   :is(.app-navbar-shell, main.app-main, .app-footer-shell).container {
-    max-width: min(91%, 88rem);
+    max-width: var(--app-layout-width);
   }
 }
 .app-navbar {
@@ -173,7 +174,7 @@ a:where(:hover, :focus) {
   display: inline-flex;
   align-items: center;
   min-height: 44px;
-  gap: .375em;
+  gap: .34em;
   white-space: nowrap;
   text-decoration: none;
 }
@@ -184,8 +185,8 @@ a:where(:hover, :focus) {
   color: var(--app-text-color);
 }
 .app-navbar-brand .brand-icon {
-  width: 1.67em;
-  height: 1.67em;
+  width: 1.56em;
+  height: 1.7em;
 }
 
 .brand-icon {
@@ -196,13 +197,15 @@ a:where(:hover, :focus) {
 }
 [data-bs-theme="dark"] .brand-icon { color: #88baff; }
 .brand-name {
-  font: 800 1em/1 "Helvetica Neue", Arial, sans-serif;
+  font: 800 1em/1 system-ui, "Helvetica Neue", Arial, sans-serif;
   text-transform: uppercase;
-  letter-spacing: -.035em;
+  letter-spacing: -.04em;
+  font-kerning: normal;
 }
 .brand-name span {
-  font-weight: 750;
-  letter-spacing: -.03em;
+  margin-inline-start: .035em;
+  font-weight: 700;
+  letter-spacing: -.025em;
   color: var(--app-primary);
 }
 
@@ -217,7 +220,7 @@ a:where(:hover, :focus) {
 }
 @media (min-width: 992px) {
   .app-navbar .guest-nav { gap: clamp(.75rem, 2vw, 2rem); }
-  .app-navbar-actions .app-navbar-action { min-height: 40px; padding-inline: .82rem; }
+  .app-navbar-actions .app-navbar-action { min-height: 44px; padding-inline: .82rem; }
   .app-navbar-actions #navbarLogoutButton {
     border-color: transparent;
     background: transparent;
@@ -284,7 +287,7 @@ a:where(:hover, :focus) {
   --bs-navbar-nav-link-padding-x: clamp(.55rem, .94vw, 1rem);
   font-size: .95rem;
   font-weight: 550;
-  min-height: 42px;
+  min-height: 44px;
 }
 
 .app-navbar-nav .nav-link svg {
@@ -438,7 +441,7 @@ main.app-main {
 }
 .footer-home:hover { text-decoration: underline; }
 @media (max-width: 30rem) {
-  .app-footer-shell { padding-top: 0; }
+  .app-footer-shell { padding-top: .4rem; }
 }
 @media (max-width: 26rem) {
   .footer-copy span { display: block; text-wrap: balance; }
@@ -551,6 +554,7 @@ main.app-main {
     width: 44px;
     min-height: 44px;
   }
+  .guest-toggle[aria-expanded="true"] path { d: path("M5 5L19 19M19 5L5 19"); }
   .guest-toggle[aria-expanded="true"] { color: var(--app-primary); background: var(--app-primary-soft); }
   .guest-toggle[aria-expanded="false"]:not([hidden]) + .guest-nav { display: none; }
   .app-navbar .app-navbar-nav.guest-nav {
@@ -558,6 +562,7 @@ main.app-main {
     order: 2;
     flex-wrap: wrap;
     padding-bottom: .35rem;
+    max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom));
     max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom));
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -565,7 +570,7 @@ main.app-main {
   .guest-nav .nav-item { flex: 1 1 42%; }
   .guest-nav .nav-link { justify-content: center; font-size: .94rem; }
   .guest-actions { gap: .25rem; }
-  .guest-actions .btn { min-width: 44px; padding-inline: .55rem; min-height: 40px; }
+  .guest-actions .btn { min-width: 44px; padding-inline: .55rem; min-height: 44px; }
 }
 @media (max-width: 360px) {
   .app-team-shortcut { gap: .2em; padding-inline: .25rem; font-size: min(.9rem, 4.4vw); }

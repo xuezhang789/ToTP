@@ -7,7 +7,7 @@
 <section class="welcome" aria-labelledby="welcome-title">
     <header class="welcome-hero">
         <picture class="welcome-orbit">
-            <source media="(max-width: 760px)" width="1016" height="846" srcset="{% static 'brand/dial-small.webp' %} 640w, {% static 'brand/dial-mobile.webp' %} 1016w" sizes="(max-width: 540px) 100vw, 540px">
+            <source media="(max-width: 760px)" width="1016" height="846" srcset="{% static 'brand/dial-small.webp' %} 640w, {% static 'brand/dial-mobile.webp' %} 1016w" sizes="(max-width: 500px) 100vw, 500px">
             <img width="1860" height="846" fetchpriority="high" alt="" src="{% static 'brand/dial-1280.webp' %}"
                  srcset="{% static 'brand/dial-1280.webp' %} 1280w, {% static 'brand/dial-1860.webp' %} 1860w" sizes="(min-width: 112rem) 112rem, 100vw">
         </picture>
@@ -15,7 +15,7 @@
             <div class="welcome-kicker">{% include 'totp/_welcome_icon.html' with icon='shield-check' %}双重身份验证 <span>2FA</span></div>
             <h1 id="welcome-title">TOTP 动态验证码</h1>
             <p class="welcome-tagline">一处管理，随时取用</p>
-            <p class="welcome-intro">管理个人账号，与团队按权限共享动态验证码。<br>支持多设备同步、加密备份和离线使用。</p>
+            <p class="welcome-intro">管理个人账号，与团队共享动态验证码。<br>支持多设备同步、加密备份与离线使用。</p>
             <div class="welcome-actions">
                 <a class="btn btn-primary" href="{% url 'accounts:login' %}">登录使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
                 <a class="btn btn-outline-secondary" href="{% url 'accounts:signup' %}">创建账号</a>
@@ -32,18 +32,18 @@
     <nav class="welcome-links" aria-label="快捷入口">
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:list' %}">
             {% include 'totp/_welcome_icon.html' with icon='person-lock' %}
-            <div><h2>个人空间</h2><small>分组管理，收藏常用账号</small></div>
+            <div><h2>个人空间</h2><small>按组整理，收藏常用账号</small></div>
             {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:teams' %}">
             {% include 'totp/_welcome_icon.html' with icon='people' %}
-            <div><h2>团队空间</h2><small>按权限共享，查看操作记录</small></div>
+            <div><h2>团队空间</h2><small>分配访问权限，查看操作记录</small></div>
             {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         {% if external_tool_enabled %}
         <a class="welcome-link" href="{% url 'totp:external_totp_tool' %}">
             {% include 'totp/_welcome_icon.html' with icon='lightning-charge' %}
-            <div><h2>临时验证码</h2><small>免登录生成，不保存到账号</small></div>
+            <div><h2>临时验证码</h2><small>无需登录，不保存到账号</small></div>
             {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         {% endif %}
@@ -55,6 +55,14 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
 (() => {
+    const guideLink = document.querySelector('.guest-nav [href="#guide"]');
+    if (guideLink && 'IntersectionObserver' in window) {
+        new IntersectionObserver(([heading]) => {
+            if (heading.isIntersecting) guideLink.setAttribute('aria-current', 'location');
+            else guideLink.removeAttribute('aria-current');
+        }, { rootMargin: '-60px 0px -96px 0px' }).observe(document.getElementById('guide-title'));
+    }
+
     // 只轮换示例数字，不读取密钥或请求验证码接口。
     const examples = ['482 716', '369 152', '824 603'];
     const demo = document.querySelector('.welcome-demo');

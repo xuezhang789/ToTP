@@ -1,11 +1,11 @@
-<section class="welcome-guide" id="guide" aria-labelledby="guide-title">
+<section class="welcome-guide" id="guide" tabindex="-1" aria-labelledby="guide-title">
     <h2 id="guide-title">三步设置动态验证码</h2>
     <ol aria-label="选择步骤查看示例">
         <li>
             <label>
                 <input type="radio" name="guide-step" id="guide-enable" checked>
                 <span class="guide-number" aria-hidden="true">01</span>
-                <span><b>开启双重验证</b>在目标网站的安全设置中选择「身份验证器」，获取二维码或密钥。</span>
+                <span><b>开启双重验证</b>在原网站的安全设置中选择「身份验证器」，获取二维码或密钥。</span>
                 {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
             </label>
         </li>
@@ -13,7 +13,7 @@
             <label>
                 <input type="radio" name="guide-step" id="guide-add">
                 <span class="guide-number" aria-hidden="true">02</span>
-                <span><b>添加账号</b>登录 TOTP.PRO，点击「添加账号」，上传二维码图片或输入密钥后保存。</span>
+                <span><b>添加账号</b>在 TOTP.PRO 选择「添加账号」，上传二维码或输入密钥。</span>
                 {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
             </label>
         </li>
@@ -21,7 +21,7 @@
             <label>
                 <input type="radio" name="guide-step" id="guide-verify">
                 <span class="guide-number" aria-hidden="true">03</span>
-                <span><b>复制验证码</b>复制当前验证码，在倒计时结束前填回原网站，完成验证。</span>
+                <span><b>复制验证码</b>复制验证码，在倒计时结束前粘贴到原网站，完成验证。</span>
                 {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
             </label>
         </li>
