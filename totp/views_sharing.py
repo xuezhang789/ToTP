@@ -100,6 +100,15 @@ def _resolve_days_value(days_raw: str):
     return int(days_raw)
 
 
+def _creator_audit_links(user, space, team_id):
+    if space == "personal":
+        # 个人空间只允许本人创建且仍属于本人的个人账号，含在回收站中的记录。
+        # 无需为每条链接运行团队成员和资产授权子查询。
+        return OneTimeLink.objects.filter(created_by=user, entry__team__isnull=True, entry__user=user)
+    links = creator_links(user).filter(entry__team__isnull=False)
+    return links.filter(entry__team_id=team_id) if team_id else links
+
+
 def _filter_one_time_link_queryset(
     queryset,
     *,
@@ -108,9 +117,7 @@ def _filter_one_time_link_queryset(
     q="",
     days_raw="",
     unvisited="",
-    team_id=None,
     creator=None,
-    space="",
 ):
     if q:
         recipient = Q(audience="user", recipient_user__username__icontains=q)
@@ -137,14 +144,6 @@ def _filter_one_time_link_queryset(
         if not creator.isdecimal() or len(creator) > 19 or int(creator) >= 2**63:
             return queryset.none(), days_value
         queryset = queryset.filter(created_by_id=int(creator))
-    if space == "personal":
-        queryset = queryset.filter(entry__team__isnull=True)
-    elif space == "team":
-        queryset = queryset.filter(entry__team__isnull=False)
-        if team_id:
-            if not team_id.isdecimal() or len(team_id) > 19 or int(team_id) >= 2**63:
-                return queryset.none(), days_value
-            queryset = queryset.filter(entry__team_id=int(team_id))
     # 与页面显示的状态优先级一致，避免已删除、已撤销和已用尽交叉计数。
     if status in {"used", "expired", "revoked"}:
         queryset = queryset.filter(entry__is_deleted=False)
@@ -161,27 +160,42 @@ def _filter_one_time_link_queryset(
     return queryset, days_value
 
 
-def _link_listing(queryset, *, team=False):
-    # 列表不需要链接摘要、密文、账号资料或用户凭据。导出沿用单独的字段范围。
+def _audit_rows(queryset, *, team, export=False):
+    # 列表和导出都只读取实际展示的字段。导出不需要分组及资产，只有团队 CSV 需要创建人邮箱。
+    related = ["entry__team", "recipient_user"]
     fields = [
         "audience", "recipient_email", "recipient_user__username", "expires_at", "created_at",
         "note", "max_views", "view_count", "revoked_at", "first_viewed_at", "last_viewed_at",
         "last_view_ip", "last_view_user_agent", "entry__is_deleted", "entry__name",
-        "entry__team__name", "entry__asset__name", "entry__group__name",
+        "entry__team__name",
     ]
+    if not export:
+        related.extend(["entry__asset", "entry__group"])
+        fields.extend(["entry__asset__name", "entry__group__name"])
     if team:
+        related.append("created_by")
         fields.append("created_by__username")
-    return queryset.select_related("recipient_user").only(*fields).order_by("-created_at", "-pk")
+        if export:
+            fields.append("created_by__email")
+    return queryset.select_related(*related).only(*fields).order_by("-created_at", "-pk")
 
 
-def _link_page(queryset, number, now):
-    # 在同一个筛选范围和时间点统计两种总数，避免对每条链接重复核对权限。
-    counts = queryset.aggregate(
-        total=Count("pk"), active=Count("pk", filter=OneTimeLink.active_condition(now)),
-    )
-    paginator = Paginator(queryset, 20)
-    paginator.count = counts["total"]
-    return paginator.get_page(number), counts["active"]
+def _link_page(queryset, number, now, *, status, team=False):
+    if status in {"active", "revoked", "used", "expired", "deleted"}:
+        total = queryset.count()
+        active = total if status == "active" else 0
+    else:
+        counts = queryset.aggregate(
+            total=Count("pk"), active=Count("pk", filter=OneTimeLink.active_condition(now)),
+        )
+        total, active = counts["total"], counts["active"]
+
+    # 权限、筛选和分页保留在同一条 SQL 的子查询中，避免为跳过的行关联用户和资产并排序宽字段。
+    paginator = Paginator(queryset.order_by("-created_at", "-pk").values("pk"), 20)
+    paginator.count = total
+    page = paginator.get_page(number)
+    page.object_list = _audit_rows(OneTimeLink.objects.filter(pk__in=page.object_list), team=team)
+    return page, active
 
 
 def _build_link_records(page_obj):
@@ -232,25 +246,16 @@ def one_time_link_audit(request):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = creator_links(request.user).select_related(
-        "entry",
-        "entry__group",
-        "entry__asset",
-        "entry__team",
-    )
     queryset, days_value = _filter_one_time_link_queryset(
-        queryset,
+        _creator_audit_links(request.user, space, team_id),
         now=now,
         status=status,
         q=q,
         days_raw=days_raw,
         unvisited=unvisited,
-        space=space,
-        team_id=team_id,
     )
-    queryset = _link_listing(queryset)
 
-    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now)
+    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now, status=status)
     paginator = page_obj.paginator
     records = _build_link_records(page_obj)
 
@@ -356,84 +361,76 @@ def one_time_link_audit_export(request):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = creator_links(request.user).select_related(
-        "entry",
-        "entry__team",
-    )
     queryset, _days_value = _filter_one_time_link_queryset(
-        queryset,
+        _creator_audit_links(request.user, space, team_id),
         now=now,
         status=status,
         q=q,
         days_raw=days_raw,
         unvisited=unvisited,
-        space=space,
-        team_id=team_id,
     )
-    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    return _audit_csv(queryset, team=False)
+
+
+def _audit_csv(queryset, *, team):
+    rows = _audit_rows(queryset, team=team, export=True)
 
     def stream_rows():
         buffer = io.StringIO()
         writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "link_id",
-                "entry_name",
-                "space",
-                "team",
-                "status",
-                "created_at",
-                "expires_at",
-                "max_views",
-                "view_count",
-                "remaining_views",
-                "note",
-                "first_viewed_at",
-                "last_viewed_at",
-                "last_view_ip",
-                "last_view_user_agent",
-                "revoked_at",
-                "audience",
-                "recipient_label",
-            ]
-        )
+        header = ["link_id"]
+        if team:
+            header.extend(["created_by", "created_by_email", "entry_name"])
+        else:
+            header.extend(["entry_name", "space"])
+        header.extend([
+            "team", "status", "created_at", "expires_at", "max_views", "view_count",
+            "remaining_views", "note", "first_viewed_at", "last_viewed_at", "last_view_ip",
+            "last_view_user_agent", "revoked_at", "audience", "recipient_label",
+        ])
+        writer.writerow(header)
         yield buffer.getvalue()
         buffer.seek(0)
         buffer.truncate(0)
 
-        for link in queryset.iterator(chunk_size=200):
-            status_key = "active" if link.is_active else _resolve_link_inactive_reason(link)
-            writer.writerow(
-                [
-                    link.id,
-                    csv_text(link.entry.name),
-                    "team" if link.entry.team_id else "personal",
-                    csv_text(link.entry.team.name if link.entry.team_id else ""),
-                    status_key,
-                    link.created_at.isoformat(),
-                    link.expires_at.isoformat(),
-                    link.max_views,
-                    link.view_count,
-                    max(0, link.max_views - link.view_count),
-                    csv_text(link.note or ""),
-                    link.first_viewed_at.isoformat() if link.first_viewed_at else "",
-                    link.last_viewed_at.isoformat() if link.last_viewed_at else "",
-                    csv_text(link.last_view_ip or ""),
-                    csv_text(link.last_view_user_agent or ""),
-                    link.revoked_at.isoformat() if link.revoked_at else "",
-                    csv_text(link.audience),
-                    csv_text(link.recipient_label),
-                ]
-            )
+        for link in rows.iterator(chunk_size=200):
+            entry = link.entry
+            data = [link.pk]
+            if team:
+                data.extend([
+                    csv_text(link.created_by.username), csv_text(link.created_by.email or ""), csv_text(entry.name),
+                ])
+            else:
+                data.extend([csv_text(entry.name), "team" if entry.team_id else "personal"])
+            data.extend([
+                csv_text(entry.team.name if entry.team_id else ""),
+                "active" if link.is_active else _resolve_link_inactive_reason(link),
+                link.created_at.isoformat(),
+                link.expires_at.isoformat(),
+                link.max_views,
+                link.view_count,
+                max(0, link.max_views - link.view_count),
+                csv_text(link.note or ""),
+                link.first_viewed_at.isoformat() if link.first_viewed_at else "",
+                link.last_viewed_at.isoformat() if link.last_viewed_at else "",
+                csv_text(link.last_view_ip or ""),
+                csv_text(link.last_view_user_agent or ""),
+                link.revoked_at.isoformat() if link.revoked_at else "",
+                csv_text(link.audience),
+                csv_text(link.recipient_label),
+            ])
+            writer.writerow(data)
+            # 限制缓冲区大小，同时避免为每条记录单独编码和发送响应。
+            if buffer.tell() >= 32 * 1024:
+                yield buffer.getvalue()
+                buffer.seek(0)
+                buffer.truncate(0)
+        if buffer.tell():
             yield buffer.getvalue()
-            buffer.seek(0)
-            buffer.truncate(0)
 
-    response = StreamingHttpResponse(
-        stream_rows(),
-        content_type="text/csv; charset=utf-8",
-    )
-    response["Content-Disposition"] = 'attachment; filename="one_time_links_audit.csv"'
+    filename = "one_time_links_team_audit.csv" if team else "one_time_links_audit.csv"
+    response = StreamingHttpResponse(stream_rows(), content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="{filename}"'
     return response
 
 
@@ -449,26 +446,17 @@ def one_time_link_team_audit(request, team_id: int):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = OneTimeLink.objects.filter(entry__team_id=team_id).select_related(
-        "entry",
-        "entry__group",
-        "entry__asset",
-        "entry__team",
-        "created_by",
-    )
     queryset, days_value = _filter_one_time_link_queryset(
-        queryset,
+        OneTimeLink.objects.filter(entry__team_id=team_id),
         now=now,
         status=status,
         q=q,
         days_raw=days_raw,
         unvisited=unvisited,
         creator=creator,
-        team_id=team_id,
     )
-    queryset = _link_listing(queryset, team=True)
 
-    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now)
+    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now, status=status, team=True)
     paginator = page_obj.paginator
     records = _build_link_records(page_obj)
 
@@ -574,88 +562,16 @@ def one_time_link_team_audit_export(request, team_id: int):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = OneTimeLink.objects.filter(entry__team_id=team_id).select_related(
-        "entry",
-        "entry__team",
-        "created_by",
-    )
     queryset, _days_value = _filter_one_time_link_queryset(
-        queryset,
+        OneTimeLink.objects.filter(entry__team_id=team_id),
         now=now,
         status=status,
         q=q,
         days_raw=days_raw,
         unvisited=unvisited,
         creator=creator,
-        team_id=team_id,
     )
-    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
-
-    def stream_rows():
-        buffer = io.StringIO()
-        writer = csv.writer(buffer)
-        writer.writerow(
-            [
-                "link_id",
-                "created_by",
-                "created_by_email",
-                "entry_name",
-                "team",
-                "status",
-                "created_at",
-                "expires_at",
-                "max_views",
-                "view_count",
-                "remaining_views",
-                "note",
-                "first_viewed_at",
-                "last_viewed_at",
-                "last_view_ip",
-                "last_view_user_agent",
-                "revoked_at",
-                "audience",
-                "recipient_label",
-            ]
-        )
-        yield buffer.getvalue()
-        buffer.seek(0)
-        buffer.truncate(0)
-
-        for link in queryset.iterator(chunk_size=200):
-            status_key = "active" if link.is_active else _resolve_link_inactive_reason(link)
-            writer.writerow(
-                [
-                    link.id,
-                    csv_text(link.created_by.username),
-                    csv_text(link.created_by.email or ""),
-                    csv_text(link.entry.name),
-                    csv_text(link.entry.team.name if link.entry.team_id else ""),
-                    status_key,
-                    link.created_at.isoformat(),
-                    link.expires_at.isoformat(),
-                    link.max_views,
-                    link.view_count,
-                    max(0, link.max_views - link.view_count),
-                    csv_text(link.note or ""),
-                    link.first_viewed_at.isoformat() if link.first_viewed_at else "",
-                    link.last_viewed_at.isoformat() if link.last_viewed_at else "",
-                    csv_text(link.last_view_ip or ""),
-                    csv_text(link.last_view_user_agent or ""),
-                    link.revoked_at.isoformat() if link.revoked_at else "",
-                    csv_text(link.audience),
-                    csv_text(link.recipient_label),
-                ]
-            )
-            yield buffer.getvalue()
-            buffer.seek(0)
-            buffer.truncate(0)
-
-    response = StreamingHttpResponse(
-        stream_rows(),
-        content_type="text/csv; charset=utf-8",
-    )
-    response["Content-Disposition"] = 'attachment; filename="one_time_links_team_audit.csv"'
-    return response
+    return _audit_csv(queryset, team=True)
 
 
 @login_required
