@@ -554,6 +554,8 @@ def log_entry_audit(entry: TOTPEntry, actor, action: str, *, old_value="", new_v
                 details["revoked_links"] = metadata["revoked_links"]
         else:
             details["link_id"] = metadata.get("one_time_link_id")
+            if metadata.get("audience"):
+                details["audience"] = metadata["audience"]
         log_team_audit(entry.team, actor_obj, action, old_value=old_value, new_value=new_value, metadata=details)
 
 
@@ -561,17 +563,7 @@ class ActiveOneTimeLinkManager(models.Manager):
     """仅返回仍然有效的一次性访问链接。"""
 
     def get_queryset(self):
-        now = timezone.now()
-        return (
-            super()
-            .get_queryset()
-            .filter(
-                expires_at__gt=now,
-                view_count__lt=models.F("max_views"),
-                entry__is_deleted=False,
-                revoked_at__isnull=True,
-            )
-        )
+        return super().get_queryset().filter(self.model.active_condition(timezone.now()))
 
 
 class OneTimeLink(models.Model):
@@ -584,6 +576,14 @@ class OneTimeLink(models.Model):
         User, on_delete=models.CASCADE, related_name="created_one_time_links"
     )
     token_hash = models.CharField(max_length=128, unique=True)
+    audience = models.CharField(
+        max_length=8, default="anyone", choices=[("anyone", "持有链接"), ("user", "指定用户"), ("email", "验证邮箱")],
+    )
+    recipient_user = models.ForeignKey(
+        User, on_delete=models.SET_NULL, null=True, blank=True, related_name="received_code_links",
+    )
+    recipient_email = models.EmailField(blank=True, default="")
+
     expires_at = models.DateTimeField(db_index=True)
     max_views = models.PositiveSmallIntegerField(default=1)
     note = models.CharField(max_length=120, blank=True)
@@ -607,12 +607,36 @@ class OneTimeLink(models.Model):
         ]
 
     @property
+    def recipient_label(self):
+        if self.audience == "user":
+            return "本站用户 · " + (self.recipient_user.username if self.recipient_user_id else "账号已删除")
+        if self.audience == "email":
+            local, _, domain = self.recipient_email.rpartition("@")
+            return f"邮箱验证 · {local[:1]}***@{domain}"
+        return "持有链接即可查看"
+
+    @staticmethod
+    def revoked_condition():
+        # 接收账号被删除后，SET_NULL 保留历史记录，但链接无法再使用。
+        return Q(revoked_at__isnull=False) | Q(audience="user", recipient_user__isnull=True)
+
+    @classmethod
+    def active_condition(cls, now):
+        return ~cls.revoked_condition() & Q(
+            expires_at__gt=now, view_count__lt=models.F("max_views"), entry__is_deleted=False,
+        )
+
+    @property
+    def is_revoked(self):
+        return self.revoked_at is not None or (self.audience == "user" and self.recipient_user_id is None)
+
+    @property
     def is_active(self) -> bool:
         return (
             self.expires_at > timezone.now()
             and self.view_count < self.max_views
             and not self.entry.is_deleted
-            and self.revoked_at is None
+            and not self.is_revoked
         )
 
     def mark_view(self, request=None):
@@ -620,7 +644,7 @@ class OneTimeLink(models.Model):
         if (
             self.view_count >= self.max_views
             or self.expires_at <= now
-            or self.revoked_at is not None
+            or self.is_revoked
         ):
             raise ValueError("link_expired")
 

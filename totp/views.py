@@ -21,6 +21,7 @@ from django.views.decorators.http import require_POST, require_safe
 
 from accounts import auth_service
 from accounts.models import AuthAudit
+from project.mail import mail_available
 
 from .details import DETAIL_FIELDS, DetailError, clean_details
 from .models import (
@@ -202,25 +203,11 @@ def _get_entry_for_user(user, pk, *, include_deleted=False, require_manage=False
 
 
 def _creator_accessible_one_time_links(user):
-    return (
-        OneTimeLink.objects.filter(created_by=user)
-        .filter(
-            Q(entry__team__isnull=True, entry__user=user)
-            | Q(entry__team__isnull=False, entry__team__memberships__user=user, entry__team__dissolved_at=None)
-        )
-        .distinct()
-    )
+    return OneTimeLink.objects.filter(created_by=user, entry__in=TOTPEntry.all_objects.for_user(user))
 
 
 def _active_one_time_links_queryset(queryset, *, now=None):
-    if now is None:
-        now = timezone.now()
-    return queryset.filter(
-        expires_at__gt=now,
-        view_count__lt=F("max_views"),
-        entry__is_deleted=False,
-        revoked_at__isnull=True,
-    )
+    return queryset.filter(OneTimeLink.active_condition(now or timezone.now()))
 
 
 @require_safe
@@ -399,6 +386,7 @@ def list_view(request):
             "incoming_invitations": invitations,
             "list_revision": revision,
             "list_options": options,
+            "share_mail_ready": can_manage and not fragment and mail_available(),
             "group_counts": json.dumps(counts),
             "selected_space": space,
             "team_space": f"team:{memberships[0].team_id}" if len(memberships) == 1 else "teams",

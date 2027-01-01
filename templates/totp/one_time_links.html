@@ -1,59 +1,50 @@
 {% extends "base.html" %}
 {% block title %}{% if is_team_audit or filters.space == "team" %}团队{% else %}个人{% endif %}分享链接审计{% endblock %}
 {% load static %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/account-settings.css' %}">
+{% if is_team_audit %}<link rel="stylesheet" href="{% static 'css/team.css' %}">{% endif %}
+<link rel="stylesheet" href="{% static 'css/account-sharing.css' %}">
+{% endblock %}
 
 {% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% if is_team_audit %}{% url 'totp:list' %}?space=team:{{ team.id }}{% else %}{% url 'totp:list' %}?space={% if filters.space == 'team' %}teams{% else %}personal{% endif %}{% endif %}">验证码</a>
-                    <span>/</span>
-                    {% if is_team_audit and team %}
-                    <a class="text-decoration-none" href="{% url 'totp:team_home' team.id %}">{{ team.name }}</a>
-                    {% else %}
-                    <span class="fw-semibold">分享链接审计</span>
-                    {% endif %}
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">分享链接审计</h1>
-                </div>
-                <p class="team-page-summary mb-0">{% if is_team_audit and team %}{{ team.name }} 的分享链接{% else %}我创建的{% if filters.space == "team" %}团队{% else %}个人{% endif %}分享链接{% endif %} · 有效 {{ active_count }} / 共 {{ total_count }} 条</p>
-            </div>
-            <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% if is_team_audit %}{% url 'totp:list' %}?space=team:{{ team.id }}{% else %}{% url 'totp:list' %}?space={% if filters.space == 'team' %}teams{% else %}personal{% endif %}{% endif %}">
-                    <i class="bi bi-arrow-left me-1"></i> 返回验证码
-                </a>
-                <a class="btn btn-outline-secondary"
-                   href="{{ export_url }}{% if querystring %}?{{ querystring }}{% endif %}"
-                   data-app-no-nav="1">
-                    <i class="bi bi-download me-1"></i> 导出 CSV
-                </a>
-            </div>
-        </div>
-
-    </section>
-
+<div class="settings-workspace {% if is_team_audit %}team-workspace {% endif %}account-sharing">
+    {% if is_team_audit %}
+        {% include 'totp/_team_header.html' with title='分享链接审计' active='links' team=team %}
+    {% else %}
+        {% include 'accounts/_settings_header.html' with title='分享链接审计' %}
+    {% endif %}
     {% url 'totp:one_time_audit' as audit_url %}
     {% querystring space='personal' team=None creator=None page=None as personal_query %}
     {% querystring space='team' team=None creator=None page=None as team_query %}
-    <div class="record-scopes">
-        {% include 'totp/_space_tabs.html' with space=filters.space personal_url=audit_url|add:personal_query teams_url=audit_url|add:team_query %}
-        {% if is_team_audit %}
-        <a href="{{ audit_url }}{{ team_query }}">我创建的团队链接</a>
-        {% elif filters.space == 'team' %}
-        <select id="auditTeam" name="team" form="auditFilters" class="form-select space-select" aria-label="按团队筛选">
-            <option value="">全部团队</option>
-            {% if missing_team %}<option disabled selected>团队已不可用</option>{% endif %}
-            {% for m in team_memberships %}
-            <option value="{{ m.team_id }}"{% if filters.team == m.team_id|stringformat:'s' %} selected{% endif %}>{{ m.team.name }}</option>
-            {% endfor %}
-        </select>
-        {% endif %}
-    </div>
-    <section class="team-page-panel">
-        <div class="audit-shortcuts mb-0" role="group" aria-label="快捷筛选">
+    <section class="account-panel sharing-filters" aria-labelledby="sharingScopeTitle">
+        <div class="account-header{% if is_team_audit %} team-panel-heading{% endif %}">
+            <h2 id="sharingScopeTitle"><i class="bi bi-link-45deg" aria-hidden="true"></i>{% if is_team_audit %}本团队的链接{% else %}我创建的链接{% endif %}</h2>
+            <a href="{% url 'totp:list' %}?space={% if is_team_audit %}team:{{ team.id }}{% elif filters.space == 'team' %}teams{% else %}personal{% endif %}">
+                返回验证码<i class="bi bi-arrow-right" aria-hidden="true"></i>
+            </a>
+        </div>
+        <div class="sharing-scope-row">
+            {% if is_team_audit %}
+            <nav class="sharing-mine" aria-label="查看我创建的链接">
+                <a href="{{ audit_url }}{{ personal_query }}"><i class="bi bi-person" aria-hidden="true"></i>我创建的个人链接</a>
+                <a href="{{ audit_url }}{{ team_query }}"><i class="bi bi-people" aria-hidden="true"></i>我创建的团队链接</a>
+            </nav>
+            {% else %}
+            <div class="record-scopes">
+                {% include 'totp/_space_tabs.html' with space=filters.space personal_url=audit_url|add:personal_query teams_url=audit_url|add:team_query %}
+                {% if filters.space == 'team' %}
+                <select id="auditTeam" name="team" form="auditFilters" class="form-select space-select" aria-label="按团队筛选">
+                    <option value="">全部团队</option>
+                    {% if missing_team %}<option disabled selected>团队已不可用</option>{% endif %}
+                    {% for m in team_memberships %}
+                    <option value="{{ m.team_id }}"{% if filters.team == m.team_id|stringformat:'s' %} selected{% endif %}>{{ m.team.name }}</option>
+                    {% endfor %}
+                </select>
+                {% endif %}
+            </div>
+            {% endif %}
+            <div class="audit-shortcuts mb-0" role="group" aria-label="快捷筛选">
                 <a class="btn btn-sm {% if filters.status == 'active' %}btn-primary{% else %}btn-outline-primary{% endif %}"
                    href="{{ quick_links.active }}">只看可用</a>
                 <a class="btn btn-sm {% if filters.days == '7' %}btn-primary{% else %}btn-outline-primary{% endif %}"
@@ -63,35 +54,36 @@
                 <button class="btn btn-sm btn-outline-secondary d-md-none" type="button"
                         data-bs-toggle="collapse" data-bs-target="#linkFilters" aria-controls="linkFilters"
                         aria-expanded="{{ is_filtered|yesno:'true,false' }}"><i class="bi bi-funnel"></i> 筛选</button>
+            </div>
         </div>
         <div id="linkFilters" class="collapse d-md-block pt-2{% if is_filtered %} show{% endif %}">
         {% if filter_chips %}
         <div class="d-flex flex-wrap gap-2 mt-2 mb-3">
             {% for chip in filter_chips %}
-            <a class="badge rounded-pill bg-primary-subtle text-primary text-decoration-none"
+            <a class="badge rounded-pill bg-primary-subtle text-primary-emphasis text-decoration-none"
                href="{{ chip.remove_url }}" aria-label="移除筛选：{{ chip.label }}">
                 {{ chip.label }} ×
             </a>
             {% endfor %}
             {% if is_team_audit and team %}
-                <a class="badge rounded-pill bg-light text-muted text-decoration-none"
+                <a class="badge rounded-pill bg-body-secondary text-body-secondary text-decoration-none"
                    href="{% url 'totp:one_time_team_audit' team.id %}">清除全部</a>
             {% else %}
-                <a class="badge rounded-pill bg-light text-muted text-decoration-none"
+                <a class="badge rounded-pill bg-body-secondary text-body-secondary text-decoration-none"
                    href="{{ audit_url }}?space={{ filters.space }}">清除全部</a>
             {% endif %}
         </div>
         {% endif %}
-        <form id="auditFilters" class="row g-2 align-items-end" method="get" role="search" aria-label="筛选分享链接">
+        <form id="auditFilters" class="align-items-end" method="get" role="search" aria-label="筛选分享链接">
             {% if not is_team_audit %}<input type="hidden" name="space" value="{{ filters.space }}">{% endif %}
             {% if filters.days %}<input type="hidden" name="days" value="{{ filters.days }}">{% endif %}
             {% if filters.unvisited %}<input type="hidden" name="unvisited" value="1">{% endif %}
-            <div class="col-7 col-md-5 col-lg">
+            <div>
                 <label class="form-label small text-muted mb-1" for="auditQ">关键词</label>
                 <input id="auditQ" class="form-control" name="q" value="{{ filters.q|default:'' }}"
-                       placeholder="{% if is_team_audit %}名称、备注或创建人{% elif filters.space == 'team' %}名称、备注或团队{% else %}名称或备注{% endif %}" maxlength="120">
+                       placeholder="名称、备注、接收用户名{% if is_team_audit %}或创建人{% elif filters.space == 'team' %}或团队{% endif %}" maxlength="150">
             </div>
-            <div class="col-5 col-md-3 col-lg-2">
+            <div>
                 <label class="form-label small text-muted mb-1" for="auditStatus">状态</label>
                 <select id="auditStatus" class="form-select" name="status">
                     <option value="" {% if not filters.status %}selected{% endif %}>全部</option>
@@ -103,7 +95,7 @@
                 </select>
             </div>
             {% if is_team_audit %}
-                <div class="col-12 col-md-4 col-lg-3">
+                <div>
                     <label class="form-label small text-muted mb-1" for="auditCreator">创建人</label>
                     <select id="auditCreator" class="form-select" name="creator">
                         <option value="" {% if not filters.creator %}selected{% endif %}>全部成员</option>
@@ -115,7 +107,7 @@
                     </select>
                 </div>
             {% endif %}
-            <div class="col-12 col-md{% if is_team_audit %}-12{% endif %} col-lg-auto d-flex gap-2">
+            <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary flex-grow-1">筛选</button>
                 {% if is_team_audit and team %}
                     <a class="btn btn-outline-secondary flex-grow-1" href="{% url 'totp:one_time_team_audit' team.id %}">重置</a>
@@ -127,17 +119,19 @@
         </div>
     </section>
 
-    <div class="card app-table-card share-audit-list-card">
-        <div class="card-header share-audit-list-head">
-            <div class="share-audit-list-head-main">
-                <div class="share-audit-list-title-row">
-                    <div>
-                        <div class="entry-list-title">分享记录</div>
-                    </div>
+    <section class="account-panel sharing-records share-audit-list-card" aria-labelledby="sharingRecordsTitle">
+        <div class="share-audit-list-head">
+            <div class="account-header{% if is_team_audit %} team-panel-heading{% endif %}">
+                <div class="sharing-summary">
+                    <h2 id="sharingRecordsTitle"><i class="bi bi-clock-history" aria-hidden="true"></i>分享记录</h2>
+                    <span class="account-state{% if active_count %} is-on{% endif %}">有效 {{ active_count }} / 共 {{ total_count }} 条</span>
                 </div>
+                <a href="{{ export_url }}{% if querystring %}?{{ querystring }}{% endif %}" data-app-no-nav="1">
+                    <i class="bi bi-download" aria-hidden="true"></i>导出 CSV
+                </a>
             </div>
             <div class="share-audit-list-tools">
-                <div class="d-md-none form-check mb-0 share-audit-mobile-toggle">
+                <div class="form-check mb-0 share-audit-mobile-toggle">
                     <input class="form-check-input" type="checkbox" id="selectAllLinksMobile" aria-label="全选">
                     <label class="form-check-label small text-muted" for="selectAllLinksMobile">全选本页可用链接</label>
                 </div>
@@ -155,7 +149,7 @@
                 </div>
             </div>
         </div>
-    <div class="d-md-none share-audit-mobile-wrap">
+    <div class="share-audit-mobile-wrap">
         <div class="share-audit-mobile-list">
             {% for item in records %}
                 {% with link=item.link %}
@@ -169,6 +163,7 @@
                             {% if is_team_audit %}
                                 <div class="share-audit-mobile-meta">创建人：{{ link.created_by.username }}</div>
                             {% endif %}
+                            <div class="share-audit-mobile-meta text-break">接收人：{{ link.recipient_label }}</div>
                             {% if link.note %}
                                 <div class="share-audit-mobile-meta">备注：{{ link.note }}</div>
                             {% endif %}
@@ -237,7 +232,7 @@
             {% endfor %}
         </div>
     </div>
-    <div class="table-responsive d-none d-md-block share-audit-table-wrap">
+    <div class="table-responsive share-audit-table-wrap">
         <table class="table align-middle mb-0 share-audit-table">
             <thead>
             <tr>
@@ -269,6 +264,7 @@
                             <div class="share-audit-entry-meta">
                             {{ item.assignment }}
                             </div>
+                            <div class="share-audit-entry-meta text-break">接收人：{{ link.recipient_label }}</div>
                             {% if link.note %}
                                 <div class="share-audit-entry-note">备注：{{ link.note }}</div>
                             {% endif %}
@@ -276,7 +272,7 @@
                         </div>
                     </td>
                     {% if is_team_audit %}
-                    <td class="text-nowrap share-audit-cell-creator">
+                    <td class="share-audit-cell-creator">
                         {{ link.created_by.username }}
                     </td>
                     {% endif %}
@@ -343,14 +339,10 @@
             </tbody>
         </table>
     </div>
-    {% include 'totp/_pagination.html' with pagination_label='分享记录分页' %}
+        {% include 'totp/_pagination.html' with pagination_label='分享记录分页' %}
+    </section>
+    <p class="sharing-note"><i class="bi bi-info-circle" aria-hidden="true"></i>系统仅保存链接的哈希值。复制 ID 可用于核对记录，如需再次分享，请重新生成链接。{% if is_team_audit %}请及时撤销不再使用的链接。{% endif %}</p>
 </div>
-
-<div class="mt-lg-3 alert alert-info mb-0" role="alert">
-    为安全起见，系统只保存链接的哈希值，不可恢复原始访问链接。如需重新分享，请重新生成新的访问链接。
-    请及时撤销不再使用的链接。
-</div>
-    </div>
 {% endblock %}
 
 {% block scripts %}

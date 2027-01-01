@@ -21,7 +21,12 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST, require_safe
+from django.views.decorators.http import (
+    require_GET,
+    require_http_methods,
+    require_POST,
+    require_safe,
+)
 
 from accounts import auth_service
 from project.mail import mail_available, send_message
@@ -35,6 +40,7 @@ from .models import (
     log_entry_audit,
     log_team_audit,
 )
+from .recipients import check_recipient, recipient_fields
 from .utils import decrypt_str, normalize_google_secret, totp_code_base32
 from .views import (
     _active_one_time_links_queryset,
@@ -107,15 +113,16 @@ def _filter_one_time_link_queryset(
     space="",
 ):
     if q:
+        recipient = Q(audience="user", recipient_user__username__icontains=q)
         if creator is None:
             queryset = queryset.filter(
-                Q(entry__name__icontains=q)
+                recipient | Q(entry__name__icontains=q)
                 | Q(note__icontains=q)
                 | Q(entry__team__name__icontains=q)
             )
         else:
             queryset = queryset.filter(
-                Q(entry__name__icontains=q)
+                recipient | Q(entry__name__icontains=q)
                 | Q(note__icontains=q)
                 | Q(created_by__username__icontains=q)
                 | Q(created_by__email__icontains=q)
@@ -142,23 +149,15 @@ def _filter_one_time_link_queryset(
     if status in {"used", "expired", "revoked"}:
         queryset = queryset.filter(entry__is_deleted=False)
     if status == "active":
-        queryset = queryset.filter(
-            expires_at__gt=now,
-            view_count__lt=F("max_views"),
-            entry__is_deleted=False,
-            revoked_at__isnull=True,
-        )
+        queryset = _active_one_time_links_queryset(queryset, now=now)
     elif status == "revoked":
-        queryset = queryset.filter(revoked_at__isnull=False)
+        queryset = queryset.filter(OneTimeLink.revoked_condition())
     elif status == "deleted":
         queryset = queryset.filter(entry__is_deleted=True)
     elif status == "used":
-        queryset = queryset.filter(revoked_at__isnull=True, expires_at__gt=now, view_count__gte=F("max_views"))
+        queryset = queryset.exclude(OneTimeLink.revoked_condition()).filter(expires_at__gt=now, view_count__gte=F("max_views"))
     elif status == "expired":
-        queryset = queryset.filter(
-            revoked_at__isnull=True,
-            expires_at__lte=now,
-        )
+        queryset = queryset.exclude(OneTimeLink.revoked_condition()).filter(expires_at__lte=now)
     return queryset, days_value
 
 
@@ -226,7 +225,7 @@ def one_time_link_audit(request):
         space=space,
         team_id=team_id,
     )
-    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     paginator = Paginator(queryset, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
@@ -349,7 +348,7 @@ def one_time_link_audit_export(request):
         space=space,
         team_id=team_id,
     )
-    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     def stream_rows():
         buffer = io.StringIO()
@@ -372,6 +371,8 @@ def one_time_link_audit_export(request):
                 "last_view_ip",
                 "last_view_user_agent",
                 "revoked_at",
+                "audience",
+                "recipient_label",
             ]
         )
         yield buffer.getvalue()
@@ -398,6 +399,8 @@ def one_time_link_audit_export(request):
                     csv_text(link.last_view_ip or ""),
                     csv_text(link.last_view_user_agent or ""),
                     link.revoked_at.isoformat() if link.revoked_at else "",
+                    csv_text(link.audience),
+                    csv_text(link.recipient_label),
                 ]
             )
             yield buffer.getvalue()
@@ -441,7 +444,7 @@ def one_time_link_team_audit(request, team_id: int):
         creator=creator,
         team_id=team_id,
     )
-    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     paginator = Paginator(queryset, 20)
     page_obj = paginator.get_page(request.GET.get("page"))
@@ -565,7 +568,7 @@ def one_time_link_team_audit_export(request, team_id: int):
         creator=creator,
         team_id=team_id,
     )
-    queryset = queryset.defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
 
     def stream_rows():
         buffer = io.StringIO()
@@ -589,6 +592,8 @@ def one_time_link_team_audit_export(request, team_id: int):
                 "last_view_ip",
                 "last_view_user_agent",
                 "revoked_at",
+                "audience",
+                "recipient_label",
             ]
         )
         yield buffer.getvalue()
@@ -616,6 +621,8 @@ def one_time_link_team_audit_export(request, team_id: int):
                     csv_text(link.last_view_ip or ""),
                     csv_text(link.last_view_user_agent or ""),
                     link.revoked_at.isoformat() if link.revoked_at else "",
+                    csv_text(link.audience),
+                    csv_text(link.recipient_label),
                 ]
             )
             yield buffer.getvalue()
@@ -834,6 +841,10 @@ def create_one_time_link(request, pk: int):
                 status=400,
             )
 
+    try:
+        fields = recipient_fields(request.POST)
+    except ValueError as exc:
+        return JsonResponse({"ok": False, "error": "invalid_recipient", "message": str(exc)}, status=400)
     expires_at = now + timedelta(minutes=duration_minutes)
 
     token = None
@@ -849,6 +860,7 @@ def create_one_time_link(request, pk: int):
                     expires_at=expires_at,
                     max_views=max_views,
                     note=note,
+                    **fields,
                 )
         except IntegrityError:
             continue
@@ -866,6 +878,7 @@ def create_one_time_link(request, pk: int):
         metadata={
             "space": "team" if entry.team_id else "personal",
             "one_time_link_id": link.id,
+            "audience": link.audience,
             "expires_at": expires_at.isoformat(),
             "max_views": link.max_views,
             "note": note,
@@ -882,6 +895,8 @@ def create_one_time_link(request, pk: int):
             "expires_at": expires_at.isoformat(),
             "expires_at_timestamp": int(expires_at.timestamp()),
             "duration_minutes": duration_minutes,
+            "audience": link.audience,
+            "recipient_label": link.recipient_label,
             "max_views": link.max_views,
             "remaining_views": link.max_views - link.view_count,
             "note": note,
@@ -1048,12 +1063,25 @@ def one_time_view(request, token: str):
     if not token:
         return _render_one_time_invalid(request, reason="not_found")
 
+    # 发邮件时不占用查看计次事务。验证后重定向，GET 仍须复核权限和有效期。
+    digest = hashlib.sha256(token.encode()).hexdigest()
+    if request.method == "POST":
+        link = OneTimeLink.objects.select_related("entry", "created_by").defer(
+            "entry__secret_encrypted"
+        ).filter(token_hash=digest).first()
+        if not link:
+            return _render_one_time_invalid(request, reason="not_found")
+        if not link.is_active:
+            return _render_one_time_invalid(request, reason=_resolve_link_inactive_reason(link))
+        if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by):
+            return _render_one_time_invalid(request, reason="revoked")
+        return check_recipient(request, link)
     try:
         with transaction.atomic():
             link = (
                 OneTimeLink.objects.select_for_update()
                 .select_related("entry", "created_by")
-                .get(token_hash=hashlib.sha256(token.encode()).hexdigest())
+                .get(token_hash=digest)
             )
             if not link.is_active:
                 return _render_one_time_invalid(
@@ -1063,6 +1091,9 @@ def one_time_view(request, token: str):
             # 链接签发后账号或团队权限可能变化，读取前按当前授权复核。
             if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by):
                 return _render_one_time_invalid(request, reason="revoked")
+            gate = check_recipient(request, link)
+            if gate is not None:
+                return gate
             try:
                 secret = decrypt_str(link.entry.secret_encrypted)
                 timestamp_ms = int(timezone.now().timestamp() * 1000)
@@ -1120,7 +1151,7 @@ def _resolve_link_inactive_reason(link: OneTimeLink) -> str:
     now = timezone.now()
     if link.entry.is_deleted:
         return "deleted"
-    if link.revoked_at is not None:
+    if link.is_revoked:
         return "revoked"
     if link.expires_at <= now:
         return "expired"

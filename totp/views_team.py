@@ -335,10 +335,13 @@ def team_add_member(request, team_id: int):
     return _return_to_members(request, team_id)
 
 
-def _end_delegated_access(member):
-    """收回该成员在当前团队发出的授权，保留历史记录。"""
+def _end_delegated_access(member, *, departing=False):
+    """收回当前团队内的授权。离队时同时撤销明确指定该成员账号的链接。"""
     now = timezone.now()
-    links = OneTimeLink.active.filter(entry__team_id=member.team_id, created_by_id=member.user_id)
+    match = Q(created_by_id=member.user_id)
+    if departing:
+        match |= Q(audience="user", recipient_user_id=member.user_id)
+    links = OneTimeLink.active.filter(match, entry__team_id=member.team_id)
     pending = TeamInvitation.objects.filter(
         team_id=member.team_id, inviter_id=member.user_id, status=TeamInvitation.Status.PENDING,
     )
@@ -439,7 +442,7 @@ def team_remove_member(request, team_id: int, member_id: int):
             request.user,
             TeamAudit.Action.MEMBER_LEFT,
             target_user=request.user,
-            metadata={"membership_id": target.id, **_end_delegated_access(target)},
+            metadata={"membership_id": target.id, **_end_delegated_access(target, departing=True)},
         )
         target.delete()
         messages.success(request, "已退出团队")
@@ -464,7 +467,7 @@ def team_remove_member(request, team_id: int, member_id: int):
         TeamAudit.Action.MEMBER_REMOVED,
         target_user=target.user,
         old_value=target.role,
-        metadata={"membership_id": target.id, **_end_delegated_access(target)},
+        metadata={"membership_id": target.id, **_end_delegated_access(target, departing=True)},
     )
     target.delete()
     messages.success(request, f"{target.user} 已被移出团队")

@@ -1,0 +1,120 @@
+/* 账号设置下的个人记录与团队管理员审计共用表单和记录模板。 */
+.account-sharing .account-panel .account-header a { margin-block: -.6rem; }
+.sharing-scope-row,
+.sharing-summary,
+.account-sharing .share-audit-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: .65rem;
+  min-width: 0;
+}
+.account-sharing .record-scopes { margin: 0; flex: 1 1 16rem; min-width: 0; }
+.account-sharing .record-scopes select { flex: 1 1 11rem; max-width: 16rem; }
+.sharing-mine { display: flex; flex-wrap: wrap; gap: .25rem 1.2rem; }
+.sharing-mine a {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  min-height: 44px;
+  font-size: .9rem;
+  color: var(--app-primary);
+  text-decoration: none;
+}
+.sharing-mine a:hover { text-decoration: underline; }
+.account-sharing .audit-shortcuts .btn { font-size: .85rem; min-height: 44px; }
+.account-sharing #linkFilters .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.account-sharing #auditFilters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(11rem, 22%) minmax(11rem, auto);
+  gap: .75rem;
+  margin: 0;
+}
+.account-sharing #auditFilters > div { min-width: 0; }
+.account-sharing #auditFilters .form-label { font-weight: 500; }
+.account-sharing #auditFilters :is(input, select, .btn) { min-height: 44px; }
+.account-sharing.team-workspace #auditFilters {
+  grid-template-columns: minmax(0, 1.45fr) minmax(10rem, .65fr) minmax(0, 1fr) minmax(11rem, auto);
+}
+.account-sharing .share-audit-list-head { gap: .65rem 1.25rem; }
+.account-sharing .share-audit-list-tools:not(:has(:enabled, [aria-busy])) { display: none; }
+.account-sharing .share-audit-toolbar .btn { min-height: 44px; gap: 0; }
+.account-sharing :is(.share-audit-mobile-wrap, .share-audit-table-wrap) { padding: 0; min-width: 0; }
+.account-sharing .share-audit-entry, .account-sharing .share-audit-mobile-item { overflow-wrap: anywhere; }
+.account-sharing .share-audit-table { width: 100%; border-spacing: 0; }
+.account-sharing .share-audit-table :is(tbody, thead) tr > :is(td, th) {
+  padding: .85rem .55rem;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--app-border-color);
+}
+.account-sharing .share-audit-table th { background: var(--app-surface-alt); color: var(--app-muted-color); }
+.account-sharing .share-audit-table tr:last-child td { border-bottom: 0; }
+.account-sharing .share-audit-cell-entry { min-width: 10rem; }
+.account-sharing .share-audit-cell-creator { width: 8rem; white-space: normal; overflow-wrap: anywhere; }
+.account-sharing .share-audit-cell-client { max-width: 12rem; overflow-wrap: anywhere; }
+.account-sharing .share-audit-actions { flex-wrap: nowrap; }
+.account-sharing :is(.share-audit-entry-meta, .share-audit-entry-note, .share-audit-submeta) { font-size: .8rem; }
+.account-sharing .sharing-note {
+  display: flex;
+  align-items: baseline;
+  gap: .5rem;
+  color: var(--app-muted-color);
+  font-size: .875rem;
+  margin: 0;
+}
+
+@media (min-width: 1200px) {
+  .account-sharing :is(.share-audit-mobile-wrap, .share-audit-mobile-toggle) { display: none; }
+}
+@media (min-width: 1200px) and (max-width: 1399.98px) {
+  .account-sharing.team-workspace .share-audit-cell-client { max-width: 7rem; }
+  .account-sharing.team-workspace .share-audit-cell-creator { width: 6rem; }
+}
+@media (max-width: 1199.98px) {
+  .account-sharing .share-audit-table-wrap { display: none; }
+  .account-sharing .share-audit-list-head { grid-template-columns: minmax(0, 1fr); }
+  .account-sharing .share-audit-mobile-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr)); }
+  .account-sharing .share-audit-mobile-empty { grid-column: 1 / -1; }
+  .account-sharing .share-audit-mobile-item { display: flex; flex-direction: column; }
+  .account-sharing .share-audit-mobile-actions { margin-top: auto; padding-top: .8rem; }
+  .account-sharing .share-audit-mobile-state label, .account-sharing .share-audit-mobile-toggle label {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    gap: .45rem;
+    cursor: pointer;
+  }
+}
+@media (max-width: 991.98px) {
+  .account-sharing.team-workspace #auditFilters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767.98px) {
+  .sharing-mine { width: 100%; justify-content: space-between; gap: .25rem .5rem; }
+  .sharing-mine a { font-size: .84rem; }
+  .account-sharing .record-scopes { flex-basis: 100%; }
+  .account-sharing .record-scopes select { max-width: none; }
+  .account-sharing .audit-shortcuts { width: 100%; }
+  .account-sharing .audit-shortcuts .btn { gap: .25rem; padding-inline: .15rem; }
+  .account-sharing #auditFilters { grid-template-columns: minmax(0, 1fr) 10rem; }
+  .account-sharing:not(.team-workspace) #auditFilters > div:last-child { grid-column: 1 / -1; }
+  .account-sharing .share-audit-mobile-list { grid-template-columns: minmax(0, 1fr); }
+  .account-sharing .sharing-summary { justify-content: flex-start; }
+}
+@media (max-width: 479.98px) {
+  .account-sharing #auditFilters, .account-sharing.team-workspace #auditFilters { grid-template-columns: minmax(0, 1fr); }
+  .account-sharing .sharing-summary { display: contents; }
+  .account-sharing .share-audit-list-head .account-header { display: grid; grid-template-columns: 1fr auto; }
+  .account-sharing .sharing-summary .account-state { order: 1; grid-column: 1 / -1; justify-self: start; }
+}
+@media (max-width: 359.98px) {
+  .sharing-mine i { display: none; }
+  .account-sharing .audit-shortcuts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .account-sharing .sharing-filters .account-header a { font-size: .84rem; }
+}
