@@ -18,6 +18,20 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         self._login_via_form(self.page, self.user.username, "StrongPass123!")
         self.page.wait_for_selector(".copy-btn:enabled")
 
+    def test_mobile_workspace_navigation_returns_focus_and_closes_outside(self):
+        page = self.page
+        page.set_viewport_size({"width": 390, "height": 660})
+        toggle = page.locator(".app-navbar-toggler")
+        toggle.press("ArrowDown")
+        self.assertTrue(page.locator("#nav a").first.evaluate("el => el === document.activeElement"))
+        page.keyboard.press("Escape")
+        self.assertTrue(page.is_hidden("#nav"))
+        self.assertTrue(toggle.evaluate("el => el === document.activeElement"))
+        toggle.click()
+        self.assertTrue(page.is_visible("#nav"))
+        page.locator("main").dispatch_event("click")
+        self.assertTrue(page.is_hidden("#nav"))
+
     def test_end_another_device_session(self):
         phone = self._new_context(viewport={"width": 375, "height": 812})
         self.addCleanup(phone.close)

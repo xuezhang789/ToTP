@@ -41,6 +41,42 @@
     }
   }
 
+  const navMenu = document.querySelector('.app-navbar-collapse');
+  if (navMenu && window.bootstrap?.Collapse) {
+    const nav = navMenu.closest('nav');
+    const toggle = nav.querySelector('.app-navbar-toggler');
+    const menu = window.bootstrap.Collapse.getOrCreateInstance(navMenu, { toggle: false });
+    const desktop = window.matchMedia('(min-width: 992px)');
+    const focusFirst = () => navMenu.querySelector('a')?.focus();
+    toggle.addEventListener('keydown', event => {
+      if (event.key !== 'ArrowDown' || event.isComposing || event.defaultPrevented) return;
+      event.preventDefault();
+      if (navMenu.classList.contains('show')) return focusFirst();
+      if (navMenu.classList.contains('collapsing')) return;
+      navMenu.addEventListener('shown.bs.collapse', focusFirst, { once: true });
+      menu.show();
+    });
+    // 只在菜单展开期间监听外部操作。退出确认框自行处理 Escape 和焦点。
+    navMenu.addEventListener('shown.bs.collapse', () => {
+      if (desktop.matches) return menu.hide();
+      const listeners = new AbortController();
+      const options = { signal: listeners.signal };
+      const outside = event => {
+        if (!nav.contains(event.target) && !event.target.closest('.modal, .offcanvas')) menu.hide();
+      };
+      document.addEventListener('click', outside, options);
+      document.addEventListener('focusin', outside, options);
+      document.addEventListener('keydown', event => {
+        if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return;
+        if (document.querySelector('.modal.show, .offcanvas.show')) return;
+        menu.hide();
+        toggle.focus({ preventScroll: true });
+      }, options);
+      desktop.addEventListener?.('change', () => menu.hide(), options);
+      navMenu.addEventListener('hidden.bs.collapse', () => listeners.abort(), { once: true });
+    });
+  }
+
   function ensureBootstrap() {
     return window.bootstrap || null;
   }
@@ -651,13 +687,9 @@
   }
 
   function appInitNavigationFeedback() {
-    resetNavBusyState();
-    resetSubmittingForms();
-    window.addEventListener('load', () => {
-      resetNavBusyState();
-      resetSubmittingForms();
-    }, { once: true });
-    window.addEventListener('pageshow', () => {
+    // 只有从往返缓存恢复时才保留了旧 DOM。首次加载结束时用户可能已在提交。
+    window.addEventListener('pageshow', event => {
+      if (!event.persisted) return;
       resetNavBusyState();
       resetSubmittingForms();
     });

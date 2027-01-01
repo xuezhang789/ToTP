@@ -1,9 +1,8 @@
 /* Mobile-specific styles */
 @media (max-width: 768px) {
-    .navbar .navbar-collapse,
     .app-navbar-collapse {
         padding-top: 0.85rem;
-        padding-bottom: 0.1rem;
+        padding-bottom: max(.1rem, var(--app-safe-bottom));
     }
     .app-navbar-nav {
         width: 100%;
@@ -38,19 +37,12 @@
         font-size: 16px;
         border-radius: var(--app-radius-md);
     }
-    .navbar .navbar-collapse .btn,
-    .navbar .navbar-collapse form,
     .app-navbar-collapse .btn,
     .app-navbar-collapse form {
         width: 100%;
     }
-    .navbar .navbar-collapse .btn,
     .app-navbar-collapse .btn {
         justify-content: center;
-    }
-    .navbar .navbar-collapse .navbar-actions,
-    .app-navbar-collapse .navbar-actions {
-        margin-top: 0.5rem;
     }
     .app-navbar-actions {
         width: 100%;

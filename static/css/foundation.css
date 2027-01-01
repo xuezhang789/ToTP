@@ -135,8 +135,7 @@ a {
   color: var(--app-primary);
 }
 
-a:hover,
-a:focus {
+a:where(:hover, :focus) {
   color: var(--app-primary-dark);
 }
 
@@ -248,8 +247,11 @@ a:focus {
 
 @media (max-width: 991.98px) {
   .app-navbar-collapse {
-    max-height: calc(100dvh - 7rem - var(--app-safe-top) - var(--app-safe-bottom));
+    max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
+    max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
     overflow-y: auto;
+    overscroll-behavior: contain;
+    padding-bottom: var(--app-safe-bottom);
   }
   .app-navbar-nav .nav-link { min-height: 44px; padding-inline: 1rem; }
   .app-team-shortcut {
@@ -385,6 +387,10 @@ main.app-main {
 :where(button, a, input, select, textarea, summary):focus-visible {
   outline: 3px solid var(--app-primary);
   outline-offset: 2px;
+}
+/* 键盘在列表中向上移动时，避免焦点被吸顶导航盖住。 */
+:where(.app-main a, .app-main button, .app-main summary) {
+  scroll-margin-block: calc(var(--app-nav-height) + .75rem) .75rem;
 }
 
 .btn {
@@ -547,13 +553,22 @@ main.app-main {
   }
   .guest-toggle[aria-expanded="true"] { color: var(--app-primary); background: var(--app-primary-soft); }
   .guest-toggle[aria-expanded="false"]:not([hidden]) + .guest-nav { display: none; }
-  .app-navbar .app-navbar-nav.guest-nav { width: 100%; order: 2; flex-wrap: wrap; padding-bottom: .35rem; }
+  .app-navbar .app-navbar-nav.guest-nav {
+    width: 100%;
+    order: 2;
+    flex-wrap: wrap;
+    padding-bottom: .35rem;
+    max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
   .guest-nav .nav-item { flex: 1 1 42%; }
   .guest-nav .nav-link { justify-content: center; font-size: .94rem; }
   .guest-actions { gap: .25rem; }
   .guest-actions .btn { min-width: 44px; padding-inline: .55rem; min-height: 40px; }
 }
 @media (max-width: 360px) {
+  .app-team-shortcut { gap: .2em; padding-inline: .25rem; font-size: min(.9rem, 4.4vw); }
   .app-navbar-shell:has(.guest-nav) { column-gap: .15rem; }
   .guest-actions .btn { padding-inline: .35rem; }
 }
