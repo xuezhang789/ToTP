@@ -1,6 +1,7 @@
 from unittest import skipUnless
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.forms import PasswordResetForm
 from django.db import connection
 from django.test import Client, TestCase
 from django.test.utils import CaptureQueriesContext
@@ -8,12 +9,29 @@ from django.urls import reverse
 
 from accounts.backends import email_matches, find_login_user
 from accounts.devices import _activity
+from accounts.forms import RecoveryForm
 from accounts.models import AuthAudit, WorkspacePrivacy
 
 User = get_user_model()
 
 
 class AccountQueryTests(TestCase):
+    def test_password_reset_uses_index_and_keeps_django_recipient_rules(self):
+        User.objects.create_user("reset-demo", email="Work_1@example.org", password="Account-123!")
+        User.objects.create_user("other", email="WorkX1@example.org", password="Account-123!")
+        User.objects.create_user("disabled", email="disabled@example.org", password="Account-123!", is_active=False)
+        User.objects.create_user("no-password", email="unusable@example.org")
+        for email in ("WORK_1@EXAMPLE.ORG", "disabled@example.org", "unusable@example.org", "absent@example.org"):
+            with self.subTest(email=email):
+                expected = list(PasswordResetForm().get_users(email))
+                with CaptureQueriesContext(connection) as queries:
+                    self.assertEqual(list(RecoveryForm().get_users(email)), expected)
+                self.assertEqual(len(queries), 1)
+                if connection.vendor == "sqlite":
+                    with connection.cursor() as cursor:
+                        cursor.execute("EXPLAIN QUERY PLAN " + queries[0]["sql"])
+                        self.assertIn("accounts_user_email_ci_uniq", str(cursor.fetchall()))
+
     @skipUnless(connection.vendor == "sqlite", "检查项目 SQLite 部分索引的查询计划")
     def test_email_lookup_uses_existing_partial_index(self):
         for address in ("Mail_1@Example.org", "missing"):

@@ -1,4 +1,5 @@
 import re
+from unicodedata import normalize
 
 from django import forms
 from django.contrib.auth import get_user_model
@@ -140,8 +141,15 @@ class ProfileForm(forms.ModelForm):
 
 class RecoveryForm(PasswordResetForm):
     def get_users(self, email):
+        # 复用登录时的邮箱索引，保留 Django 对收件人的 NFKC 和大小写复核。
         # 早期 Google 账号的空字符串也表示没有本地密码。
-        return (user for user in super().get_users(email) if user.password)
+        users = User._default_manager.filter(email_matches(email), is_active=True)
+        expected = normalize("NFKC", email).casefold()
+        return (
+            user for user in users
+            if user.password and user.has_usable_password()
+            and normalize("NFKC", user.email).casefold() == expected
+        )
 
     @sensitive_variables()
     def send_mail(self, subject_template_name, email_template_name, context, from_email, to_email,
