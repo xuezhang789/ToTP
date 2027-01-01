@@ -1,9 +1,11 @@
+import sqlite3
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.db.models import F, FilteredRelation, Q, Value
 from django.db.models.functions import Coalesce, Lower
-from django.http import HttpResponseBadRequest
+from django.http import HttpResponse, HttpResponseBadRequest
 from django.shortcuts import get_object_or_404, redirect
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -52,31 +54,57 @@ def back_to_list(request, *, keep_position=False):
     return redirect(reverse("totp:list") + ("?" + params.urlencode() if params else ""))
 
 
+def _save_preference(user, pk, previous, values):
+    # 最常用的个人操作只按主键、本人和未删除状态核对。团队及共享条目仍走完整授权。
+    personal = TOTPEntry.objects.filter(pk=pk, user=user, team__isnull=True).select_for_update()
+    prefs = EntryPreference.objects.filter(user=user, entry_id=pk)
+    for attempt in range(2):
+        started = False
+        try:
+            with transaction.atomic():
+                started = True
+                if not personal.exists():
+                    visible = TOTPEntry.objects.for_user(user, by_id=True).select_for_update().only("pk")
+                    get_object_or_404(visible, pk=pk)
+                if previous is not None:
+                    old = prefs.first()
+                    current = f"{int(old.favorite)}:{int(old.pinned)}:{old.rank or ''}" if old else "0:0:"
+                    if previous != current:
+                        return False
+                if any(values.values()):
+                    EntryPreference.objects.bulk_create(
+                        [EntryPreference(user=user, entry_id=pk, **values)],
+                        update_conflicts=True, unique_fields=["user", "entry"], update_fields=list(values),
+                    )
+                else:
+                    prefs.delete()
+                return True
+        except OperationalError as exc:
+            # 只重试尚未进入的 SQLite 写事务。已经执行过操作或其他错误绝不重放。
+            if started or getattr(exc.__cause__, "sqlite_errorcode", None) != sqlite3.SQLITE_BUSY:
+                raise
+            if attempt:
+                return None
+
+
 @login_required
 @require_POST
-@transaction.atomic
 def preference(request, pk):
-    entry = get_object_or_404(TOTPEntry.objects.for_user(request.user, by_id=True).select_for_update(), pk=pk)
     rank = request.POST.get("rank", "").strip()
     if rank and (not rank.isascii() or not rank.isdigit() or len(rank) > 5 or not int(rank)):
         return HttpResponseBadRequest("排序序号应在 1 到 99999 之间。")
-    # 个人偏好不改变条目版本。只比对打开偏好弹窗时属于本人的三个值。
-    if "previous" in request.POST:
-        old = entry.preferences.filter(user=request.user).first()
-        current = f"{int(old.favorite)}:{int(old.pinned)}:{old.rank or ''}" if old else "0:0:"
-        if request.POST["previous"] != current:
-            messages.warning(request, "偏好已在其他页面更新。请核对收藏、置顶和排序后再保存。")
-            return back_to_list(request, keep_position=True)
     values = {
         "favorite": request.POST.get("favorite") == "1",
         "pinned": request.POST.get("pinned") == "1",
         "rank": int(rank) if rank else None,
     }
-    if any(values.values()):
-        EntryPreference.objects.update_or_create(user=request.user, entry=entry, defaults=values)
+    saved = _save_preference(request.user, pk, request.POST.get("previous"), values)
+    if saved is None:
+        return HttpResponse("当前保存请求较多，请稍后重试。", status=503, headers={"Retry-After": "2"})
+    if saved:
+        messages.success(request, "个人偏好已保存。")
     else:
-        EntryPreference.objects.filter(user=request.user, entry=entry).delete()
-    messages.success(request, "个人偏好已保存。")
+        messages.warning(request, "偏好已在其他页面更新。请核对收藏、置顶和排序后再保存。")
     return back_to_list(request, keep_position=True)
 
 

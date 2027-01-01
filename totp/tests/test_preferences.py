@@ -1,8 +1,14 @@
+import sqlite3
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.db import OperationalError, connection, transaction
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from totp.models import Group, SortPreference, Team, TOTPEntry
+from totp.models import EntryPreference, Group, SortPreference, Team, TOTPEntry
+from totp.preferences import _save_preference
 from totp.utils import encrypt_str
 
 
@@ -165,3 +171,58 @@ class EntryPreferenceTests(TestCase):
         self.client.post(url, {"previous": "0:1:4", "favorite": "1"})
         pref.refresh_from_db()
         self.assertEqual((pref.favorite, pref.pinned, pref.rank), (True, False, None))
+
+    def test_preference_checks_grant_and_previous_values_before_upsert(self):
+        entry = self.entry("Workspace", team=self.team)
+        self.client.force_login(self.member)
+        self.preference(entry, previous="0:0:", pinned="1", rank="6")
+        with CaptureQueriesContext(connection) as queries:
+            self.preference(entry, previous="0:1:6", favorite="1")
+        changes = [q["sql"] for q in queries if "totp_entrypreference" in q["sql"]]
+        self.assertEqual(len(changes), 2)
+        self.assertIn("SELECT", changes[0])
+        self.assertIn("ON CONFLICT", changes[1])
+        self.preference(entry, previous="0:1:6", pinned="1")
+        self.preference(entry, previous="bad", pinned="1")
+        self.membership.delete()
+        self.preference(entry, expected=404, previous="1:0:", rank="3")
+        old = entry.preferences.get(user=self.member)
+        self.assertEqual((old.favorite, old.pinned, old.rank), (True, False, None))
+
+    def test_only_busy_before_begin_is_retried(self):
+        entry = self.entry("Office")
+        busy = OperationalError()
+        busy.__cause__ = sqlite3.OperationalError()
+        busy.__cause__.sqlite_errorcode = sqlite3.SQLITE_BUSY
+        original = transaction.atomic
+        values = {"favorite": True, "pinned": False, "rank": None}
+        called = []
+
+        def blocked_once(*args, **kwargs):
+            if not called:
+                called.append(True)
+                raise busy
+            return original(*args, **kwargs)
+
+        with patch("totp.preferences.transaction.atomic", side_effect=blocked_once):
+            self.assertTrue(_save_preference(self.owner, entry.pk, "0:0:", values))
+        self.assertEqual(entry.preferences.count(), 1)
+        with patch("totp.preferences.transaction.atomic", side_effect=busy) as begin:
+            self.assertIsNone(_save_preference(self.owner, entry.pk, None, values))
+            self.assertEqual(begin.call_count, 2)
+        with patch("totp.preferences.transaction.atomic", side_effect=OperationalError) as begin:
+            with self.assertRaises(OperationalError):
+                _save_preference(self.owner, entry.pk, None, values)
+            self.assertEqual(begin.call_count, 1)
+        with patch.object(EntryPreference.objects, "bulk_create", side_effect=busy) as write:
+            with self.assertRaises(OperationalError):
+                _save_preference(self.owner, entry.pk, None, values)
+            self.assertEqual(write.call_count, 1)
+
+    def test_busy_response_includes_retry_hint(self):
+        entry = self.entry("Busy")
+        with patch("totp.preferences._save_preference", return_value=None):
+            response = self.client.post(reverse("totp:preference", args=[entry.pk]), {"favorite": "1"})
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(response["Retry-After"], "2")
+        self.assertFalse(entry.preferences.exists())
