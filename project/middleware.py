@@ -22,9 +22,14 @@ class CSPNonceMiddleware:
         match = getattr(request, "resolver_match", None)
         view = match.view_name if match else ""
         # 私有 HTML、局部响应、接口和下载都默认禁止收录，避免仅靠模板保护。
-        if view not in {"robots", "sitemap", "favicon"} and response.status_code not in {301, 308}:
-            if response.status_code != 200 or not getattr(request, "public_page", None):
+        if view not in {"robots", "sitemap", "favicon"} and (
+            response.status_code != 200 or not getattr(request, "public_page", None)
+        ):
+            permanent = response.status_code in {301, 308}
+            if not permanent:
                 response["X-Robots-Tag"] = "noindex, nofollow, nosnippet"
+            # 自动补斜杠的重定向也可能携带私有路径和查询参数。保留公开图标的永久跳转缓存。
+            if not permanent or request.path_info != "/favicon.ico":
                 patch_cache_control(response, private=True, no_store=True)
         # 仅登录类页面需要允许 Google 弹窗与原窗口通信。
         google_page = settings.GOOGLE_CLIENT_ID and view in {"accounts:login", "accounts:signup", "accounts:reauth"}
