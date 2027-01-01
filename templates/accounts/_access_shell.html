@@ -9,9 +9,8 @@
 <div class="access-page">
     {% if not request.user.is_authenticated and request.resolver_match.namespace == 'accounts' %}
     <div class="access-art" aria-hidden="true">
-        <div class="access-orbit"></div>
-        <strong>动态验证码，随时取用</strong>
-        <span>个人账号集中管理，团队成员按权限访问。</span>
+        <strong>一处管理，<em>随时取用</em></strong>
+        <span>集中管理个人验证码，按权限与团队共享。</span>
     </div>
     {% endif %}
     <section class="auth-panel" aria-labelledby="accessTitle">

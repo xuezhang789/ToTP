@@ -6,6 +6,26 @@ from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 
 @override_settings(GOOGLE_CLIENT_ID="")
 class AccessDialogBrowserTests(BrowserLiveServerTestCase):
+    def test_guest_forms_load_one_background_per_viewport(self):
+        page = self.page
+        for view, width, asset in (
+            ("login", 1440, "access-1774.webp"),
+            ("signup", 1024, "access-1280.webp"),
+            ("password_reset", 390, "access-compact.webp"),
+            ("recovery_login", 320, "access-compact.webp"),
+        ):
+            with self.subTest(view=view, width=width):
+                page.set_viewport_size({"width": width, "height": 800})
+                page.goto(reverse(f"accounts:{view}"))
+                self.assertTrue(page.is_visible("#accessTitle"))
+                self.assertEqual(page.is_visible(".access-art"), width >= 992)
+                self.assertEqual(page.evaluate("""() => performance.getEntriesByType('resource')
+                    .filter(entry => entry.name.endsWith('.webp'))
+                    .map(entry => entry.name.split('/').pop())"""), [asset])
+                self.assertTrue(page.locator(".auth-panel").evaluate(
+                    "panel => panel.scrollWidth <= panel.clientWidth && panel.getBoundingClientRect().right <= innerWidth"
+                ))
+
     def test_corrections_keep_relevant_feedback_and_clear_old_messages(self):
         page = self.page
         page.goto(reverse("accounts:signup"))
