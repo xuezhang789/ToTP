@@ -80,6 +80,29 @@ class LargeTeamBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(asset.entries.count(), 11)
         self.assertEqual(panel.locator('input[type="search"]').input_value(), "Mail-2")
 
+    def test_asset_sync_preserves_search_caret_and_list_scroll(self):
+        asset = TeamAsset.objects.create(name="Cloud", team=self.team)
+        TOTPEntry.objects.bulk_create([
+            TOTPEntry(name=f"Mail-{i:02}", team=self.team, user=self.owner) for i in range(32)
+        ])
+        page = self.page
+        page.set_viewport_size({"width": 375, "height": 740})
+        page.goto(reverse("totp:team_asset_detail", args=[self.team.pk, asset.pk]))
+        panel = page.locator('[data-side="available"]')
+        search = panel.locator('.asset-filter input')
+        search.fill("Mail")
+        search.evaluate("el => el.setSelectionRange(1, 3)")
+        listing = panel.locator(".asset-entry-list")
+        listing.evaluate("el => el.scrollTop = 120")
+        TOTPEntry.objects.create(name="Mail-99", team=self.team, user=self.owner)
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.wait_for_selector('#asset-assign li:has-text("Mail-99")', state="attached")
+        self.assertTrue(search.evaluate("el => el === document.activeElement"))
+        self.assertEqual(search.evaluate("el => [el.selectionStart, el.selectionEnd]"), [1, 3])
+        self.assertEqual(listing.evaluate("el => el.scrollTop"), 120)
+        search.fill("Mail-99")
+        self.assertEqual(listing.locator("li:not([hidden])").count(), 1)
+
     def test_more_selected_members_after_removing_a_choice(self):
         people = self.user_model.objects.bulk_create([self.user_model(username=f"user{i:02}") for i in range(42)])
         TeamMembership.objects.bulk_create([TeamMembership(team=self.team, user=u) for u in people])

@@ -1,15 +1,15 @@
 <div class="dropdown">
-    <button type="button" class="btn btn-outline-secondary team-member-menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="管理 {{ m.user.username }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
+    <button type="button" class="btn btn-outline-secondary dropdown-toggle team-member-menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="管理 {{ m.user.username }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
     <div class="dropdown-menu dropdown-menu-end">
         {% if membership.role == 'owner' %}
         <form method="post" action="{% url 'totp:team_member_role' team.id m.id %}?{{ request.GET.urlencode }}">
             {% csrf_token %}
             {% if m.role == 'member' %}
             <input type="hidden" name="role" value="admin">
-            <button class="dropdown-item" data-confirm="允许 {{ m.user.username }} 管理密钥、分享和成员？" data-confirm-title="设为管理员" data-confirm-variant="primary">设为管理员</button>
+            <button class="dropdown-item" data-confirm="允许 {{ m.user.username }} 管理密钥、分享和成员？" data-confirm-title="设为管理员" data-confirm-variant="primary"><i class="bi bi-person-gear" aria-hidden="true"></i>设为管理员</button>
             {% else %}
             <input type="hidden" name="role" value="member">
-            <button class="dropdown-item" data-confirm="将 {{ m.user.username }} 设为普通成员？其个人账号共享、分享链接和待确认邀请都会撤销。">设为普通成员</button>
+            <button class="dropdown-item" data-confirm="将 {{ m.user.username }} 设为普通成员？其个人账号共享、分享链接和待确认邀请都会撤销。"><i class="bi bi-person" aria-hidden="true"></i>设为普通成员</button>
             {% endif %}
         </form>
         <form method="post" action="{% url 'totp:team_ownership' team.id %}">
@@ -20,13 +20,13 @@
             <input type="hidden" name="previous_role" value="{{ m.role }}">
             <input type="hidden" name="member_id" value="{{ m.pk }}">
             <button class="dropdown-item" id="transfer-{{ m.pk }}" data-confirm="将「{{ team.name }}」转让给 {{ m.user.username }}？"
-                    data-confirm-title="转让所有权" data-confirm-hint="你将成为管理员，待确认的管理员邀请会撤销。新拥有者可移除你或解散团队。" data-confirm-ok="转让">转让所有权</button>
+                    data-confirm-title="转让所有权" data-confirm-hint="你将成为管理员，待确认的管理员邀请会撤销。新拥有者可移除你或解散团队。" data-confirm-ok="转让"><i class="bi bi-arrow-left-right" aria-hidden="true"></i>转让所有权</button>
         </form>
         {% endif %}
         <form method="post" action="{% url 'totp:team_remove_member' team.id m.id %}?{{ request.GET.urlencode }}">
             {% csrf_token %}
             <input type="hidden" name="previous_role" value="{{ m.role }}">
-            <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="该成员将失去团队访问权限。在本团队中，其发出的共享、链接和待确认邀请，以及指定其本站账号接收的链接都会撤销。" data-confirm-ok="移除">移除成员</button>
+            <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="该成员将失去团队访问权限。在本团队中，其发出的共享、链接和待确认邀请，以及指定其本站账号接收的链接都会撤销。" data-confirm-ok="移除"><i class="bi bi-person-dash" aria-hidden="true"></i>移除成员</button>
         </form>
     </div>
 </div>

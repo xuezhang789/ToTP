@@ -6,6 +6,19 @@
   const entryForm = document.getElementById('assetEntryDetails');
   let saving = false;
   let assetRequest;
+  // 资产同步会整块替换面板。仅在当前面板内复用行和名称，避免每次输入重复查询 DOM。
+  const entryIndexes = new WeakMap();
+  function entryRows(panel) {
+    if (!entryIndexes.has(panel)) {
+      entryIndexes.set(panel, Array.from(panel.querySelectorAll('.asset-entry-list li'), row => ({
+        row,
+        name: row.querySelector('.asset-entry-card').textContent.toLowerCase(),
+        box: row.querySelector('[name=entry_ids]'),
+      })));
+    }
+    return entryIndexes.get(panel);
+  }
+
   function filterEntries(panel, toggle = false) {
     const tools = panel.querySelector('.asset-filter');
     if (!tools) return;
@@ -13,11 +26,11 @@
     const query = tools.querySelector('input').value.trim().toLowerCase();
     const matches = [];
     let retained = 0;
-    for (const row of panel.querySelectorAll('.asset-entry-list li')) {
-      const match = row.querySelector('.asset-entry-card').textContent.toLowerCase().includes(query);
-      const box = row.querySelector('[name=entry_ids]');
+    for (const { row, name, box } of entryRows(panel)) {
+      const match = !query || name.includes(query);
       // 搜索时始终显示已勾选的条目，避免误操作看不见的密钥。
-      row.hidden = !match && !box?.checked;
+      const hidden = !match && !box?.checked;
+      if (row.hidden !== hidden) row.hidden = hidden;
       if (match) matches.push(box);
       else if (box?.checked) retained++;
     }
@@ -31,11 +44,14 @@
         all = !all;
         matches.forEach(box => { box.checked = all; });
       }
-      button.textContent = (all ? '取消全选' : '全选') + (query ? '匹配项' : '');
-      button.disabled = !count || (!all && count + retained > 200);
+      const label = (all ? '取消全选' : '全选') + (query ? '匹配项' : '');
+      if (button.textContent !== label) button.textContent = label;
+      const disabled = !count || (!all && count + retained > 200);
+      if (button.disabled !== disabled) button.disabled = disabled;
       if (count + retained > 200) note += ' 每次最多处理 200 条，请缩小搜索范围。';
     }
-    tools.querySelector('p').textContent = note;
+    const hint = tools.querySelector('p');
+    if (hint.textContent !== note) hint.textContent = note;
   }
   function updateSelection(panel) {
     const button = panel.querySelector('button[type="submit"]');
@@ -66,31 +82,44 @@
       if (controller !== assetRequest) return;
       const next = new DOMParser().parseFromString(html, 'text/html').querySelector('[data-asset-revision]');
       if (!next) throw new Error();
-      // 只保留同侧、同版本的选择，不把失效的勾选转成反向操作。
-      const selected = detail.querySelectorAll(':checked');
-      for (const box of selected) {
-        const side = box.closest('[data-side]').dataset.side;
-        const match = next.querySelector('[data-side="' + side + '"] input[value="' + box.value + '"]');
-        if (match && match.dataset.version === box.dataset.version
-            && match.form.elements.asset_version.value === box.form.elements.asset_version.value) {
-          match.checked = true;
-        }
-      }
-      if (selected.length !== next.querySelectorAll(':checked').length) {
-        window.appToast('warning', '部分密钥或权限已变更，已取消相关勾选。');
-      }
       const active = document.activeElement;
+      const scrollPositions = new Map();
+      let focusedSearch;
+      let lostSelection = false;
       for (const panel of next.querySelectorAll('[data-side]')) {
         const old = detail.querySelector('[data-side="' + panel.dataset.side + '"]');
+        // 按侧建立勾选索引，只恢复同侧、同版本的条目。避免每个勾选项都扫描一次新列表。
+        const selected = new Map(Array.from(old.querySelectorAll('[name=entry_ids]:checked'), box => [box.value, box]));
+        if (selected.size) {
+          for (const { box } of entryRows(panel)) {
+            const previous = box && selected.get(box.value);
+            if (previous && box.dataset.version === previous.dataset.version
+                && box.form.elements.asset_version.value === previous.form.elements.asset_version.value) {
+              box.checked = true;
+              selected.delete(box.value);
+            }
+          }
+          if (selected.size) lostSelection = true;
+        }
         const search = panel.querySelector('.asset-filter input');
-        if (search) search.value = old.querySelector('.asset-filter input')?.value || '';
+        const previousSearch = old.querySelector('.asset-filter input');
+        if (search && previousSearch) {
+          search.value = previousSearch.value;
+          if (active === previousSearch) focusedSearch = search;
+          const top = old.querySelector('.asset-entry-list').scrollTop;
+          if (top) scrollPositions.set(panel.querySelector('.asset-entry-list'), top);
+        }
         filterEntries(panel);
         updateSelection(panel);
       }
-      const focusedSide = active.matches('.asset-filter input') && active.closest('[data-side]').dataset.side;
+      if (lostSelection) window.appToast('warning', '部分密钥或权限已变更，已取消相关勾选。');
       detail.dataset.assetRevision = next.dataset.assetRevision;
       detail.replaceChildren(...next.children);
-      if (focusedSide) detail.querySelector('[data-side="' + focusedSide + '"] .asset-filter input')?.focus({ preventScroll: true });
+      for (const [list, top] of scrollPositions) list.scrollTop = top;
+      if (focusedSearch) {
+        focusedSearch.focus({ preventScroll: true });
+        focusedSearch.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
+      }
     } catch {
       if (assetRequest === controller) window.appToast('warning', '资产同步失败，请检查网络后刷新。');
     } finally {

@@ -58,6 +58,9 @@
 /* 团队目录、邀请与成员 */
 .team-search { flex: 0 1 21rem; min-width: 0; }
 .team-search .btn { width: 44px; }
+.team-search .form-control:not(:focus) { background: var(--app-surface-alt); }
+.team-search .btn[type="submit"] { color: var(--team-ink); background: var(--team-soft); }
+.team-search .btn[type="submit"]:is(:hover, :focus-visible) { border-color: var(--team-ink); }
 .team-directory .settings-row { grid-template-columns: minmax(0, 1fr) auto; gap: .6rem; }
 .team-destination {
   display: grid;
@@ -107,8 +110,6 @@
   .team-directory .team-entry-links a:not(.btn) { padding-inline: .55rem; }
 }
 .team-directory .team-monogram {
-  color: var(--team-ink);
-  background: var(--team-soft);
   border: 1px solid color-mix(in srgb, var(--team-ink) 12%, var(--team-soft));
   font-size: 1.08rem;
 }
@@ -142,7 +143,13 @@
 .member-list .settings-row + .settings-row { margin-top: .85rem; padding-top: .85rem; }
 .team-self { color: var(--app-primary); font-size: .82rem; }
 .member-list .team-member-menu { width: 44px; border-color: transparent; }
-.member-list .team-member-menu:is(:hover, .show) { background: var(--app-surface-alt); }
+.member-list .team-member-menu::after { display: none; }
+.member-list .team-member-menu:is(:hover, :focus-visible, .show) { color: var(--team-ink); background: var(--team-soft); }
+.member-list .dropdown-menu { width: max-content; max-width: calc(100vw - 2rem); }
+.member-list .dropdown-item { font-size: .92rem; font-weight: 500; white-space: normal; }
+.member-list .dropdown-item.text-danger:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--app-danger) 8%, var(--app-surface));
+}
 .invite-jump { color: var(--app-primary); padding: 0; margin-block: -.6rem; }
 .invite-line { display: grid; gap: .85rem; grid-template-columns: minmax(0, 1fr); }
 .invite-line .form-label { font-size: .93rem; font-weight: 550; }
@@ -177,7 +184,7 @@
 #teamActionsOffcanvas { --bs-offcanvas-width: 27rem; --bs-offcanvas-bg: var(--app-surface); }
 #teamActionsOffcanvas .offcanvas-header { justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--app-border-color); }
 #teamActionsOffcanvas .offcanvas-header .btn-close { flex: none; }
-#teamSidebarPanel { display: block; }
+#teamSidebarPanel { display: block; padding-bottom: max(1rem, var(--app-safe-bottom)); }
 #teamActionsOffcanvas h2, #teamSidebarPanel h3 { font-weight: 650; font-size: 1.1rem; margin: 0 0 .3rem; }
 #teamActionsOffcanvas h2 i { margin-right: .5rem; color: var(--team-ink); }
 #teamSidebarPanel h3 { margin-top: 1.5rem; font-size: 1rem; }
@@ -209,6 +216,7 @@
   .space-nav { border-top: 1px solid var(--app-border-color); padding-block: .35rem; }
   .space-nav :is(a, button) { flex: 1; padding-inline: .3rem; }
   .team-overview .team-invitations { grid-row: 1; }
+  #members .team-search { flex: 1 1 15rem; }
 }
 @media (max-width: 575.98px) {
   .space-context { padding-inline: .65rem; }
@@ -218,7 +226,7 @@
   .space-nav { gap: .15rem; }
   .space-nav i, .space-nav .space-nav-extra { display: none; }
   .space-nav :is(a, button) { font-size: .88rem; padding-inline: .1rem; }
-  .team-search { flex: 1 0 100%; }
+  .team-search, #members .team-search { flex: 1 0 100%; }
   .team-directory .settings-row, .entry-workspace .team-invitations .settings-row { grid-template-columns: minmax(0, 1fr); }
   .team-entry-links { justify-content: space-between; }
   .team-entry-links a:not(.btn) { padding-inline: .35rem; }

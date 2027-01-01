@@ -125,10 +125,14 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
   grid-template-columns: minmax(0, 1fr) auto;
   gap: .45rem;
 }
+.asset-filter input { min-width: 0; }
+.asset-filter:not(:has(button)) input { grid-column: 1 / -1; }
+.asset-filter input:not(:focus) { background: var(--app-surface-alt); }
 .asset-filter p { grid-column: 1 / -1; }
 .asset-filter p:empty, .asset-entry-list li[hidden] { display: none; }
 .asset-filter ~ form .asset-entry-list, .asset-filter ~ .asset-entry-list {
   max-height: clamp(16rem, 50vh, 30rem);
+  max-height: clamp(12rem, 50dvh, 30rem);
   overflow-y: auto;
   scrollbar-gutter: stable;
   scroll-padding-block: .35rem;
@@ -193,7 +197,7 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
 }
 .asset-picker button:focus-visible { outline-offset: -3px; }
 .asset-picker button[aria-pressed="true"] { color: var(--team-ink); background: var(--team-soft); }
-.asset-picker-list { max-height: 11rem; overflow-y: auto; }
+.asset-picker-list { max-height: 11rem; overflow-y: auto; scrollbar-gutter: stable; }
 .asset-picker-list label {
   display: flex;
   gap: .55rem;
@@ -238,4 +242,6 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
   .asset-search .access-input i { display: none; }
   .asset-search .access-input input { padding-inline: .6rem; }
   .asset-row .asset-actions .btn { font-size: .85rem; padding-inline: .25rem; }
+  .asset-entry-panel .team-panel-heading:has(button) { gap: .55rem; }
+  .asset-entry-panel .team-panel-heading button { width: 100%; }
 }
