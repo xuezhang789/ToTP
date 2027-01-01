@@ -12,15 +12,15 @@
     <style>
       :root {
         color-scheme: light;
-        --page-bg: #f6f8fb;
+        --page-bg: #f3f7fc;
         --surface: #ffffff;
         --surface-muted: #f8fafc;
         --border: rgba(15, 23, 42, 0.08);
         --border-strong: rgba(15, 23, 42, 0.16);
         --shadow: none;
-        --text: #0f172a;
+        --text: #0b2042;
         --muted: #64748b;
-        --primary: #2563eb;
+        --primary: #1854dc;
         --primary-dark: #1d4ed8;
         --danger: #dc2626;
         --danger-dark: #b91c1c;
@@ -29,7 +29,7 @@
       @media (prefers-color-scheme: dark) {
         :root {
           color-scheme: dark;
-          --page-bg: #0f172a;
+          --page-bg: #0b2042;
           --surface: #101b37;
           --surface-muted: #1f2a41;
           --border: rgba(148, 163, 184, 0.24);
@@ -37,8 +37,8 @@
           --shadow: none;
           --text: #e2e8f0;
           --muted: #94a3b8;
-          --primary: #2058c8;
-          --primary-dark: #2563eb;
+          --primary: #1854dc;
+          --primary-dark: #1854dc;
           --danger: #ff969f;
           --danger-dark: #ffb0b7;
         }
@@ -210,6 +210,37 @@
         color: #b91c1c;
       }
 
+      #offlineTools {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: .5rem;
+        padding-block: .65rem;
+        background: var(--surface);
+      }
+      @media (min-height: 540px) {
+        #offlineTools { position: sticky; top: 0; z-index: 1; }
+        #entryTbody button { scroll-margin-top: 7.5rem; }
+      }
+      #offlineTools input, #offlineTools select {
+        background: var(--surface-muted);
+        color: var(--text);
+        min-width: 0;
+        min-height: 44px;
+        font: inherit;
+        padding: .5rem .6rem;
+        border: 1px solid var(--border-strong);
+        border-radius: 10px;
+      }
+      #offlineTools input { flex: 1 1 13rem; }
+      @media (max-width: 32rem) {
+        #offlineTools input { flex-basis: 100%; }
+      }
+      #offlineTools select { margin-left: auto; }
+      #offlineTools :focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+      #offlineCount { font-size: .9rem; color: var(--muted); }
+      #offlineEmpty { text-align: center; padding: 1.5rem; color: var(--muted); }
+
       .table-responsive {
         width: 100%;
         overflow-x: auto;
@@ -315,13 +346,15 @@
       }
       .brand-icon { width: 1.5rem; height: 1.5rem; flex: none; }
       .brand-name {
-        font: 750 1rem/1 ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+        font: 800 1rem/1 "Helvetica Neue", Arial, sans-serif;
+        text-transform: uppercase;
         letter-spacing: -.045em;
       }
-      .brand-name span { font-weight: 500; letter-spacing: -.025em; }
-      .footer-home, .brand-icon, .brand-name span, .app-wordmark:is(:hover, :focus-visible) { color: #2058c8; }
+      .brand-name span { font-weight: 750; letter-spacing: -.025em; }
+      .footer-home, .brand-icon, .brand-name span, .app-wordmark:is(:hover, :focus-visible) { color: #1854dc; }
       @media (prefers-color-scheme: dark) {
-        .brand-icon { color: #3978ed; }
+        .brand-icon { color: #88baff; }
+        .brand-icon path + path { display: none; }
         .footer-home, .brand-name span, .app-wordmark:is(:hover, :focus-visible) { color: #8bb6ff; }
       }
 
@@ -338,7 +371,7 @@
         }
       }
 
-      .offline-code { font-variant-numeric: tabular-nums; white-space: nowrap; }
+      .offline-code { font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace; font-variant-numeric: tabular-nums; white-space: nowrap; }
       .offline-code span { margin-left: .35em; }
 
       @media (max-width: 768px) {
@@ -410,11 +443,16 @@
         }
 
         .action-group,
+        #offlineTools input,
+        #offlineTools select,
         #manualRefresh,
         #destroyBtn,
         button {
           display: none !important;
         }
+
+        #offlineTools { position: static; }
+        #offlineTools::after { content: attr(data-print-page); }
 
         td {
           border-color: rgba(100, 116, 139, 0.25);
@@ -465,6 +503,12 @@
             <span class="entry-sub">按设备时间自动刷新</span>
         </div>
         <div class="card-body">
+            <div id="offlineTools" hidden>
+                <input id="offlineQuery" type="search" placeholder="搜索名称或分组" aria-label="搜索名称或分组" autocomplete="off" maxlength="80">
+                <span id="offlineCount" role="status"></span>
+                <select id="offlinePage" aria-label="切换验证码页码" autocomplete="off"></select>
+            </div>
+            <p id="offlineEmpty" hidden>没有匹配的账号，请更换关键词。</p>
             <div class="table-responsive">
                 <table>
                     <thead>
@@ -617,6 +661,14 @@
   let destroyed = !!unlockForm;
   let unlockExpires = 0;
   const rendered = [];
+  const items = [];
+  const pageSize = 20;
+  const tools = document.getElementById('offlineTools');
+  const query = document.getElementById('offlineQuery');
+  const page = document.getElementById('offlinePage');
+  const count = document.getElementById('offlineCount');
+  const empty = document.getElementById('offlineEmpty');
+  let filterTimer;
 
   function resetCopy(data) {
     clearTimeout(data.copyTimer);
@@ -625,9 +677,7 @@
     data.copyBtn.disabled = true;
   }
 
-  function prepareRow(entry) {
-    const secretBytes = decodeBase32(entry.secret);
-    entry.secret = "";
+  function prepareRow({ entry, secretBytes }) {
     const row = createRow(entry);
     row._data = {
       entry,
@@ -686,30 +736,65 @@
     rendered.push(row);
   }
 
-  function showEntries(entries) {
-    entries.forEach(prepareRow);
-    entries.length = 0;
+  function clearRows() {
+    ++generation;
+    for (const { _data: data } of rendered) {
+      resetCopy(data);
+      data.cycle = null;
+      data.codeEl.textContent = '';
+    }
+    rendered.length = 0;
+    tbody.replaceChildren();
+  }
+
+  // 只为当前页建立控件和倒计时。离线搜索仅使用名称与分组，不写入地址栏或存储。
+  function showPage(number) {
+    clearTimeout(filterTimer);
+    if (destroyed) return;
+    const list = tools.parentElement;
+    const scrolled = list.getBoundingClientRect().top < 0;
+    clearRows();
+    const term = query.value.trim().toLowerCase();
+    const matched = term ? items.filter(item => item.label.includes(term)) : items;
+    const pages = Math.ceil(matched.length / pageSize);
+    if (page.options.length !== pages + 1) {
+      const options = Array.from({length: pages}, (_, i) => new Option('第 ' + (i + 1) + ' / ' + pages + ' 页', i + 1));
+      page.replaceChildren(...options, new Option('显示全部', 'all'));
+    }
+    page.hidden = pages <= 1;
+    // 快速搜索后立即翻页，旧选项可能已经超出筛选后的页数。
+    if (number !== 'all' && Number(number) > pages) number = 1;
+    page.value = number;
+    tools.dataset.printPage = pages > 1 && number !== 'all' ? page.selectedOptions[0].textContent : '';
+    count.textContent = (term ? '找到 ' : '共 ') + matched.length + ' 个账号';
+    empty.hidden = matched.length > 0;
+    tbody.closest('table').hidden = !matched.length;
+    const start = (Number(number) - 1) * pageSize;
+    const visible = number === 'all' ? matched : matched.slice(start, start + pageSize);
+    visible.forEach(prepareRow);
     tbody.replaceChildren(...rendered);
-    destroyed = false;
+    if (scrolled) list.scrollIntoView({ block: 'start' });
     refreshAll();
   }
 
-  function wipeRow(row) {
-    row._data.secretBytes.fill(0);
-    row._data.cycle = null;
-    if (row._data.codeEl) {
-      row._data.codeEl.textContent = '—— —— ——';
+  function showEntries(entries) {
+    for (const entry of entries) {
+      const secretBytes = decodeBase32(entry.secret);
+      entry.secret = '';
+      const label = [entry.name, entry.group || '未分组'].join(' ').toLowerCase();
+      items.push({ entry, secretBytes, label });
     }
-    if (row._data.progressEl) {
-      row._data.progressEl.style.width = '0%';
-    }
-    if (row._data.countdownEl) {
-      row._data.countdownEl.textContent = '已清空';
-    }
-    resetCopy(row._data);
-    row._data.copyBtn.textContent = '已禁用';
-    row.style.opacity = '0.5';
+    entries.length = 0;
+    destroyed = false;
+    tools.hidden = items.length < 2;
+    showPage(1);
   }
+
+  query.addEventListener('input', () => {
+    clearTimeout(filterTimer);
+    filterTimer = setTimeout(() => showPage(1), 120);
+  });
+  page.addEventListener('change', () => showPage(page.value));
 
   let refreshTimer;
   let generation = 0;
@@ -756,11 +841,16 @@
 
   function clearEntries() {
     destroyed = true;
-    ++generation;
     clearTimeout(refreshTimer);
-    rendered.forEach(wipeRow);
-    rendered.length = 0;
-    tbody.replaceChildren();
+    clearTimeout(filterTimer);
+    for (const item of items) item.secretBytes.fill(0);
+    items.length = 0;
+    clearRows();
+    tools.hidden = empty.hidden = true;
+    delete tools.dataset.printPage;
+    tbody.closest('table').hidden = false;
+    query.value = count.textContent = '';
+    page.replaceChildren();
   }
 
   {% if encrypted %}

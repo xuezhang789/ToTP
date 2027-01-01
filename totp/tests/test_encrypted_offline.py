@@ -57,6 +57,62 @@ class EncryptedOfflineTests(TestCase):
 
 
 class EncryptedOfflineBrowserTests(BrowserLiveServerTestCase):
+    def test_large_package_filters_and_clears_paging_state_on_lock(self):
+        user = get_user_model().objects.create_user("offline_page_owner")
+        group = Group.objects.create(user=user, name="研发小组")
+        TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=user, name=f"Office {i:03d}", group=group if i < 4 else None,
+                      secret_encrypted=encrypt_str(SECRET))
+            for i in range(100)
+        ])
+        self.client.force_login(user)
+        session = self.client.session
+        session["reauth_at"] = int(timezone.now().timestamp())
+        session.save()
+        response = self.client.post(reverse("totp:export_offline"), {"passphrase": PHRASE, "passphrase2": PHRASE})
+        self.assertEqual(response["X-Exported-Entries"], "100")
+        with TemporaryDirectory() as folder:
+            file = Path(folder) / "offline.html"
+            file.write_bytes(response.content)
+            offline = self._browser.new_context(offline=True, viewport={"width": 320, "height": 740})
+            self.addCleanup(offline.close)
+            viewer = offline.new_page()
+            viewer.set_default_timeout(6000)
+            viewer.goto(file.as_uri())
+            viewer.fill("#unlockPassword", PHRASE)
+            viewer.click("#unlockButton")
+            viewer.wait_for_selector('[data-role="copy"]:enabled')
+            self.assertEqual(viewer.locator(".offline-code").count(), 20)
+            first = viewer.locator(".entry-name").first.inner_text()
+            viewer.select_option("#offlinePage", "5")
+            self.assertNotEqual(first, viewer.locator(".entry-name").first.inner_text())
+            viewer.select_option("#offlinePage", "all")
+            self.assertEqual(viewer.locator(".offline-code").count(), 100)
+            viewer.evaluate("""() => {
+                window.scrollTo(0, 2000);
+                const query = document.getElementById('offlineQuery');
+                query.value = '研发';
+                query.dispatchEvent(new Event('input'));
+                const page = document.getElementById('offlinePage');
+                page.value = '5';
+                page.dispatchEvent(new Event('change'));
+            }""")
+            self.assertEqual(viewer.locator(".offline-code").count(), 4)
+            self.assertTrue(viewer.locator(".entry-name").first.evaluate(
+                "el => el.getBoundingClientRect().top >= document.getElementById('offlineTools').getBoundingClientRect().bottom"
+            ))
+            viewer.fill("#offlineQuery", "不存在的组")
+            viewer.wait_for_selector("#offlineEmpty")
+            self.assertEqual(viewer.locator(".offline-code").count(), 0)
+            viewer.fill("#offlineQuery", "研发")
+            viewer.wait_for_selector('[data-role="copy"]:enabled')
+            self.assertEqual(viewer.locator(".offline-code").count(), 4)
+            self.assertTrue(viewer.is_hidden("#offlinePage"))
+            viewer.click("#destroyBtn")
+            self.assertEqual(viewer.locator(".offline-code").count(), 0)
+            self.assertEqual(viewer.input_value("#offlineQuery"), "")
+            self.assertNotIn("研发小组", viewer.content())
+
     def test_download_open_offline_unlock_and_lock(self):
         user = self.user_model.objects.create_user(username="offline_user", password="StrongPass123!")
         TOTPEntry.objects.create(user=user, name="PersonalMail", secret_encrypted=encrypt_str(SECRET))
