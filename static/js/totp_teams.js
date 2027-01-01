@@ -4,33 +4,39 @@
   const detail = document.querySelector('[data-asset-revision]');
   const audit = document.querySelector('[data-audit-latest]');
   const entryForm = document.getElementById('assetEntryDetails');
-  const assetAccess = document.getElementById('assetAccess');
-  if (assetAccess) {
-    const lists = assetAccess.form.querySelectorAll('select[multiple]');
-    // 保留原生多选和键盘交互。即使部分选项滚出了视野，也能核对已选人数。
-    function showSelection(list) {
-      const count = list.labels[0].querySelector('.account-count');
-      count.hidden = list.disabled || !list.selectedOptions.length;
-      count.textContent = '已选 ' + list.selectedOptions.length;
-    }
-    for (const list of lists) {
-      const count = document.createElement('span');
-      count.className = 'account-count';
-      count.setAttribute('aria-live', 'polite');
-      list.labels[0].append(count);
-      list.addEventListener('change', () => showSelection(list));
-    }
-    function updateAccessControls() {
-      document.getElementById('assetViewers').disabled = assetAccess.value !== 'selected';
-      document.getElementById('assetEditors').disabled = assetAccess.value === 'managers';
-      lists.forEach(showSelection);
-    }
-    assetAccess.addEventListener('change', updateAccessControls);
-    window.addEventListener('pageshow', updateAccessControls);
-    updateAccessControls();
-  }
   let saving = false;
   let assetRequest;
+  function filterEntries(panel, toggle = false) {
+    const tools = panel.querySelector('.asset-filter');
+    if (!tools) return;
+    tools.hidden = false;
+    const query = tools.querySelector('input').value.trim().toLowerCase();
+    const matches = [];
+    let retained = 0;
+    for (const row of panel.querySelectorAll('.asset-entry-list li')) {
+      const match = row.querySelector('.asset-entry-card').textContent.toLowerCase().includes(query);
+      const box = row.querySelector('[name=entry_ids]');
+      // 搜索时始终显示已勾选的条目，避免误操作看不见的密钥。
+      row.hidden = !match && !box?.checked;
+      if (match) matches.push(box);
+      else if (box?.checked) retained++;
+    }
+    const button = tools.querySelector('button');
+    const count = matches.length;
+    let note = query ? (count ? '匹配 ' + count + ' 条' : '没有匹配的密钥') : '';
+    if (retained) note += '，另显示已选 ' + retained + ' 条';
+    if (button) {
+      let all = count && matches.every(box => box.checked);
+      if (toggle && count && (all || count + retained <= 200)) {
+        all = !all;
+        matches.forEach(box => { box.checked = all; });
+      }
+      button.textContent = (all ? '取消全选' : '全选') + (query ? '匹配项' : '');
+      button.disabled = !count || (!all && count + retained > 200);
+      if (count + retained > 200) note += ' 每次最多处理 200 条，请缩小搜索范围。';
+    }
+    tools.querySelector('p').textContent = note;
+  }
   function updateSelection(panel) {
     const button = panel.querySelector('button[type="submit"]');
     if (!button) return;
@@ -73,9 +79,18 @@
       if (selected.length !== next.querySelectorAll(':checked').length) {
         window.appToast('warning', '部分密钥或权限已变更，已取消相关勾选。');
       }
-      next.querySelectorAll('[data-side]').forEach(updateSelection);
+      const active = document.activeElement;
+      for (const panel of next.querySelectorAll('[data-side]')) {
+        const old = detail.querySelector('[data-side="' + panel.dataset.side + '"]');
+        const search = panel.querySelector('.asset-filter input');
+        if (search) search.value = old.querySelector('.asset-filter input')?.value || '';
+        filterEntries(panel);
+        updateSelection(panel);
+      }
+      const focusedSide = active.matches('.asset-filter input') && active.closest('[data-side]').dataset.side;
       detail.dataset.assetRevision = next.dataset.assetRevision;
       detail.replaceChildren(...next.children);
+      if (focusedSide) detail.querySelector('[data-side="' + focusedSide + '"] .asset-filter input')?.focus({ preventScroll: true });
     } catch {
       if (assetRequest === controller) window.appToast('warning', '资产同步失败，请检查网络后刷新。');
     } finally {
@@ -85,9 +100,24 @@
   }
 
   if (detail) {
-    detail.querySelectorAll('[data-side]').forEach(updateSelection);
+    detail.querySelectorAll('[data-side]').forEach(panel => {
+      filterEntries(panel);
+      updateSelection(panel);
+    });
+    detail.addEventListener('input', event => {
+      if (event.target.matches('.asset-filter input')) filterEntries(event.target.closest('[data-side]'));
+    });
+    detail.addEventListener('click', event => {
+      if (!event.target.closest('.asset-filter button')) return;
+      const panel = event.target.closest('[data-side]');
+      filterEntries(panel, true);
+      updateSelection(panel);
+    });
     detail.addEventListener('change', event => {
-      if (event.target.matches('[name=entry_ids]')) updateSelection(event.target.closest('[data-side]'));
+      if (!event.target.matches('[name=entry_ids]')) return;
+      const panel = event.target.closest('[data-side]');
+      filterEntries(panel);
+      updateSelection(panel);
     });
     detail.addEventListener('submit', async event => {
       const form = event.target;
@@ -100,7 +130,7 @@
       saving = true;
       assetRequest?.abort();
       assetRequest = null;
-      const button = form.closest('[data-side]').querySelector('button');
+      const button = form.closest('[data-side]').querySelector('button[type="submit"]');
       detail.inert = true;
       window.appSetButtonLoading(button, true, { label: '处理中' });
       try {
@@ -121,6 +151,7 @@
         window.appToast('warning', '未能确认结果，请核对最新归属后再操作。');
       } finally {
         window.appSetButtonLoading(button, false);
+        filterEntries(form.closest('[data-side]'));
         updateSelection(form.closest('[data-side]'));
         saving = false;
         detail.inert = false;

@@ -1,4 +1,3 @@
-.team-audit-filters .audit-shortcuts .btn { font-size: .85rem; min-height: 44px; }
 .team-audit-chips .badge {
   max-width: 100%;
   white-space: normal;
@@ -20,7 +19,8 @@
 .team-audit-item:last-child { padding-bottom: 0; }
 .team-audit-item-title-wrap > div { min-width: 0; }
 .team-audit-item-title { line-height: 1.45; font-weight: 600; }
-.team-audit-item-icon { background: var(--app-primary-soft); }
+.team-audit-item-icon { background: var(--team-soft); color: var(--team-ink); border-radius: 50%; }
+.team-audit-item-meta time { font-variant-numeric: tabular-nums; color: var(--app-text-color); }
 .team-audit-item[data-state="warning"] .team-audit-item-icon {
   color: var(--bs-warning-text-emphasis);
   background: var(--bs-warning-bg-subtle);
@@ -29,7 +29,14 @@
   color: var(--bs-danger-text-emphasis);
   background: var(--bs-danger-bg-subtle);
 }
-.team-audit-item-details summary { font-weight: 550; }
+.team-audit-item-details summary {
+  width: fit-content;
+  padding-block: .65rem;
+  font-weight: 550;
+  min-height: 44px;
+}
+.team-audit-item-details summary:is(:hover, :focus-visible) { text-decoration: underline; }
+.team-audit-item-details[open] summary { color: var(--team-ink); }
 .team-audit-item-details pre {
   background: var(--app-surface-alt);
   border-radius: var(--app-radius-md);

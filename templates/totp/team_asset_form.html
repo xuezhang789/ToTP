@@ -51,7 +51,7 @@
                     </select>
                 </div>
             </div>
-            <p id="assetPeopleNote" class="settings-note">负责人和关注人仅用于标记分工，不改变成员权限。电脑上按住 Ctrl 或 ⌘ 可多选或取消选择。</p>
+            <p id="assetPeopleNote" class="settings-note">负责人和关注人仅用于标记分工，不改变成员权限。<span id="assetSelectionTip">电脑上按住 Ctrl 或 ⌘ 可多选或取消选择。</span></p>
         </section>
         <section class="account-panel">
             <h2><i class="bi bi-shield-check" aria-hidden="true"></i>资产权限</h2>
@@ -91,3 +91,4 @@
     </div>
 </form>
 {% endblock %}
+{% block scripts %}<script src="{% static 'js/asset_picker.js' %}"></script>{% endblock %}

@@ -17,7 +17,7 @@
             {% for m in page_obj %}
             <li class="settings-row" data-member-id="{{ m.id }}">
                 <span class="team-monogram" aria-hidden="true">{{ m.user.username|slice:":1"|upper }}</span>
-                <div>
+                <div class="member-info">
                     <div class="settings-inline">
                         <strong>{{ m.user.username }}</strong>
                         {% if m.user_id == user.id %}<span class="team-self">我</span>{% endif %}

@@ -27,6 +27,7 @@ from .models import (
     TOTPEntry,
     log_team_audit,
 )
+from .querysets import team_page
 from .views import (
     TEAM_MANAGER_ROLES,
     TEAM_NAME_MAX_LENGTH,
@@ -72,14 +73,20 @@ def teams_overview(request):
     invitations = TeamInvitation.pending(invitee=request.user).select_related("team", "inviter").only(
         "role", "created_at", "team__name", "inviter__username",
     )
-    revision = _page_revision(request.user.pk, _membership_options(memberships, invitations))
+    page = team_page(memberships, request.GET.get("page"), per_page=20)
+    paginator = page.paginator
+    revision = _page_revision(
+        request.user.pk, paginator.count, page.number, _membership_options(page, invitations),
+    )
     if request.headers.get("X-Requested-With") == "team-sync":
         return HttpResponse(status=204, headers={"X-Team-Revision": revision})
     invite_id = request.GET.get("invite")
     if invite_id and not any(str(i.id) == invite_id for i in invitations):
         messages.info(request, "邀请已失效或已处理，请确认登录账号，或请管理员重新邀请。")
     return render(request, "totp/teams.html", {
-        "revision": revision, "memberships": memberships, "incoming_invitations": invitations, "q": q,
+        "revision": revision, "memberships": page.object_list, "incoming_invitations": invitations, "q": q,
+        "page_obj": page,
+        "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
     })
 
 
@@ -105,8 +112,8 @@ def team_home(request, team_id: int):
         if membership.can_manage_entries:
             lookup |= Q(user__email__icontains=q)
         members = members.filter(lookup)
-    paginator = Paginator(members, 20)
-    page = paginator.get_page(request.GET.get("page"))
+    page = team_page(members, request.GET.get("page"), per_page=20)
+    paginator = page.paginator
     for member in page:
         member.can_remove = member.role != TeamMembership.Role.OWNER and (
             membership.role == TeamMembership.Role.OWNER
@@ -153,7 +160,8 @@ def team_actions_panel(request, team_id: int):
     audits = list(
         TeamAudit.objects.filter(team=team)
         .select_related("actor", "target_user")
-        .order_by("-created_at")[:30]
+        .only("action", "created_at", "actor__username", "target_user__username")
+        .order_by("-created_at", "-pk")[:30]
     )
     for audit in audits:
         audit.ui_meta = _team_audit_ui_meta(audit.action)
@@ -630,7 +638,9 @@ def team_audit(request, team_id: int):
     totals = team.audits.aggregate(
         total=Count("pk"), latest=Max("pk"), high=Count("pk", filter=Q(action__in=HIGH_RISK_ACTIONS)),
     )
-    paginator = Paginator(queryset, 30)
+    paginator = Paginator(queryset.only(
+        "action", "created_at", "metadata", "old_value", "new_value", "actor__username", "target_user__username",
+    ), 30)
     page_obj = paginator.get_page(request.GET.get("page"))
     roles = dict(TeamMembership.Role.choices)
     for record in page_obj.object_list:

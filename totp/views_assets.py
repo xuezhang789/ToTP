@@ -1,7 +1,9 @@
 from django.contrib import messages
+from django.contrib.auth import get_user_model
 from django.contrib.auth.decorators import login_required
+from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, Max, OuterRef, Q
+from django.db.models import Count, Exists, Max, OuterRef, Prefetch, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -35,9 +37,14 @@ def _parse_int_list(values, *, limit=200):
     return ids[:limit]
 
 
-def _display_assets(team, user):
+def _asset_people():
+    users = get_user_model().objects.only("username")
+    return Prefetch("owners", queryset=users), Prefetch("watchers", queryset=users)
+
+
+def _display_assets(queryset):
     # 回收站条目仍保留归属。展示与删除接口沿用同一规则。
-    return TeamAsset.objects.visible_to(user).filter(team=team).annotate(
+    return queryset.prefetch_related(*_asset_people()).annotate(
         delete_blocked=~Q(access=TeamAsset.Access.ALL)
         & Exists(TOTPEntry.all_objects.filter(asset_id=OuterRef("pk"))),
     )
@@ -49,22 +56,27 @@ def team_assets(request, team_id: int):
     membership = _get_team_membership(request.user, team_id, require_manage=False)
     team = membership.team
     q = (request.GET.get("q") or "").strip()
-    all_assets = _display_assets(team, request.user)
-    queryset = all_assets.prefetch_related("owners", "watchers")
+    all_assets = TeamAsset.objects.visible_to(request.user).filter(team=team)
+    queryset = all_assets
     if q:
+        # 分别匹配人员，避免把负责人、关注人和密钥三张表按组合展开。
+        related = TeamAsset.objects.filter(pk=OuterRef("pk"))
         queryset = queryset.filter(
             Q(name__icontains=q)
             | Q(description__icontains=q)
-            | Q(owners__username__icontains=q)
-            | Q(watchers__username__icontains=q)
-        ).distinct()
-    assets = list(
-        queryset.annotate(
-            entry_count=Count("entries", filter=Q(entries__is_deleted=False), distinct=True),
+            | Exists(related.filter(owners__username__icontains=q))
+            | Exists(related.filter(watchers__username__icontains=q))
+        )
+    # 先按可见范围取当页 ID，再加载人员和统计，页外资产不参与关联计算。
+    paginator = Paginator(queryset.order_by("name").values("pk"), 20)
+    page = paginator.get_page(request.GET.get("page"))
+    page.object_list = list(
+        _display_assets(TeamAsset.objects.filter(pk__in=page.object_list)).annotate(
+            entry_count=Count("entries", filter=Q(entries__is_deleted=False)),
             last_change=Max("entries__updated_at", filter=Q(entries__is_deleted=False)),
         ).order_by("name")
     )
-    for asset in assets:
+    for asset in page:
         asset.delete_revision = _delete_revision(asset, asset.entry_count, asset.last_change)
     entry_summary = TOTPEntry.objects.in_team(team, viewer=request.user).filter(team=team).aggregate(
         entry_total=Count("id"),
@@ -78,9 +90,11 @@ def team_assets(request, team_id: int):
             "membership": membership,
             "can_manage": membership.can_manage_entries,
             "q": q,
-            "assets": assets,
+            "assets": page.object_list,
+            "page_obj": page,
+            "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
             "asset_summary": {
-                "asset_total": all_assets.count(),
+                "asset_total": all_assets.count() if q else paginator.count,
                 "member_total": TeamMembership.objects.filter(team=team).count(),
                 "entry_total": entry_summary.get("entry_total") or 0,
                 "unassigned_entries": entry_summary.get("unassigned_entries") or 0,
@@ -129,8 +143,11 @@ def team_asset_edit(request, team_id: int, asset_id: int):
 def _asset_form(request, team_id, asset_id=None):
     membership = _get_team_membership(request.user, team_id, require_manage=True)
     team = membership.team
-    members = TeamMembership.objects.filter(team=team).select_related("user").order_by("user__username")
-    assets = TeamAsset.objects.filter(team=team).prefetch_related("owners", "watchers")
+    members = (
+        TeamMembership.objects.filter(team=team).select_related("user")
+        .only("role", "user__username").order_by("user__username")
+    )
+    assets = TeamAsset.objects.filter(team=team).prefetch_related(*_asset_people())
     status = 200
     if request.method == "GET":
         asset = get_object_or_404(assets, pk=asset_id) if asset_id is not None else None
@@ -285,7 +302,8 @@ def team_asset_detail(request, team_id: int, asset_id: int):
     sync = request.headers.get("X-Requested-With") == "asset-sync"
     if sync and request.headers.get("X-Team-Viewer") != str(request.user.pk):
         raise Http404
-    asset = _display_assets(team, request.user).prefetch_related("owners", "watchers").filter(pk=asset_id).first()
+    visible = TeamAsset.objects.visible_to(request.user).filter(team=team, pk=asset_id)
+    asset = _display_assets(visible).first()
     if not asset:
         if sync:
             return HttpResponse(status=410)

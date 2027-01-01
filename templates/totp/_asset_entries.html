@@ -11,6 +11,14 @@
         {% endif %}
     </div>
     {% if entries %}
+        {% if entries|length > 8 %}
+        <div class="asset-filter" hidden>
+            <input class="form-control" type="search" placeholder="搜索密钥名称" autocomplete="off"
+                   aria-label="搜索{% if assigned %}已关联{% else %}待分配{% endif %}密钥">
+            {% if can_manage %}<button type="button" class="btn btn-outline-secondary">全选</button>{% endif %}
+            <p class="settings-note" role="status"></p>
+        </div>
+        {% endif %}
         {% if can_manage %}
         <form method="post" id="asset-{% if assigned %}remove{% else %}assign{% endif %}" data-app-no-nav
               action="{% if assigned %}{% url 'totp:team_asset_remove_entries' team.id asset.id %}{% else %}{% url 'totp:team_asset_assign_entries' team.id asset.id %}{% endif %}">

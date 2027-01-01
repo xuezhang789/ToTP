@@ -1,5 +1,5 @@
 <header class="account-header">
-    <h1>{{ title }}</h1>
+    <h1><i class="bi bi-people" aria-hidden="true"></i>{{ title }}</h1>
     <a href="{% url 'totp:teams' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回团队空间</a>
 </header>
 {% include 'totp/_team_context.html' %}
