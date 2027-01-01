@@ -813,7 +813,7 @@
       lock();
       return;
     }
-    const version = ++generation;
+    const version = generation;
     const epochSeconds = Math.floor(Date.now() / 1000);
     rendered.forEach(async ({ _data: data }) => {
       const { entry, secretBytes, codeEl, progressEl, countdownEl, copyBtn } = data;
@@ -823,14 +823,19 @@
       countdownEl.textContent = '剩余 ' + remaining + ' 秒';
       countdownEl.parentElement.classList.toggle('is-expiring', remaining <= 5);
       progressEl.style.width = (remaining / period * 100) + '%';
-      if (!document.hidden && data.cycle === cycle) return;
+      // 慢设备生成耗时可能超过一秒。同周期只更新倒计时，不打断或重复计算。
+      if (!document.hidden && (data.cycle === cycle || data.pending?.cycle === cycle)) return;
       data.cycle = null;
+      data.pending = null;
       codeEl.textContent = '•'.repeat(digits);
       resetCopy(data);
       if (document.hidden) return;
+      const job = { cycle };
+      data.pending = job;
       try {
         const { otp } = await calculateTOTP(secretBytes, digits, period, epochSeconds);
-        if (destroyed || version !== generation || document.hidden || (unlockForm && Date.now() >= unlockExpires) ||
+        if (destroyed || version !== generation || data.pending !== job || document.hidden ||
+            (unlockForm && Date.now() >= unlockExpires) ||
             Math.floor(Date.now() / (period * 1000)) !== cycle) return;
         data.cycle = cycle;
         const tail = document.createElement('span');
@@ -839,7 +844,9 @@
         codeEl.replaceChildren(otp.slice(0, split), tail);
         copyBtn.disabled = false;
       } catch {
-        if (version === generation) countdownEl.textContent = '生成失败';
+        if (version === generation && data.pending === job) countdownEl.textContent = '生成失败';
+      } finally {
+        if (data.pending === job) data.pending = null;
       }
     });
     if (!document.hidden) refreshTimer = setTimeout(refreshAll, 1000 - Date.now() % 1000);

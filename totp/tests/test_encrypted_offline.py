@@ -164,15 +164,32 @@ class EncryptedOfflineBrowserTests(BrowserLiveServerTestCase):
             viewer.wait_for_selector("#unlockStatus:not(:empty)")
             self.assertEqual(viewer.locator("#entryTbody tr").count(), 0)
             self.assertNotIn("PersonalMail", viewer.content())
+            # 慢设备上单次生成可能跨越多个倒计时刻度，期间不应并行生成同一轮验证码。
+            viewer.evaluate("""() => {
+                const sign = crypto.subtle.sign.bind(crypto.subtle);
+                const waiting = new Promise(resolve => { window.release = resolve; });
+                window.calls = 0;
+                crypto.subtle.sign = async (...args) => {
+                    window.calls++;
+                    document.documentElement.dataset.generating = '1';
+                    await waiting;
+                    return sign(...args);
+                };
+            }""")
             for lock in ("button", "timeout"):
                 viewer.fill("#unlockPassword", PHRASE)
                 viewer.click("#unlockButton")
+                if lock == "button":
+                    viewer.wait_for_selector("html[data-generating]", state="attached")
+                    viewer.clock.fast_forward(2200)
+                    viewer.evaluate("window.release()")
                 viewer.wait_for_selector('[data-role="copy"]:enabled')
                 now = viewer.evaluate("Math.floor(Date.now()/1000)")
                 expected, _ = totp_code_base32(SECRET, timestamp=now)
                 self.assertEqual(viewer.locator(".offline-code").text_content(), expected)
                 self.assertEqual(viewer.locator(".entry-name").text_content(), "PersonalMail")
                 if lock == "button":
+                    self.assertEqual(viewer.evaluate("window.calls"), 1)
                     # 模拟剪贴板权限对话框跨过换码时间，不接触系统剪贴板。
                     viewer.evaluate("""Object.defineProperty(navigator, 'clipboard', {
                         value: {writeText: () => new Promise(resolve => { window.finishCopy = resolve; })}

@@ -322,7 +322,10 @@
       }
     } catch {
       if (request !== pending) return;
-      clearCodes();
+      // 不同周期只补取到期项，局部刷新失败时保留其他行及其倒计时。
+      for (const [id, row] of requestedRows) {
+        if (state.get(id) === row) displayCode(row, '');
+      }
       refreshStatusEl.dataset.state = 'error';
       refreshStatusEl.disabled = false;
       refreshStatusEl.textContent = '刷新失败，点击重试';

@@ -13,6 +13,7 @@
   const copyIcon = copyBtn.querySelector('.quick-copy');
   const refreshBtn = document.getElementById('refresh-btn');
   let pending = null;
+  let retryTimer;
   let active = false;
 
   function showStatus(text, tone = '') {
@@ -62,6 +63,7 @@
   }
 
   function cancel() {
+    clearTimeout(retryTimer);
     pending?.abort();
     pending = null;
     clearCode();
@@ -117,8 +119,9 @@
     generatedAtEl.textContent = '请根据提示重试';
   }
 
-  async function refreshCode({ submitted = false, retry = true } = {}) {
+  async function refreshCode({ submitted = false, retry = true, retryNetwork = true } = {}) {
     if (pending || document.hidden || document.body.hidden || !form.isConnected) return;
+    clearTimeout(retryTimer);
     if (!navigator.onLine) {
       if (active) offline();
       else showError('网络已断开，请联网后重新生成。');
@@ -130,8 +133,18 @@
     updateAction();
     const started = performance.now();
     const wallStart = Date.now();
+    // 仅对已成功生成过的自动换码补试一次。手动提交、参数错误及限流不重发。
+    function scheduleRetry() {
+      if (!active || submitted || !retryNetwork || document.hidden || document.body.hidden || !form.isConnected) return false;
+      clearCode(true);
+      showStatus('等待重试', 'warning');
+      generatedAtEl.textContent = '刷新失败，3 秒后自动重试';
+      retryTimer = setTimeout(() => refreshCode({ retryNetwork: false }), 3000);
+      return true;
+    }
+    let response;
     try {
-      const response = await fetch(form.action, {
+      response = await fetch(form.action, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
         signal: controller.signal,
@@ -142,6 +155,8 @@
           period: form.elements.period.value,
         }),
       });
+      if (controller !== pending) return;
+      if ([500, 502, 503, 504].includes(response.status) && scheduleRetry()) return;
       const data = await response.json();
       if (controller !== pending) return;
       if (document.body.hidden || !form.isConnected) return cancel();
@@ -161,7 +176,7 @@
         // 请求恰好跨过刷新边界时只补取一次，不展示已过期的验证码。
         if (retry) {
           pending = null;
-          return refreshCode({ submitted, retry: false });
+          return refreshCode({ submitted, retry: false, retryNetwork });
         }
         showError('本轮验证码已过期，请重新生成。');
         return;
@@ -180,7 +195,7 @@
     } catch {
       if (controller !== pending) return;
       if (!navigator.onLine) offline();
-      else showError('无法获取验证码，请检查网络后重试。');
+      else if (response || !scheduleRetry()) showError('无法获取验证码，请检查网络后重试。');
     } finally {
       clearTimeout(timeout);
       if (pending === controller) {

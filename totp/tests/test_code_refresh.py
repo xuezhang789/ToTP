@@ -132,11 +132,20 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
         self.assertEqual(page.evaluate("window.__copiedTexts"), ["123456"])
 
     def test_repeated_expiry_in_transit_backs_off_without_losing_other_codes(self):
+        self.check_partial_refresh()
+
+    def test_partial_refresh_failure_preserves_other_valid_codes(self):
+        self.check_partial_refresh(status=503)
+
+    def check_partial_refresh(self, status=None):
         first, other = self.open_list("Slow", "Other")
         calls = []
 
         def respond(route):
             calls.append(route.request.url)
+            if len(calls) == 2 and status:
+                route.fulfill(status=status, body="")
+                return
             if len(calls) > 2:
                 route.fulfill(json={"remaining_ms": 15000, "items": [{"id": first.pk, "code": "654321"}]})
                 return
@@ -153,8 +162,11 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
         self.assertIn(f"ids={first.pk}&", calls[1])
         self.assertEqual(page.locator(".copy-btn:enabled").get_attribute("data-code"), "01234567")
         self.assertEqual(page.locator(".copy-btn:disabled").get_attribute("data-code"), "")
+        page.click(".copy-btn:enabled")
+        self.assertEqual(page.evaluate("window.__copiedTexts"), ["01234567"])
         page.click("#refreshStatus")
         page.wait_for_selector('.copy-btn[data-code="654321"]')
+        self.assertIn(f"ids={first.pk}&", calls[2])
         self.assertEqual(page.locator(".copy-btn:enabled").count(), 2)
         self.assertEqual(page.get_attribute("#refreshStatus", "data-state"), "ok")
 
@@ -196,6 +208,36 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
                 self.assertEqual(page.text_content("#otp-code"), "•" * 8)
                 self.assertIn("120 秒", page.inner_text("#generated-at"))
                 self.assertTrue(page.is_disabled("#copy-btn"))
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_quick_tool_retries_a_transient_auto_refresh_failure_and_cancels_on_edit(self):
+        page = self.page
+        page.clock.install(time="2026-01-01T00:00:01Z")
+        calls = []
+
+        def respond(route):
+            calls.append(route.request.method)
+            if len(calls) % 2 == 0:
+                route.fulfill(status=503, body="")
+            else:
+                route.fulfill(json={"ok": True, "digits": 6, "period": 30, "timestamp": 1700000000,
+                                    "code": "123456", "remaining_ms": 25000})
+
+        page.route("**" + reverse("totp:external_totp"), respond)
+        page.goto(reverse("totp:external_totp_tool"))
+        page.fill("#secret-input", "TESTINPUT")
+        page.click("#refresh-btn")
+        for edit in (False, True):
+            page.wait_for_selector("#copy-btn:enabled")
+            page.clock.fast_forward(30000)
+            page.wait_for_selector('#quickStatus:has-text("等待重试")', timeout=2000)
+            self.assertTrue(page.is_disabled("#copy-btn"))
+            self.assertEqual(page.text_content("#otp-code"), "••••••")
+            if edit:
+                page.fill("#secret-input", "CHANGED")
+            page.clock.fast_forward(3100)
+        self.assertTrue(page.is_disabled("#copy-btn"))
+        self.assertEqual(len(calls), 4)
 
     @override_settings(EXTERNAL_TOOL_ENABLED=True)
     def test_quick_tool_reconnects_only_while_active_and_ignores_old_feedback(self):
