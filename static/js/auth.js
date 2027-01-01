@@ -54,13 +54,14 @@
       return;
     }
     const wrap = field.closest('.auth-field-wrap');
-    const strength = wrap.querySelector('.password-assistant');
-    field.setAttribute('aria-invalid', 'true');
-    field.dataset.accessError = '1';
-    if (strength && field.validity.customError) {
-      // 强度栏已经说明具体原因，避免读屏重复播报。
-      return;
+    const explained = field.validity.customError && wrap.querySelector('.password-assistant');
+    // 强度栏已说明具体原因，撤掉之前的必填提示，避免读屏重复播报。
+    if (explained && wrap.querySelector('.invalid-feedback')) clearFeedback(field);
+    if (!field.dataset.accessError) {
+      field.setAttribute('aria-invalid', 'true');
+      field.dataset.accessError = '1';
     }
+    if (explained) return;
     let feedback = wrap.querySelector('.invalid-feedback');
     if (!feedback) {
       feedback = document.createElement('div');
@@ -69,17 +70,16 @@
       feedback.setAttribute('aria-live', 'polite');
       wrap.querySelector('.access-input').after(feedback);
     }
-    const descriptions = new Set((field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
-    descriptions.add(feedback.id);
-    field.setAttribute('aria-describedby', [...descriptions].join(' '));
+    const descriptions = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean);
+    if (!descriptions.includes(feedback.id)) field.setAttribute('aria-describedby', [...descriptions, feedback.id].join(' '));
+    let message = field.validationMessage;
     if (field.validity.valueMissing) {
       const label = wrap.querySelector('label').textContent.trim();
-      feedback.textContent = '请输入' + label + '。';
+      message = '请输入' + label + '。';
     } else if (field.validity.typeMismatch && field.type === 'email') {
-      feedback.textContent = '请输入有效的邮箱地址。';
-    } else {
-      feedback.textContent = field.validationMessage;
+      message = '请输入有效的邮箱地址。';
     }
+    if (feedback.textContent !== message) feedback.textContent = message;
   }
 
   const verification = document.getElementById('emailVerification');
@@ -133,9 +133,14 @@
       if (passwordInput.hasAttribute('data-access-error') && passwordInput.validity.valid) clearFeedback(passwordInput);
       checkConfirmation();
       const strong = length >= 12 && types >= 3;
-      bar.style.width = !pwd ? '0%' : error ? '30%' : strong ? '100%' : '70%';
-      bar.className = 'progress-bar bg-' + (error ? 'warning' : strong ? 'success' : 'primary');
-      label.textContent = !pwd ? '' : error || (strong ? '符合密码要求' : '符合要求，建议使用 12 位以上密码');
+      const state = !pwd ? 'secondary' : error ? 'warning' : strong ? 'success' : 'primary';
+      if (!bar.classList.contains('bg-' + state)) {
+        bar.style.width = !pwd ? '0%' : error ? '30%' : strong ? '100%' : '70%';
+        bar.className = 'progress-bar bg-' + state;
+      }
+      const hint = !pwd ? (access ? '建议使用 12 位以上的密码' : '') :
+        error || (strong ? '符合密码要求' : '已达标，建议 12 位以上');
+      if (label.textContent !== hint) label.textContent = hint;
     }
     passwordInput.addEventListener('input', updateStrength);
     usernameInput?.addEventListener('input', updateStrength);
@@ -177,7 +182,7 @@
         passwordInput.focus();
         passwordInput.select();
       }
-      if (passwordInput.validity.valid) label.textContent = '已生成强密码，请保存到密码管理器。';
+      if (passwordInput.validity.valid) label.textContent = '已生成，请保存到密码管理器。';
     }
 
     function randomIndex(length) {
@@ -210,6 +215,16 @@
   if (access) {
     let focusing = false;
     for (const field of access.querySelectorAll('.auth-field-wrap .access-input input.form-control')) {
+      if (field.type === 'password' && field.name !== 'code') {
+        const checkCapsLock = event => {
+          const on = event.getModifierState('CapsLock');
+          if (on === field.hasAttribute('data-caps-lock')) return;
+          field.toggleAttribute('data-caps-lock', on);
+          window.appAnnounce?.(on ? '已开启大写锁定' : '已关闭大写锁定');
+        };
+        field.addEventListener('keydown', checkCapsLock);
+        field.addEventListener('keyup', checkCapsLock);
+      }
       field.addEventListener('invalid', event => {
         event.preventDefault();
         showFieldError(field);
@@ -219,10 +234,14 @@
         requestAnimationFrame(() => { focusing = false; });
       });
       field.addEventListener('blur', () => {
-        if (field.value && !field.validity.valid) showFieldError(field);
+        field.removeAttribute('data-caps-lock');
+        // 指针按下到抬起之间插入错误行会把按钮推离点击位置。提交时由 invalid 统一提示。
+        if (field.value && !field.validity.valid && !document.querySelector('.access-page :is(button, a):active')) {
+          showFieldError(field);
+        }
       });
       field.addEventListener('input', () => {
-        if (field.hasAttribute('data-access-error')) clearFeedback(field);
+        if (field.hasAttribute('data-access-error')) showFieldError(field);
       });
     }
   }

@@ -7,7 +7,13 @@
 {% block messages %}{% endblock %}
 {% block content %}
 <div class="access-page">
-    {% block artwork %}{% endblock %}
+    {% if not request.user.is_authenticated and request.resolver_match.namespace == 'accounts' %}
+    <div class="access-art" aria-hidden="true">
+        <div class="access-orbit"></div>
+        <strong>动态验证码，随时取用</strong>
+        <span>个人账号集中管理，团队成员按权限访问。</span>
+    </div>
+    {% endif %}
     <section class="auth-panel" aria-labelledby="accessTitle">
         <header class="access-header">
             <i class="bi {% block access_icon %}bi-shield-check{% endblock %}" aria-hidden="true"></i>

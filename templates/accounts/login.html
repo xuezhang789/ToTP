@@ -1,7 +1,7 @@
 {% extends 'accounts/_access.html' %}
 {% block title %}登录{% endblock %}
-{% block access_icon %}bi-box-arrow-in-right{% endblock %}
-{% block heading %}登录{% endblock %}
+{% block access_icon %}bi-shield-lock{% endblock %}
+{% block heading %}登录 TOTP.PRO{% endblock %}
 {% block endpoint %}{% url 'accounts:login' %}{% endblock %}
 {% block fields %}
 {% url 'totp:teams' as teams_url %}

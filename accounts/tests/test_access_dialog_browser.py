@@ -6,6 +6,37 @@ from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 
 @override_settings(GOOGLE_CLIENT_ID="")
 class AccessDialogBrowserTests(BrowserLiveServerTestCase):
+    def test_corrections_keep_relevant_feedback_and_clear_old_messages(self):
+        page = self.page
+        page.goto(reverse("accounts:signup"))
+        page.fill("#signup-username", "test user")
+        page.click(".auth-submit-btn")
+        self.assertTrue(page.is_visible("#signup-password-feedback"))
+        page.fill("#signup-username", "still invalid")
+        self.assertTrue(page.is_visible("#signup-username-feedback"))
+        page.fill("#signup-username", "testuser")
+        self.assertFalse(page.is_visible("#signup-username-feedback"))
+        page.fill("#signup-password", "few")
+        self.assertFalse(page.is_visible("#signup-password-feedback"))
+        self.assertIn("还需", page.inner_text("#password-strength-label"))
+        self.assertEqual(page.get_attribute("#signup-password", "aria-describedby"), "passwordHint password-strength-label")
+        page.fill("#signup-password", "Start-12more!")
+        self.assertIsNone(page.get_attribute("#signup-password", "aria-invalid"))
+
+    def test_password_caps_hint_follows_keyboard_state_and_focus(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 700})
+        page.goto(reverse("accounts:login"))
+        field = page.locator("#loginPassword")
+        field.focus()
+        field.dispatch_event("keydown", {"key": "A", "modifierCapsLock": True})
+        self.assertTrue(page.is_visible("#loginPassword[data-caps-lock]"))
+        field.dispatch_event("keyup", {"key": "CapsLock", "modifierCapsLock": False})
+        self.assertFalse(page.is_visible("#loginPassword[data-caps-lock]"))
+        field.dispatch_event("keydown", {"key": "A", "modifierCapsLock": True})
+        page.focus("#loginUsername")
+        self.assertFalse(page.is_visible("#loginPassword[data-caps-lock]"))
+
     def test_signup_invalid_fields_and_generated_password_feedback(self):
         page = self.page
         page.goto(reverse("accounts:signup"))
