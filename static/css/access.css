@@ -1,12 +1,12 @@
 /* 仅访客账号入口采用品牌背景。重新验证和接收人确认保留单栏。 */
 body:has(.access-page) {
   --access-sky: #e4f1ff;
-  --access-horizon: #bfdcfd;
+  --access-horizon: #cfe9ff;
   background: linear-gradient(130deg, var(--access-sky), var(--app-body-bg) 60%);
 }
 [data-bs-theme="dark"] body:has(.access-page) {
-  --access-sky: #142a4a;
-  --access-horizon: #1b4269;
+  --access-sky: #0d1d38;
+  --access-horizon: #020c26;
 }
 main.app-main:has(.access-page) {
   display: flex;
@@ -22,10 +22,10 @@ main.app-main:has(.access-page) {
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
 }
-.access-art, .access-page [hidden] { display: none; }
+.access-art, .access-page [hidden], .access-header .brand-dial { display: none; }
 body:has(.access-art) {
   background:
-    radial-gradient(ellipse at 20% 0, var(--access-horizon), transparent 65%),
+    radial-gradient(ellipse at 26% 42%, var(--access-horizon) 12%, transparent 64%),
     linear-gradient(118deg, var(--access-sky) 20%, var(--app-body-bg) 88%);
 }
 body:has(.access-art) .app-footer {
@@ -67,17 +67,12 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
     color: var(--app-muted-color);
     font-size: clamp(.96rem, 1.2vw, 1.12rem);
   }
-  .access-art::before {
-    content: "";
-    position: absolute;
-    inset: 0;
-    margin: auto;
-    width: 100%;
-    aspect-ratio: 2;
-    z-index: -1;
-    background: url("../brand/access-1280.webp") center / contain no-repeat;
-    mask-image: linear-gradient(transparent, black 8% 72%, transparent 85%), linear-gradient(90deg, transparent, black 12% 88%, transparent);
-    mask-composite: intersect;
+  .access-header .brand-dial {
+    display: block;
+    width: 55%;
+    left: 28.65%;
+    top: 50%;
+    transform: translate(-50%, -65%);
   }
   .access-art strong {
     margin-bottom: .42em;
@@ -93,13 +88,6 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
     justify-self: center;
     margin-right: 9%;
   }
-}
-@media (min-width: 1281px), (min-width: 992px) and (min-resolution: 1.5dppx) {
-  .access-art::before { background-image: url("../brand/access-1774.webp"); }
-}
-[data-bs-theme="dark"] .access-art::before,
-[data-bs-theme="dark"] .access-art + .auth-panel .access-header::after {
-  filter: invert(.94) hue-rotate(180deg) saturate(1.2);
 }
 
 .auth-panel {
@@ -324,19 +312,17 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
     margin: calc(-1 * var(--access-top)) calc(-1 * var(--access-pad)) 0;
     min-height: clamp(5.4rem, 12vh, 7rem);
     padding: 1rem clamp(6rem, 27vw, 8rem) 1rem var(--access-pad);
-    background: linear-gradient(103deg, var(--app-surface), var(--access-sky));
+    background: linear-gradient(103deg, var(--app-surface) 16%, var(--access-horizon) 83%);
     border-radius: calc(var(--app-radius-xl) + 3px) calc(var(--app-radius-xl) + 3px) 0 0;
     border-bottom: 1px solid var(--app-border-color);
   }
   .access-art + .auth-panel .access-header > i { display: none; }
-  .access-art + .auth-panel .access-header::after {
-    content: "";
-    position: absolute;
-    z-index: -1;
-    inset: 0 .45rem 0 auto;
-    width: min(40%, 15vh, 9rem);
-    background: url("../brand/access-compact.webp") center / cover no-repeat;
-    mask-image: radial-gradient(ellipse closest-side, black 73%, transparent 100%);
+  .access-header .brand-dial {
+    display: block;
+    width: min(42%, 18vh, 10rem);
+    top: 50%;
+    right: 0;
+    transform: translateY(-50%);
   }
 }
 @media (max-width: 575.98px) {
@@ -360,7 +346,7 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   .access-methods .btn { padding-inline: .25rem; }
 }
 @media (forced-colors: active) {
-  .access-art::before, .access-art + .auth-panel .access-header::after { display: none; }
+  .access-header .brand-dial { display: none; }
   .access-art { padding-top: 0; aspect-ratio: auto; }
   .auth-panel .access-header { padding-inline-end: var(--access-pad); }
   .reset-progress [aria-current] { text-decoration: underline; }

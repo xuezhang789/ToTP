@@ -6,11 +6,7 @@
 {% static 'img/welcome-icons.svg' as icons %}
 <section class="welcome" aria-labelledby="welcome-title">
     <header class="welcome-hero">
-        <picture class="welcome-orbit">
-            <source media="(max-width: 760px)" width="1016" height="846" srcset="{% static 'brand/dial-small.webp' %} 640w, {% static 'brand/dial-mobile.webp' %} 1016w" sizes="(max-width: 500px) 100vw, 500px">
-            <img width="1860" height="846" fetchpriority="high" alt="" src="{% static 'brand/dial-1280.webp' %}"
-                 srcset="{% static 'brand/dial-1280.webp' %} 1280w, {% static 'brand/dial-1860.webp' %} 1860w" sizes="(min-width: 112rem) 112rem, 100vw">
-        </picture>
+        {% include '_brand_dial.html' with welcome=True sizes="(max-width: 500px) 108vw, (max-width: 760px) 540px, (min-width: 112rem) 70rem, 62.5vw" csp_nonce=csp_nonce only %}
         <div class="welcome-copy">
             <div class="welcome-kicker">{% include 'totp/_welcome_icon.html' with icon='shield-check' %}双重身份验证 <span>2FA</span></div>
             <h1 id="welcome-title">TOTP 动态验证码</h1>

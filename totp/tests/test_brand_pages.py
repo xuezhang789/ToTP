@@ -25,10 +25,11 @@ class BrandPageTests(SimpleTestCase):
         self.assertEqual(manifest["start_url"], "/")
         for icon in manifest["icons"]:
             self.assertTrue(finders.find("brand/" + icon["src"]))
-        for size in ("small", "mobile", "1280", "1860"):
-            image = f"brand/dial-{size}.webp"
-            self.assertTrue(finders.find(image))
-            self.assertContains(response, static(image))
+        for theme in ("light", "dark"):
+            for width in (360, 720, 1080, 1536):
+                image = f"brand/dial-{theme}-{width}.webp"
+                self.assertTrue(finders.find(image))
+                self.assertContains(response, f"{static(image)} {width}w")
 
     def test_homepage_shortcuts_follow_external_tool_setting(self):
         login = reverse("accounts:login")
@@ -99,28 +100,44 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
     def test_theme_follows_system_until_manually_changed_and_syncs_tabs(self):
+        def check_art(tab, theme, *, first_load=False):
+            tab.wait_for_function("""theme => {
+                const image = document.getElementById('brandDial');
+                return image.complete && image.naturalWidth && image.currentSrc.includes('/dial-' + theme + '-');
+            }""", arg=theme)
+            if first_load:
+                self.assertEqual(tab.evaluate("""performance.getEntriesByType('resource')
+                    .filter(entry => entry.name.endsWith('.webp')).length"""), 1)
+
         page = self.page
         page.set_viewport_size({"width": 320, "height": 680})
         page.emulate_media(color_scheme="dark")
         page.goto(self._absolute_url(reverse("dashboard")))
+        check_art(page, "dark", first_load=True)
         toggle = page.locator("#themeToggle")
         self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
         self.assertEqual(toggle.get_attribute("title"), "切换到浅色模式")
         self.assertTrue(toggle.evaluate("el => el.offsetWidth >= 44 && el.offsetHeight >= 44"))
         page.emulate_media(color_scheme="light")
         page.wait_for_selector('#themeToggle[aria-pressed="false"]')
+        check_art(page, "light")
         toggle.press("Space")
+        check_art(page, "dark")
         self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "dark")
         self.assertEqual(page.locator('meta[name="theme-color"]').get_attribute("content"), "#0b1426")
         page.reload()
         self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
+        check_art(page, "dark", first_load=True)
 
         other = self.context.new_page()
         other.emulate_media(color_scheme="light")
         other.goto(self._absolute_url(reverse("accounts:login")))
         self.assertEqual(other.locator("#themeToggle").get_attribute("aria-pressed"), "true")
+        check_art(other, "dark", first_load=True)
         other.click("#themeToggle")
         page.wait_for_selector('#themeToggle[aria-pressed="false"]')
+        check_art(other, "light")
+        check_art(page, "light")
         page.emulate_media(color_scheme="dark")
         page.reload()
         self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "light")

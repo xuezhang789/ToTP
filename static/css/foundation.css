@@ -196,6 +196,20 @@ a:where(:hover, :focus) {
   height: 1.7em;
 }
 [data-bs-theme="dark"] .brand-icon { color: #88baff; }
+/* 计时盘在两套主题中保持相同的光心和比例，边缘平滑过渡到页面底色。 */
+.brand-dial {
+  position: absolute;
+  aspect-ratio: 3 / 2;
+  z-index: -1;
+  pointer-events: none;
+  user-select: none;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 49%, #000 86%, transparent);
+  mask-image: radial-gradient(ellipse 50% 50% at 50% 49%, #000 86%, transparent);
+}
+.brand-dial img:not([hidden]) { display: block; width: 100%; height: auto; }
+@media (forced-colors: active) {
+  .brand-dial { display: none; }
+}
 .brand-name {
   font: 800 1em/1 system-ui, "Helvetica Neue", Arial, sans-serif;
   text-transform: uppercase;

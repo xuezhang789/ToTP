@@ -8,15 +8,17 @@ from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 class AccessDialogBrowserTests(BrowserLiveServerTestCase):
     def test_guest_forms_load_one_background_per_viewport(self):
         page = self.page
-        for view, width, asset in (
-            ("login", 1440, "access-1774.webp"),
-            ("signup", 1024, "access-1280.webp"),
-            ("password_reset", 390, "access-compact.webp"),
-            ("recovery_login", 320, "access-compact.webp"),
+        for view, width, theme, asset in (
+            ("login", 1440, "dark", "dial-dark-1080.webp"),
+            ("signup", 1024, "light", "dial-light-720.webp"),
+            ("password_reset", 390, "dark", "dial-dark-360.webp"),
+            ("recovery_login", 320, "light", "dial-light-360.webp"),
         ):
             with self.subTest(view=view, width=width):
+                page.emulate_media(color_scheme=theme)
                 page.set_viewport_size({"width": width, "height": 800})
                 page.goto(reverse(f"accounts:{view}"))
+                page.locator("#brandDial").evaluate("img => img.decode()")
                 self.assertTrue(page.is_visible("#accessTitle"))
                 self.assertEqual(page.is_visible(".access-art"), width >= 992)
                 self.assertEqual(page.evaluate("""() => performance.getEntriesByType('resource')

@@ -15,6 +15,9 @@
     {% endif %}
     <section class="auth-panel" aria-labelledby="accessTitle">
         <header class="access-header">
+            {% if not request.user.is_authenticated and request.resolver_match.namespace == 'accounts' %}
+            {% include '_brand_dial.html' with sizes="(max-width: 991.98px) 144px, (min-width: 104rem) 57.2rem, 55vw" csp_nonce=csp_nonce only %}
+            {% endif %}
             <i class="bi {% block access_icon %}bi-shield-check{% endblock %}" aria-hidden="true"></i>
             <div>
                 <h1 id="accessTitle">{% block heading %}{% endblock %}</h1>

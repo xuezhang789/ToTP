@@ -36,34 +36,19 @@
 .welcome-hero {
   position: relative;
   isolation: isolate;
+  overflow: hidden;
   display: grid;
   align-items: center;
   min-height: clamp(30rem, 44.6vw, 50.5rem);
   padding-block: clamp(3rem, 5.4vw, 6rem) clamp(5rem, 8vw, 9rem);
-  background: linear-gradient(104deg, #f1f8ff, #daedff 52%, #a8cdef);
+  background: linear-gradient(106deg, #f7fbff 4%, #e8f4ff 45%, #cbe7ff 85%, #deefff);
 }
-.welcome-orbit, .welcome-orbit img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+.welcome-hero .brand-dial {
+  top: 49%;
+  left: calc(50% + var(--art) * .235);
+  width: calc(var(--art) * .625);
+  transform: translate(-50%, -50%);
 }
-.welcome-orbit {
-  z-index: -1;
-  overflow: hidden;
-  margin: auto;
-  max-width: 112rem;
-  pointer-events: none;
-}
-.welcome-hero::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  z-index: -1;
-  background: linear-gradient(95deg, rgb(249 252 255 / 67%), transparent 56%);
-}
-.welcome-orbit img { object-fit: cover; object-position: 66% 46%; }
 .welcome-copy {
   width: var(--inner);
   margin-inline: auto;
@@ -118,14 +103,14 @@
 /* 让示例卡贴在计时环左下方，留出盾牌和下方入口的位置。 */
 .welcome-demo {
   position: absolute;
-  left: calc(50% + var(--art) * .06);
-  top: 69%;
+  left: calc(50% + var(--art) * .043);
+  top: 71%;
   transform: translate(-50%, -50%);
   font-size: clamp(.77rem, 1.11vw, 1.24rem);
   padding: 1.16em 1.44em 1.3em;
   border-radius: 1.32em;
   border: 1px solid #fff;
-  background: linear-gradient(125deg, #fff, rgb(249 253 255 / 93%));
+  background: linear-gradient(125deg, #fff, #f7fbff);
   box-shadow: 0 2px 5px rgb(23 74 172 / 6%), 0 1.2em 3em -.8em rgb(7 55 156 / 24%);
   user-select: none;
 }
@@ -392,23 +377,13 @@
 }
 .guide-success { color: var(--app-success); }
 
-[data-bs-theme="dark"] .welcome-hero { background: #0e1d38; }
-[data-bs-theme="dark"] .welcome-hero::after { background: linear-gradient(95deg, #0d1d37, transparent 56%); }
-[data-bs-theme="dark"] .welcome-orbit img { filter: invert(.91) hue-rotate(180deg) saturate(1.15); }
+[data-bs-theme="dark"] .welcome-hero {
+  background: linear-gradient(105deg, #101f39, #091832 40%, #020c26 72%, #04112c);
+}
 [data-bs-theme="dark"] .welcome-demo {
   background: linear-gradient(120deg, #1e3355, #13233f);
   border-color: #416492;
   box-shadow: 0 .5em 3em rgb(0 0 0 / 35%);
-}
-@media (min-width: 112rem) {
-  /* 环形表盘保持原始比例，两侧用同色光晕延展，避免放大后切掉表盘。 */
-  .welcome-hero { background: radial-gradient(ellipse 74% 110% at 74% 80%, #d8f1ff, transparent 76%), linear-gradient(110deg, #eff6ff 12%, #d7e9ff 58%, #a4c9f1); }
-  [data-bs-theme="dark"] .welcome-hero { background: linear-gradient(104deg, #0a1221, #14223c 60%, #183c68); }
-  .welcome-orbit {
-    --side-fade: linear-gradient(90deg, transparent, #000 14%, #000 88%, transparent);
-    -webkit-mask-image: var(--side-fade);
-    mask-image: var(--side-fade);
-  }
 }
 @media (min-width: 769px) {
   .landing .app-navbar-shell { display: grid; }
@@ -432,7 +407,7 @@
   .welcome h1, .welcome .welcome-tagline { font-size: 4.35vw; }
   .welcome .welcome-intro { font-size: max(.845rem, 1.64vw); }
   .welcome .welcome-actions .btn { min-width: 7.35em; }
-  .welcome-demo { left: 57%; top: 72%; }
+  .welcome-demo { left: 56%; top: 75%; }
   .welcome-link { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; }
   .welcome-link > div { display: contents; }
   .welcome-link h2 { font-size: 1.04rem; }
@@ -449,11 +424,10 @@
   .welcome-hero {
     padding-block: 2rem calc(var(--art) * .82 + 2.8rem);
     padding-block: clamp(1.7rem, 4.3svh, 2.8rem) calc(var(--art) * .82 + 2.8rem);
-    background: radial-gradient(ellipse 88% 65% at 78% 74%, #add2f8, transparent), linear-gradient(#f6fbff, #e0efff 65%, #f0f7ff);
+    background: linear-gradient(#f6fbff, #d6edff 80%, #e8f4ff);
     text-align: center;
   }
-  .welcome-hero::after { display: none; }
-  [data-bs-theme="dark"] .welcome-hero { background: radial-gradient(ellipse 85% 65% at 67% 74%, #204677, #0e1d38); }
+  [data-bs-theme="dark"] .welcome-hero { background: linear-gradient(#0e1d37, #020c26 74%, #0b1931); }
   .welcome .welcome-copy > * { margin-inline: auto; }
   .welcome-kicker { font-size: .8rem; }
   .welcome h1, .welcome .welcome-tagline { font-size: min(9.35vw, 3rem); }
@@ -461,13 +435,12 @@
   .welcome .welcome-intro { font-size: clamp(.9rem, 4.05vw, 1.08rem); line-height: 1.75; margin-top: .95em; }
   .welcome-actions { gap: .65rem; margin-top: 1.35rem; }
   .landing .welcome-actions .btn { min-width: min(38vw, 10rem); padding-inline: .5rem; min-height: 46px; }
-  .welcome-orbit {
-    inset: auto 0 2.6rem;
-    width: var(--art);
-    height: calc(var(--art) * .833);
-    --art-fade: linear-gradient(transparent, rgb(0 0 0 / 75%) 10%, black 20%, black 76%, transparent);
-    -webkit-mask-image: var(--art-fade);
-    mask-image: var(--art-fade);
+  .welcome-hero .brand-dial {
+    top: auto;
+    left: 50%;
+    bottom: calc(var(--art) * .1 + 2.8rem);
+    width: calc(var(--art) * 1.08);
+    transform: translateX(-50%);
   }
   .welcome-demo { top: auto; bottom: calc(var(--art) * .12 + 2.18rem); left: 50%; transform: translate(-50%, 50%); font-size: clamp(.81rem, calc(var(--art) * .035), .98rem); padding: .92em 1.25em; }
   .welcome-links { grid-auto-flow: row; margin-top: -.85rem; gap: .7rem; }
@@ -481,18 +454,11 @@
   .guide-stage { font-size: clamp(.78rem, 3.55vw, .94rem); padding-block: 2.9rem 1.85rem; }
   .guide-caption { top: .85rem; left: 1.1rem; font-size: .75rem; }
 }
-@media (min-width: 501px) and (max-width: 760px) {
-  .welcome-orbit img {
-    -webkit-mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
-    mask-image: linear-gradient(90deg, transparent, black 14%, black 86%, transparent);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   .landing .btn, .welcome-link, .welcome-link i:last-child { transition: none; }
   .welcome-link:is(:hover, :focus-visible) i:last-child { transform: none; }
 }
 @media (forced-colors: active) {
-  .welcome-orbit { display: none; }
   .welcome-hero { min-height: 0; padding-block: 2.35rem 4.5rem; }
   .welcome-demo { position: static; transform: none; margin: 2rem auto 0; border-color: CanvasText; }
   .guide-window, .welcome-link { border-color: CanvasText; }

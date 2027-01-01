@@ -1,0 +1,23 @@
+{% load static %}
+{# 首页与访客账号页共用。先按已生效的主题选图，再交给浏览器按宽度与像素密度挑选尺寸。 #}
+<span class="brand-dial" aria-hidden="true">
+    <img id="brandDial" alt="" width="1536" height="1024" hidden
+         {% if welcome %}fetchpriority="high"{% else %}loading="lazy"{% endif %}
+         sizes="{{ sizes }}"
+         data-light="{% static 'brand/dial-light-360.webp' %} 360w, {% static 'brand/dial-light-720.webp' %} 720w, {% static 'brand/dial-light-1080.webp' %} 1080w, {% static 'brand/dial-light-1536.webp' %} 1536w"
+         data-dark="{% static 'brand/dial-dark-360.webp' %} 360w, {% static 'brand/dial-dark-720.webp' %} 720w, {% static 'brand/dial-dark-1080.webp' %} 1080w, {% static 'brand/dial-dark-1536.webp' %} 1536w">
+    <noscript><img alt="" width="1080" height="720" src="{% static 'brand/dial-light-1080.webp' %}"></noscript>
+</span>
+<script nonce="{{ csp_nonce }}">
+(() => {
+    const root = document.documentElement;
+    const dial = document.getElementById('brandDial');
+    function syncDial() {
+        const sources = root.dataset.bsTheme === 'dark' ? dial.dataset.dark : dial.dataset.light;
+        if (dial.srcset !== sources) dial.srcset = sources;
+    }
+    syncDial();
+    dial.hidden = false;
+    new MutationObserver(syncDial).observe(root, { attributeFilter: ['data-bs-theme'] });
+})();
+</script>
