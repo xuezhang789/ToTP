@@ -49,7 +49,7 @@ def back_to_list(request, *, keep_position=False):
 @require_POST
 @transaction.atomic
 def preference(request, pk):
-    entry = get_object_or_404(TOTPEntry.objects.for_user(request.user).select_for_update(), pk=pk)
+    entry = get_object_or_404(TOTPEntry.objects.for_user(request.user, by_id=True).select_for_update(), pk=pk)
     rank = request.POST.get("rank", "").strip()
     if rank and (not rank.isascii() or not rank.isdigit() or len(rank) > 5 or not int(rank)):
         return HttpResponseBadRequest("排序序号应在 1 到 99999 之间。")

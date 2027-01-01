@@ -5,7 +5,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
-from totp.models import EntryPreference, Group, Team, TOTPEntry
+from totp.models import EntryPreference, Group, Team, TeamAsset, TOTPEntry
 
 
 class EntryQueryTests(TestCase):
@@ -43,6 +43,40 @@ class EntryQueryTests(TestCase):
             self.assertEqual(list(page), expected[offset:offset + 10])
             self.assertEqual(list(response.context["groups"])[0].entry_count, 85)
             self.assertEqual(sum("totp_entrypreference" in q["sql"] for q in queries), 1)
+
+    def test_refresh_scope_matches_list_and_rechecks_grants(self):
+        selected = TeamAsset.objects.create(team=self.team, name="Restricted", access="selected")
+        membership = self.team.memberships.get(user=self.user)
+        selected.viewers.add(membership)
+        public = TOTPEntry.objects.create(user=self.other, name="Public", team=self.team)
+        private = TOTPEntry.objects.create(user=self.other, name="Private", team=self.team, asset=selected)
+        shared = TOTPEntry.objects.create(user=self.other, name="Shared")
+        shared.shared_teams.add(self.team)
+        hidden = TOTPEntry.objects.create(user=self.other, name="Hidden")
+        # 即使历史数据中出现异常的跨团队共享，也不能绕过资产和团队限制。
+        foreign = Team.objects.create(owner=self.other, name="Other")
+        foreign_entry = TOTPEntry.objects.create(user=self.other, team=foreign, name="Other team")
+        deleted = TOTPEntry.all_objects.create(user=self.other, team=self.team, name="Deleted", is_deleted=True)
+        private.shared_teams.add(self.team)
+        foreign_entry.shared_teams.add(self.team)
+        ids = [public.pk, private.pk, shared.pk, hidden.pk, foreign_entry.pk, deleted.pk]
+
+        def check(expected):
+            for by_id in (False, True):
+                for query in (
+                    TOTPEntry.objects.in_team(self.team, viewer=self.user, by_id=by_id),
+                    TOTPEntry.objects.team_codes(self.user, by_id=by_id),
+                    TOTPEntry.objects.for_user(self.user, by_id=by_id),
+                ):
+                    with self.assertNumQueries(1):
+                        self.assertCountEqual(query.filter(pk__in=ids), expected)
+
+        check([public, private, shared])
+        selected.viewers.clear()
+        shared.shared_teams.clear()
+        check([public])
+        membership.delete()
+        check([])
 
     def test_personal_page_loads_only_shared_ids_and_invalidates_changed_rows(self):
         self.team.memberships.filter(user=self.user).update(role="admin")

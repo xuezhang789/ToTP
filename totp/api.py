@@ -42,6 +42,7 @@ def api_tokens(request):
     remaining = period - (timestamp % period)
 
     space = request.GET.get("space", "")
+    by_id = "ids" in request.GET
     role = ""
     if space.startswith("team:"):
         raw_id = space[5:]
@@ -52,17 +53,17 @@ def api_tokens(request):
         ).values_list("role", flat=True).first()
         if not role:
             return JsonResponse({"items": []}, status=403)
-        queryset = TOTPEntry.objects.in_team(int(raw_id), viewer=request.user)
+        queryset = TOTPEntry.objects.in_team(int(raw_id), viewer=request.user, by_id=by_id)
     elif space == "teams":
-        queryset = TOTPEntry.objects.team_codes(request.user)
+        queryset = TOTPEntry.objects.team_codes(request.user, by_id=by_id)
     elif space == "personal":
         queryset = TOTPEntry.objects.filter(user=request.user, team__isnull=True)
     elif not space:
-        queryset = TOTPEntry.objects.for_user(request.user)
+        queryset = TOTPEntry.objects.for_user(request.user, by_id=by_id)
     else:
         return JsonResponse({"items": []}, status=400)
 
-    if "ids" in request.GET:
+    if by_id:
         ids = set()
         for raw in request.GET["ids"].split(","):
             part = raw.strip()

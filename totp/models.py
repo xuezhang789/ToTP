@@ -322,27 +322,43 @@ class ActiveTOTPEntryManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().filter(is_deleted=False)
 
-    def in_team(self, team, *, viewer):
+    def _team_scope(self, user, *, by_id, team=None):
+        if team is None:
+            teams = TeamMembership.objects.filter(user=user, team__dissolved_at=None).values("team_id")
+            scope = {"team_id__in": teams}
+        else:
+            scope = {"team": team}
+        shared = self.model.shared_teams.through.objects.filter(**scope)
+        if by_id:
+            # 页面刷新只携带当前页主键，直接按 (条目, 团队) 探测，不生成全团队的共享清单。
+            via_share = models.Exists(shared.filter(totpentry_id=models.OuterRef("pk")))
+            return (Q(**scope) & _asset_scope(user)) | (Q(team__isnull=True) & Q(via_share))
+        if team is not None:
+            # 单个团队可以直接按 team_id 定位，整页共用同一组可见资产。
+            visible = TeamAsset.objects.visible_to(user).filter(team=team)
+            asset_scope = Q(asset__isnull=True) | Q(asset_id__in=visible.values("pk"))
+            return (Q(team=team) & asset_scope) | Q(team__isnull=True, pk__in=shared.values("totpentry_id"))
+
+        # 跨团队先用两个外键索引读取候选 ID，避免 OR 导致全站扫描。IN 自然去重，外层仍过滤
+        # 已删除项，并对所有团队自有项复核团队和资产范围，即使存在异常的共享关系。
+        owned = self.model.all_objects.filter(**scope).values("pk")
+        candidates = owned.union(shared.values("totpentry_id"), all=True)
+        return Q(pk__in=candidates) & (Q(team__isnull=True) | (Q(**scope) & _asset_scope(user)))
+
+    def in_team(self, team, *, viewer, by_id=False):
         """读取时同时检查成员资格，覆盖团队密钥和共享来的个人密钥。"""
         membership = TeamMembership.objects.filter(team=team, user=viewer, team__dissolved_at__isnull=True)
-        shared_ids = self.model.shared_teams.through.objects.filter(team=team).values("totpentry_id")
         return self.get_queryset().filter(
             models.Exists(membership),
-            (Q(team=team) & _asset_scope(viewer)) | Q(team__isnull=True, pk__in=shared_ids),
+            self._team_scope(viewer, team=team, by_id=by_id),
         )
 
-    def _team_scope(self, user):
-        # 子查询避免一条密钥共享给多个团队时放大列表、分页计数和验证码查询。
-        teams = TeamMembership.objects.filter(user=user, team__dissolved_at__isnull=True).values("team_id")
-        shared_ids = self.model.shared_teams.through.objects.filter(team_id__in=teams).values("totpentry_id")
-        return (Q(team_id__in=teams) & _asset_scope(user)) | Q(team__isnull=True, pk__in=shared_ids)
+    def team_codes(self, user, *, by_id=False):
+        return self.get_queryset().filter(self._team_scope(user, by_id=by_id))
 
-    def team_codes(self, user):
-        return self.get_queryset().filter(self._team_scope(user))
-
-    def for_user(self, user):
+    def for_user(self, user, *, by_id=False):
         """返回本人拥有或经团队授权使用的验证码。"""
-        return self.get_queryset().filter(Q(team__isnull=True, user=user) | self._team_scope(user))
+        return self.get_queryset().filter(Q(team__isnull=True, user=user) | self._team_scope(user, by_id=by_id))
 
 
 class AllTOTPEntryManager(models.Manager):
