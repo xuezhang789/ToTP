@@ -26,6 +26,7 @@ db.sqlite3.backup*
 *.backup
 *.sql
 *.sql.gz
+*.zip
 __pycache__/
 *.pyc
 .idea/
