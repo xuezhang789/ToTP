@@ -15,6 +15,8 @@ class AuthAudit(models.Model):
         PASSWORD = "password", "密码"
         GOOGLE = "google", "Google"
         SESSION = "session", "会话"
+        PASSKEY = "passkey", "通行密钥"
+        RECOVERY = "recovery", "恢复码"
 
     class Status(models.TextChoices):
         SUCCESS = "success", "成功"
@@ -96,3 +98,27 @@ class WorkspacePrivacy(models.Model):
     mask_codes = models.BooleanField(default=False)
     idle_minutes = models.PositiveSmallIntegerField(default=0)
     configured_at = models.DateTimeField(default=timezone.now)
+
+
+class Passkey(models.Model):
+    """仅保存验证所需的公钥和标识，私钥由用户的认证器保管。"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="passkeys")
+    name = models.CharField(max_length=60)
+    rp_id = models.CharField(max_length=253)
+    user_handle = models.BinaryField(max_length=32)
+    credential_id = models.CharField(max_length=1400, unique=True)
+    public_key = models.BinaryField()
+    sign_count = models.PositiveBigIntegerField()
+    created_at = models.DateTimeField(default=timezone.now)
+    last_used_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+
+class RecoveryCode(models.Model):
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="recovery_codes")
+    digest = models.CharField(max_length=64, unique=True)
+    generation = models.CharField(max_length=64)
+    created_at = models.DateTimeField(default=timezone.now)

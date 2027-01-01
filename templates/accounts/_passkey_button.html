@@ -1,0 +1,26 @@
+{% load static %}
+<div data-passkey="{{ mode }}" data-next="{{ next|default:'/' }}" data-csrf="{{ csrf_token }}"
+     data-start="{% url 'accounts:passkey_ceremony' mode 'start' %}"
+     data-finish="{% url 'accounts:passkey_ceremony' mode 'finish' %}">
+    {% if mode == 'register' %}
+        <form class="auth-form-stack" method="post">
+            {% csrf_token %}
+            <div class="auth-field-wrap">
+                <label for="passkeyName" class="form-label">通行密钥名称</label>
+                <input id="passkeyName" class="form-control" required maxlength="60" autocomplete="off"
+                       aria-describedby="passkeyHelp" placeholder="例如 我的手机">
+            </div>
+            <button type="submit" id="passkeyRegister" class="btn btn-primary"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加通行密钥</button>
+        </form>
+    {% else %}
+        <button type="button" {% if mode == 'login' %}id="passkeyLogin" aria-label="使用通行密钥登录" class="btn btn-outline-secondary w-100"{% else %}id="passkeyReauth" class="btn btn-outline-primary w-100"{% endif %}>
+            <i class="bi bi-fingerprint" aria-hidden="true"></i>
+            {% if mode == 'login' %}通行密钥{% else %}使用通行密钥确认身份{% endif %}
+        </button>
+    {% endif %}
+    <p data-passkey-error role="alert" class="text-danger small mt-2 mb-0" hidden></p>
+    {% if mode == 'register' %}
+        <a data-passkey-retry hidden href="{% url 'accounts:reauth' %}?next={% url 'accounts:passkeys' %}">重新确认身份</a>
+    {% endif %}
+</div>
+<script defer src="{% static 'js/passkeys.js' %}"></script>

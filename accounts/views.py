@@ -48,6 +48,7 @@ from .forms import (
 from .models import AuthAudit, GoogleIdentity
 
 User = get_user_model()
+_PASSWORD_NOTICE = "原恢复码已失效，已登记的通行密钥和 Google 绑定不变。请检查登录方式并按需重新生成恢复码。"
 _DELETE_TARGET = re.compile(r"trash-[0-9]{1,19}|purge-[0-9]{1,19}(?:,[0-9]{1,19}){0,14}")
 
 
@@ -76,7 +77,7 @@ def _link_target(user, action="link", email=""):
 
 def _finish_google_change(request, user, action):
     # 已核验本地密码，当前设备继续使用密码会话，其他旧 Google 会话由中间件拦截。
-    for field in ("google_sub", "google_bound", "google_login_at", "reauth_at"):
+    for field in ("google_sub", "google_bound", "google_login_at", "google_reauth_at", "reauth_at"):
         request.session.pop(field, None)
     request.session.cycle_key()
     auth_service.audit_auth_event(
@@ -157,7 +158,7 @@ def _next_url(request, fallback="/"):
             for key, _ in parse_qsl(parts.query)
         ):
             return fallback
-        excluded = {reverse(f"accounts:{name}") for name in ("login", "signup", "logout")}
+        excluded = {reverse(f"accounts:{name}") for name in ("login", "signup", "logout", "recovery_login")}
         if path.startswith("/") and path.rstrip("/") + "/" not in excluded:
             return nxt
     return fallback
@@ -361,7 +362,7 @@ class ResetPasswordConfirm(PasswordResetConfirmView):
             return self.render_to_response(self.get_context_data())
         if self.request.user.is_authenticated and self.request.user.pk == self.user.pk:
             logout(self.request)
-        messages.success(self.request, "密码已重置，请使用新密码登录。")
+        messages.success(self.request, "密码已重置，请使用新密码登录。" + _PASSWORD_NOTICE)
         return response
 
 
@@ -402,12 +403,30 @@ def reauth_view(request):
     if action is None and not linking and not target:
         # 取消复验时只恢复列表筛选，避免再次触发导入、分享等操作。
         destination = urlsplit(nxt)
+        context["first_password"] = (
+            not has_password and destination.path == reverse("accounts:profile") and destination.fragment == "password"
+        )
+        if not context["first_password"]:
+            host = urlsplit("//" + request.get_host()).hostname
+            context["can_confirm_passkey"] = request.user.passkeys.filter(rp_id=host).exists()
         if destination.path in {reverse("dashboard"), reverse("totp:list")}:
             filters = [
                 (key, value) for key, value in parse_qsl(destination.query)
                 if key in {"space", "group", "asset", "q", "page"}
             ]
             context["return_to_list"] = destination.path + ("?" + urlencode(filters) if filters else "")
+        elif destination.path == reverse("accounts:passkeys"):
+            # 通行密钥列表本身需要复验，取消时返回设置，避免循环跳转。
+            context.update(heading="管理通行密钥前确认身份", settings_return=reverse("accounts:profile") + "#security",
+                           settings_label="返回账号设置")
+        elif destination.path == reverse("accounts:recovery"):
+            context.update(heading="管理恢复码前确认身份", settings_return=reverse("accounts:recovery"),
+                           settings_label="返回一次性恢复码")
+        elif destination.path == reverse("totp:backup_center"):
+            context.update(heading="备份操作前确认身份", settings_return=reverse("totp:backup_center") + "#verification",
+                           settings_label="返回备份与恢复中心")
+        elif destination.path == reverse("totp:trash"):
+            context.update(heading="恢复密钥前确认身份", settings_return=nxt, settings_label="返回回收站")
     if action is not None:
         if action not in {"replace", "unlink"} or linking or target:
             return _json({"ok": False, "error": "invalid_target"}, 400)
@@ -566,10 +585,11 @@ def profile_view(request):
     key = _reauth_rate_limit_key(request)
     now_ts = timezone.now().timestamp()
     bound_sub = _bound_sub(user)
+    # 首次设密只接受近期 Google 登录或 Google 复验。通行密钥的通用复验不刷新此期限。
     needs_google = not password_requires_old and not (
         bound_sub and bound_sub == request.session.get("google_sub") and any(
             isinstance(ts, (int, float)) and 0 <= now_ts - ts <= 300
-            for ts in (request.session.get("reauth_at"), request.session.get("google_login_at"))
+            for ts in (request.session.get("google_reauth_at"), request.session.get("google_login_at"))
         )
     )
 
@@ -593,7 +613,7 @@ def profile_view(request):
                     request.session["google_bound"] = binding["binding_version"]
                 request.session.pop("reauth_at", None)
                 auth_service.reset_rate_limit(key)
-                messages.success(request, "密码已更新，其他设备需要重新登录。")
+                messages.success(request, "密码已更新，其他设备需要重新登录。" + _PASSWORD_NOTICE)
                 return redirect("accounts:profile")
     elif editing_profile:
         changing_email = form.is_valid() and "email" in form.changed_data
@@ -634,7 +654,7 @@ def profile_view(request):
         user.email = original_email
 
     now = timezone.now()
-    security_alerts: list[str] = []
+    security_alerts: list[dict[str, str]] = []
     entry_qs = TOTPEntry.objects.for_user(user)
     stale_cutoff = now - timedelta(days=90)
     entry_counts = entry_qs.aggregate(
@@ -646,21 +666,38 @@ def profile_view(request):
     personal_entries = entry_counts.get("personal_entries") or 0
     team_entries = total_entries - personal_entries
     active_links = (
-        OneTimeLink.active.filter(created_by=user)
-        .filter(
-            Q(entry__team__isnull=True, entry__user=user)
-            | Q(entry__team__isnull=False, entry__team__memberships__user=user)
-        )
-        .distinct()
+        OneTimeLink.active.filter(created_by=user, entry__in=TOTPEntry.all_objects.for_user(user))
         .count()
     )
     if active_links:
-        security_alerts.append(f"有 {active_links} 条一次性访问链接仍有效，请撤销不再使用的链接。")
+        security_alerts.append({
+            "message": f"有 {active_links} 条一次性访问链接仍有效，请撤销不再使用的链接。",
+            "route": "totp:one_time_audit", "action": "管理链接",
+        })
     stale_entries = entry_counts.get("stale_entries") or 0
     if stale_entries:
-        security_alerts.append(f"{stale_entries} 条密钥已创建超过 90 天，请确认是否仍在使用。")
+        security_alerts.append({
+            "message": f"{stale_entries} 条密钥已创建超过 90 天，请确认是否仍在使用。",
+            "route": "dashboard", "action": "查看密钥",
+        })
     if personal_entries == 0 and team_entries == 0:
-        security_alerts.append("添加密钥后，建议定期进行加密备份。")
+        security_alerts.append({
+            "message": "添加密钥后，建议定期进行加密备份。",
+            "route": "dashboard", "action": "前往验证码",
+        })
+
+    if personal_entries:
+        receipt = user.backup_receipts.only("generated_at", "skipped", "verified_at").first()
+        if not receipt or receipt.generated_at < now - timedelta(days=30):
+            security_alerts.append({
+                "message": "近 30 天没有生成个人加密备份的记录。",
+                "route": "totp:backup_center", "action": "去备份",
+            })
+        elif receipt.skipped or not receipt.verified_at:
+            security_alerts.append({
+                "message": "最近的加密备份有跳过项或尚未验证，请检查备份文件。",
+                "route": "totp:backup_center", "action": "检查备份",
+            })
 
     security_summary = {
         "total_entries": total_entries,
@@ -913,6 +950,7 @@ def _confirm_google(request, data, subject, email, nonce, key, fail):
 
     if not auth_service.complete_reauth(request, user, method=AuthAudit.Method.GOOGLE, identifier=email):
         return _json({"ok": False, "error": "account_disabled"}, 403)
+    request.session["google_reauth_at"] = request.session["reauth_at"]
     return _json({"ok": True, "next": _next_url(request)})
 
 

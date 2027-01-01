@@ -1,0 +1,9 @@
+<ol class="reset-progress" aria-label="找回密码进度">
+    <li {% if step == 1 %}aria-current="step"{% else %}class="complete"{% endif %}>
+        {% if step > 1 %}<i class="bi bi-check-lg" aria-hidden="true"></i>{% else %}<span>1</span>{% endif %}填写邮箱
+    </li>
+    <li {% if step == 2 %}aria-current="step"{% elif step > 2 %}class="complete"{% endif %}>
+        {% if step > 2 %}<i class="bi bi-check-lg" aria-hidden="true"></i>{% else %}<span>2</span>{% endif %}查收邮件
+    </li>
+    <li{% if step == 3 %} aria-current="step"{% endif %}><span>3</span>设置密码</li>
+</ol>

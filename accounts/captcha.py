@@ -22,7 +22,7 @@ from .auth_service import database_retry_after
 from .models import CaptchaState
 
 logger = logging.getLogger(__name__)
-SCENES = {"login", "signup", "password_reset", "google"}
+SCENES = {"recovery_login", "login", "signup", "password_reset", "google"}
 TOKEN = re.compile(r"[a-f0-9]{48}")
 TICKET_TTL = 45
 PADDING = 6  # 原图宽度调整为 360，沿用 5/300 的相对容差。

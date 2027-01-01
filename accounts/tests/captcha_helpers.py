@@ -19,7 +19,7 @@ class VerifiedClient(Client):
     """让既有业务测试在提交前走一遍真实的出题、校验和消费流程。"""
 
     def post(self, path, data=None, **kwargs):
-        scene = next((name for name in ("login", "signup", "password_reset", "google_onetap")
+        scene = next((name for name in ("login", "signup", "password_reset", "google_onetap", "recovery_login")
                       if urlsplit(path).path == reverse("accounts:" + name)), None)
         if scene:
             if scene == "google_onetap":

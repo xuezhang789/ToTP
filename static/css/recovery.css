@@ -1,0 +1,33 @@
+.recovery-sheet { container-type: inline-size; }
+#recoveryCodes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  gap: .75rem;
+  text-align: center;
+}
+#recoveryCodes li {
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-md);
+  padding: .7rem .25rem;
+}
+#recoveryCodes code {
+  display: block;
+  font: 500 clamp(.68rem, 4.25cqi, 1rem)/1.5 ui-monospace, Menlo, Consolas, monospace;
+  color: var(--app-text-color);
+  user-select: all;
+}
+@container (width < 47rem) {
+  #recoveryCodes { grid-template-columns: minmax(0, 1fr); gap: .5rem; }
+}
+@media print {
+  body:has(.recovery-sheet) { background: white; color: black; }
+  body:has(.recovery-sheet) > :not(main), .app-main > :not(.settings-workspace),
+  .settings-workspace > .account-header, .recovery-sheet .settings-actions, .recovery-sheet i { display: none !important; }
+  .recovery-sheet { background: white; border: 0; break-inside: avoid; padding: 0; }
+  #recoveryCodes { grid-template-columns: minmax(0, 1fr); }
+  #recoveryCodes li { background: white; border-bottom: 1px dashed #999; }
+  #recoveryCodes code, .recovery-sheet .settings-note { color: black; }
+}

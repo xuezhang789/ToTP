@@ -1,0 +1,36 @@
+{% extends 'accounts/_access_shell.html' %}
+{% load static %}
+{% block title %}恢复登录{% endblock %}
+{% block access_head %}<link rel="stylesheet" href="{% static 'css/captcha.css' %}">{% endblock %}
+{% block access_icon %}bi-key{% endblock %}
+{% block heading %}恢复登录{% endblock %}
+{% block panel %}
+<p class="access-note" id="recoveryHint">输入本站用户名和一枚未使用的恢复码。登录成功后，这枚恢复码将失效。</p>
+<form method="post" action="{% url 'accounts:recovery_login' %}" class="auth-form-stack" data-captcha="recovery_login">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ next }}">
+    <div class="auth-field-wrap">
+        <label class="form-label" for="recoveryUsername">用户名</label>
+        <div class="access-input">
+            <i class="bi bi-person" aria-hidden="true"></i>
+            <input id="recoveryUsername" class="form-control" name="username" value="{{ username_value|default:'' }}"
+                   placeholder="请输入用户名" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required maxlength="150">
+        </div>
+    </div>
+    <div class="auth-field-wrap">
+        <label class="form-label" for="recoveryCode">一次性恢复码</label>
+        <div class="access-input">
+            <i class="bi bi-key" aria-hidden="true"></i>
+            <input id="recoveryCode" class="form-control" name="code" type="password" autocomplete="off" enterkeyhint="go"
+                   placeholder="输入或粘贴恢复码" aria-describedby="recoveryHint" required maxlength="64">
+            {% include 'accounts/_password_toggle.html' with field_id='recoveryCode' toggle_label='恢复码' only %}
+        </div>
+    </div>
+    <button class="btn btn-primary auth-submit-btn" type="submit" data-loading-label="正在登录…">使用恢复码登录</button>
+</form>
+{% endblock %}
+{% block switch %}
+    {% url 'accounts:profile' as profile %}
+    <a href="{% url 'accounts:login' %}{% if next and next != profile %}?next={{ next|urlencode }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>
+{% endblock %}
+{% block scripts %}{% include 'accounts/_captcha.html' %}{{ block.super }}{% endblock %}

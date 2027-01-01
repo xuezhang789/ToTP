@@ -1,0 +1,53 @@
+{% extends 'accounts/_settings_page.html' %}
+{% load static %}
+{% block title %}通行密钥与恢复码{% endblock %}
+{% block section_styles %}<link rel="stylesheet" href="{% static 'css/devices.css' %}">{% endblock %}
+{% block settings %}
+{% include 'accounts/_settings_header.html' with title='通行密钥与恢复码' %}
+<div class="settings-grid">
+    <section class="account-panel" aria-labelledby="passkeyTitle">
+        <h2 id="passkeyTitle"><i class="bi bi-fingerprint" aria-hidden="true"></i>通行密钥 <span class="account-count">{{ keys|length }}</span></h2>
+        <p class="settings-note" id="passkeyHelp">新通行密钥仅用于 <strong>{{ rp_id }}</strong>，其他域名需单独添加。指纹、面容和 PIN 均由设备验证。</p>
+        {% include 'accounts/_passkey_button.html' with mode='register' %}
+        <ul class="settings-list{% if keys %} settings-divider{% endif %}">
+        {% for key in keys %}
+            <li class="settings-row passkey-row">
+                <i class="bi bi-key" aria-hidden="true"></i>
+                <div>
+                    <div class="settings-inline">
+                        <strong>{{ key.name }}</strong>
+                        {% if key.rp_id != rp_id %}<span class="account-state">其他域名</span>{% endif %}
+                    </div>
+                    <small>{{ key.rp_id }} · 添加于 {{ key.created_at|date:"Y-m-d" }}</small>
+                    <small>最近使用 {{ key.last_used_at|date:"Y-m-d H:i"|default:"尚未使用" }}</small>
+                </div>
+                <form method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="key" value="{{ key.pk }}">
+                    <input type="hidden" name="action" value="remove">
+                    <button class="btn btn-outline-danger" type="submit" aria-label="移除 {{ key.name }}"
+                            data-confirm="移除通行密钥？" data-confirm-hint="此操作会停用 {{ key.name }}，请确保保留其他登录方式。"
+                            data-confirm-ok="移除">移除</button>
+                </form>
+                <details class="settings-more">
+                    <summary aria-label="重命名 {{ key.name }}">重命名</summary>
+                    <form method="post" class="rename-passkey">
+                        {% csrf_token %}
+                        <input type="hidden" name="key" value="{{ key.pk }}">
+                        <input class="form-control" name="name" aria-label="新名称" value="{{ key.name }}" maxlength="60" required>
+                        <button class="btn btn-outline-primary" name="action" value="rename">保存</button>
+                    </form>
+                </details>
+            </li>
+        {% empty %}
+            <li class="settings-empty">
+                <i class="bi bi-key" aria-hidden="true"></i>
+                <strong>尚未添加通行密钥</strong>
+                你可以为手机和备用设备分别添加通行密钥。
+            </li>
+        {% endfor %}
+        </ul>
+    </section>
+    {% include 'accounts/_recovery_settings.html' %}
+</div>
+{% endblock %}

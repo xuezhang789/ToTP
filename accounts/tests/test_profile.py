@@ -28,6 +28,19 @@ class ProfileViewTests(TestCase):
         self.assertEqual(response.status_code, 302)
         self.assertIn("/auth/login/", response.url)
 
+    def test_confirmation_can_return_to_the_original_settings_section(self):
+        self.client.force_login(self.user)
+        for name, target, label in (
+            ("accounts:passkeys", reverse("accounts:profile") + "#security", "返回账号设置"),
+            ("accounts:recovery", reverse("accounts:recovery"), "返回一次性恢复码"),
+            ("totp:backup_center", reverse("totp:backup_center") + "#verification", "返回备份与恢复中心"),
+        ):
+            with self.subTest(name=name):
+                response = self.client.get(reverse("accounts:reauth"), {"next": reverse(name)})
+                self.assertEqual(response.context["next"], reverse(name))
+                self.assertContains(response, f'href="{target}"')
+                self.assertContains(response, label)
+
     def test_update_profile_success(self):
         self.client.force_login(self.user)
         payload = {
@@ -111,8 +124,13 @@ class ProfileViewTests(TestCase):
         response = self.client.get(reverse("accounts:profile"))
         self.assertEqual(response.status_code, 200)
         alerts = response.context["security_alerts"]
-        self.assertTrue(any("一次性访问链接" in alert for alert in alerts))
-        self.assertTrue(any("90 天" in alert for alert in alerts))
+        self.assertContains(response, "一次性访问链接")
+        self.assertContains(response, "90 天")
+        self.assertEqual(
+            [alert["route"] for alert in alerts], ["totp:one_time_audit", "dashboard", "totp:backup_center"]
+        )
+        for alert in alerts:
+            self.assertContains(response, f'<a href="{reverse(alert["route"])}">{alert["action"]}</a>', html=True)
         summary = response.context["security_summary"]
         self.assertEqual(summary["total_entries"], 1)
         self.assertEqual(summary["active_links"], 1)

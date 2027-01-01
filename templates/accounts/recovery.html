@@ -1,0 +1,62 @@
+{% extends 'accounts/_settings_page.html' %}
+{% load static %}
+{% block title %}一次性恢复码{% endblock %}
+{% block section_styles %}<link rel="stylesheet" href="{% static 'css/recovery.css' %}">{% endblock %}
+{% block settings %}
+{% include 'accounts/_settings_header.html' with title='一次性恢复码' %}
+{% if codes %}
+<section class="account-panel recovery-sheet" aria-labelledby="issuedTitle">
+    <h2 id="issuedTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i>请立即保存这 {{ codes|length }} 枚恢复码</h2>
+    <p class="settings-note">本页仅显示一次。请抄写或打印后单独保管，每枚恢复码只能使用一次。</p>
+    <ul id="recoveryCodes" aria-label="一次性恢复码">
+        {% for item in codes %}<li><code>{{ item }}</code></li>{% endfor %}
+    </ul>
+    <div class="settings-actions">
+        <button class="btn btn-outline-primary" type="button" id="printRecovery"><i class="bi bi-printer" aria-hidden="true"></i>打印恢复码</button>
+        <a class="btn btn-primary" href="{% url 'accounts:recovery' %}">已保存，关闭</a>
+    </div>
+</section>
+<script nonce="{{ csp_nonce }}">
+    document.getElementById('printRecovery').addEventListener('click', () => window.print());
+    window.addEventListener('pagehide', () => document.getElementById('recoveryCodes')?.replaceChildren());
+</script>
+{% else %}
+<div class="settings-grid">
+    <section class="account-panel" aria-labelledby="availableTitle">
+        <div class="account-header">
+            <h2 id="availableTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i>可用恢复码</h2>
+            <span class="account-state{% if remaining %} is-on{% endif %}">剩余 {{ remaining }} 枚</span>
+        </div>
+        {% if remaining %}
+        <p class="settings-note">恢复码只在生成时显示。若已遗失，请重新生成一组，之前的恢复码会立即失效。</p>
+        {% else %}
+        <p class="settings-note">目前没有可用的恢复码。你可以生成一组 8 枚恢复码，作为无法使用登录设备时的备用登录方式。</p>
+        {% endif %}
+        {% if recent %}
+        <form method="post" class="settings-actions">
+            {% csrf_token %}
+            <input type="hidden" name="nonce" value="{{ nonce }}">
+            <button class="btn btn-primary" type="submit" name="action" value="generate"
+                    {% if remaining %}data-confirm="重新生成恢复码？" data-confirm-hint="所有旧恢复码将立即失效。请保存新生成的 8 枚恢复码。" data-confirm-ok="重新生成"{% endif %}>{% if remaining %}重新{% endif %}生成恢复码</button>
+            {% if remaining %}
+            <button class="btn btn-outline-danger" type="submit" name="action" value="revoke" data-confirm="停用全部恢复码？"
+                    data-confirm-hint="现有恢复码将无法用于登录。请确保仍可使用其他登录方式。" data-confirm-ok="全部停用">全部停用</button>
+            {% endif %}
+        </form>
+        {% else %}
+        <div class="settings-actions">
+            <a class="btn btn-primary" href="{% url 'accounts:reauth' %}?next={{ request.path|urlencode }}">确认身份后管理</a>
+        </div>
+        {% endif %}
+    </section>
+    <section class="account-panel" aria-labelledby="recoveryHelp">
+        <h2 id="recoveryHelp"><i class="bi bi-info-circle" aria-hidden="true"></i>使用与保管</h2>
+        <ul class="settings-hints">
+            <li>在登录页选择「使用一次性恢复码」，输入用户名和一枚未使用的恢复码。</li>
+            <li>每枚仅可使用一次。请单独保管，不要与他人分享。</li>
+            <li>修改或重置密码、重新生成恢复码后，旧码全部失效。</li>
+        </ul>
+    </section>
+</div>
+{% endif %}
+{% endblock %}

@@ -10,3 +10,5 @@ go-captcha-py==0.1.0
 # Google 登录和身份确认。google.auth.transport.requests 需要 requests。
 google-auth==2.40.3
 requests==2.33.0
+# WebAuthn 通行密钥注册与签名验证。
+webauthn==3.1.0

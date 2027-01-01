@@ -1,9 +1,16 @@
 {% extends 'accounts/_access.html' %}
 {% block title %}登录{% endblock %}
+{% block access_icon %}bi-box-arrow-in-right{% endblock %}
 {% block heading %}登录{% endblock %}
 {% block endpoint %}{% url 'accounts:login' %}{% endblock %}
 {% block fields %}
-{% if binding_login %}<p class="access-note">请用本站密码登录，再在账号设置中选择“绑定 Google 账号”。</p>{% endif %}
+{% url 'totp:teams' as teams_url %}
+{% url 'totp:list' as personal_url %}
+{% if binding_login %}
+<p class="access-note">请用本站密码登录，再在账号设置中选择“绑定 Google 账号”。</p>
+{% elif next == teams_url or next == personal_url %}
+<p class="access-note">登录后将进入{% if next == teams_url %}团队空间{% else %}个人空间{% endif %}。</p>
+{% endif %}
 <div class="auth-field-wrap">
     <label class="form-label" for="loginUsername">用户名或邮箱</label>
     <div class="access-input">
@@ -13,7 +20,7 @@
     </div>
 </div>
 <div class="auth-field-wrap">
-    <div class="d-flex justify-content-between align-items-center">
+    <div class="access-label-row">
         <label class="form-label" for="loginPassword">密码</label>
         <a class="small" href="{% url 'accounts:password_reset' %}">忘记密码？</a>
     </div>
@@ -25,6 +32,18 @@
     </div>
 </div>
 <button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在登录…">登录</button>
+{% endblock %}
+{% block alternatives %}
+{% if not binding_login %}
+    <div class="auth-divider">其他登录方式</div>
+    <div class="access-methods">
+        {% include 'accounts/_passkey_button.html' with mode='login' %}
+        <a class="btn btn-outline-secondary" aria-label="使用一次性恢复码" href="{% url 'accounts:recovery_login' %}{% if next and next != '/' %}?next={{ next|urlencode }}{% endif %}">
+            <i class="bi bi-key" aria-hidden="true"></i>恢复码
+        </a>
+    </div>
+    {% if GOOGLE_CLIENT_ID %}{% include 'accounts/_google.html' %}{% endif %}
+{% endif %}
 {% endblock %}
 {% block switch %}
 {% if binding_login %}

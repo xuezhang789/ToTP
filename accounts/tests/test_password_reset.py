@@ -52,6 +52,8 @@ class PasswordResetTests(TestCase):
         self.assertTrue(mismatch.context["form"].errors)
         success = self.client.post(first.url, self.new, follow=True)
         self.assertContains(success, "密码已重置")
+        self.assertContains(success, "原恢复码已失效")
+        self.assertContains(success, "已登记的通行密钥和 Google 绑定不变")
         self.assertNotIn("_auth_user_id", self.client.session)
         self.assertEqual(other_device.get(reverse("accounts:profile")).status_code, 302)
         self.assertContains(self.client.get(link.path), "重置链接已失效")

@@ -1,16 +1,27 @@
 {% extends 'base.html' %}
 {% load static %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/access.css' %}">
+{% block access_head %}{% endblock %}
+{% endblock %}
 {% block messages %}{% endblock %}
 {% block content %}
 <div class="access-page">
-    <div class="security-art" aria-hidden="true"></div>
-    <section class="auth-panel">
-        <h1>{% block heading %}{% endblock %}</h1>
+    {% block artwork %}{% endblock %}
+    <section class="auth-panel" aria-labelledby="accessTitle">
+        <header class="access-header">
+            <i class="bi {% block access_icon %}bi-shield-check{% endblock %}" aria-hidden="true"></i>
+            <div>
+                <h1 id="accessTitle">{% block heading %}{% endblock %}</h1>
+                {% block identity %}{% endblock %}
+            </div>
+        </header>
+        {% block progress %}{% endblock %}
         {% include 'messages.html' %}
         {% block panel %}{% endblock %}
-        <div class="auth-panel-foot text-center small">
+        <footer class="auth-panel-foot">
             {% block switch %}<a href="{% url 'accounts:login' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>{% endblock %}
-        </div>
+        </footer>
     </section>
 </div>
 {% endblock %}

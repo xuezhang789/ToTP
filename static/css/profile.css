@@ -1,0 +1,210 @@
+.profile-grid { margin-top: 1rem; }
+.profile-jumps { display: none; }
+.profile-grid :is(.account-panel, #security, #googleLogin) { scroll-margin-block-start: var(--profile-offset, 5rem); }
+.profile-grid :is(.account-panel:target, #security:target > :first-child) {
+  border-color: color-mix(in srgb, var(--app-primary) 55%, var(--app-border-color));
+}
+.profile-grid .account-panel { gap: 1.25rem; }
+.profile-heading, .privacy-row, .profile-alerts li:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+}
+.profile-heading { flex-wrap: wrap; row-gap: .5rem; }
+.profile-heading > span:not(.account-state) {
+  color: var(--app-muted-color);
+  font-size: .81rem;
+  font-weight: 450;
+}
+.profile-grid .auth-form-stack { gap: 1rem; }
+.profile-grid .auth-field-wrap { min-width: 0; }
+.profile-grid .auth-field-wrap:has(.password-assistant) { margin-bottom: 0; }
+.profile-grid .password-assistant:has(#password-strength-label:empty) .password-strength-bar,
+.profile-grid #password-strength-label:empty { display: none; }
+.profile-grid .account-panel .btn {
+  font-size: .925rem;
+  min-height: 44px;
+  padding-inline: 1.2rem;
+}
+.profile-grid .account-panel button[type="submit"], .profile-grid #password > a {
+  align-self: flex-end;
+  justify-self: end;
+  min-width: 7rem;
+  margin: .2rem 0 0;
+}
+.profile-grid :is(.form-text, small), .profile-notice {
+  display: block;
+  color: var(--app-muted-color);
+  font-size: .85rem;
+  font-weight: 400;
+  line-height: 1.55;
+}
+.profile-notice { margin: -.5rem 0 0; }
+
+@media (min-width: 640px) {
+  .profile-grid { --label-width: 5.2rem; }
+  .profile-grid .auth-field-wrap {
+    grid-template-columns: var(--label-width) minmax(0, 1fr);
+    column-gap: .9rem;
+  }
+  .profile-grid .auth-field-wrap > :not(label) { grid-column: 2; min-width: 0; }
+  .profile-grid .auth-field-wrap > label { padding-top: .72rem; }
+  .profile-grid .account-names { grid-template-columns: calc(50% + 1.4rem) minmax(0, 1fr); }
+  .profile-grid .account-names > :last-child { grid-template-columns: 1.4rem minmax(0, 1fr); }
+  .profile-notice { margin-inline-start: calc(var(--label-width) + .9rem); }
+}
+
+/* 开关仍使用原生 checkbox，点击说明或按空格都能切换。 */
+.privacy-row { font-size: .94rem; }
+.privacy-row strong, .privacy-row label { font-weight: 600; }
+.privacy-row small, .profile-link small { margin-top: .22rem; }
+.privacy-row + .privacy-row {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--app-border-color);
+}
+label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
+.privacy-row input[type=checkbox] {
+  appearance: none;
+  flex: none;
+  width: 2.8rem;
+  height: 1.6rem;
+  padding: .2rem;
+  border-radius: 1rem;
+  background: var(--app-muted-color-soft);
+}
+.privacy-row input[type=checkbox]::before {
+  content: "";
+  display: block;
+  width: 1.2rem;
+  height: 1.2rem;
+  border-radius: 50%;
+  background: white;
+}
+.privacy-row input:checked { background: var(--app-primary); }
+.privacy-row input:checked::before { transform: translateX(1.2rem); }
+@media (forced-colors: active) {
+  .privacy-row input[type=checkbox] { appearance: auto; }
+  .privacy-row input[type=checkbox]::before { display: none; }
+}
+.privacy-time { display: flex; align-items: center; gap: .6rem; flex: none; }
+.privacy-time input { width: 5.75rem; padding-inline: .6rem; }
+.privacy-time span { font-size: .88rem; color: var(--app-muted-color); }
+
+/* 登录方式与数据管理 */
+.profile-grid .profile-links { gap: .65rem; }
+.profile-links > div:last-child { margin-bottom: -.85rem; }
+.profile-link, .account-google {
+  display: grid;
+  grid-template-columns: 2.35rem minmax(0, 1fr) auto;
+  gap: .7rem;
+  align-items: center;
+  padding: 1rem 0;
+  color: var(--app-text-color);
+  text-decoration: none;
+}
+.profile-links:first-child .profile-link { padding-block: .75rem; }
+.profile-link + :is(.profile-link, .account-google) {
+  border-top: 1px solid var(--app-border-color);
+}
+.profile-link > span, .account-google h3 { font-weight: 600; font-size: .96rem; }
+.profile-link > i:first-child, .account-google > i {
+  display: grid;
+  place-items: center;
+  width: 2.35rem;
+  aspect-ratio: 1;
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface-alt);
+  color: var(--app-muted-color);
+  font-size: 1.2rem;
+}
+.profile-link > i:last-child { color: var(--app-muted-color-soft); font-size: .9rem; }
+.profile-link:is(:hover, :focus-visible),
+.profile-link:is(:hover, :focus-visible) > i { color: var(--app-primary); }
+.profile-link:is(:hover, :focus-visible) > i:first-child { background: var(--app-primary-soft); }
+.account-google { grid-template-columns: 2.35rem minmax(0, 1fr); }
+.account-google > i { align-self: start; }
+.account-google h3 { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: 0; }
+.google-actions { grid-column: 2; display: flex; gap: .625rem; flex-wrap: wrap; }
+.google-actions:not(:has(a)) { display: none; }
+.profile-grid .google-actions .btn { padding-inline: .9rem; font-size: .89rem; }
+.profile-grid .profile-alerts { gap: .75rem; }
+.profile-alerts ul { list-style: none; margin: 0; padding: 0; font-size: .9rem; color: var(--app-muted-color); }
+.profile-alerts li:not([hidden]) + li {
+  border-top: 1px solid var(--app-border-color);
+  margin-top: .65rem;
+  padding-top: .65rem;
+}
+.profile-heading a, .profile-alerts li a {
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  font-size: .9rem;
+  min-height: 44px;
+  flex: none;
+  font-weight: 550;
+  color: var(--app-primary);
+  text-decoration: none;
+}
+.profile-heading a { margin-block: -.7rem; }
+.profile-heading a:hover, .profile-alerts li a:hover { text-decoration: underline; }
+.profile-grid .account-totals { margin-top: .5rem; }
+
+@media (max-width: 991.98px) {
+  .profile-grid { margin-top: .85rem; }
+  .profile-jumps {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    margin: .5rem calc(-1 * var(--mobile-gutter, 0px)) 0;
+    padding-inline: var(--mobile-gutter, 0);
+    background: var(--app-surface);
+    border-block: 1px solid var(--app-border-color);
+  }
+  .profile-jumps a {
+    display: grid;
+    place-items: center;
+    color: var(--app-muted-color);
+    text-decoration: none;
+    font-size: .91rem;
+    font-weight: 550;
+    min-height: 44px;
+  }
+  .profile-jumps a[aria-current], .profile-jumps a:focus-visible {
+    color: var(--app-primary);
+    box-shadow: inset 0 -2px currentColor;
+  }
+  @media (hover: hover) {
+    .profile-jumps a:hover { background: var(--app-primary-soft); }
+  }
+  .profile-grid .account-panel { gap: 1rem; }
+  .profile-grid .profile-heading a { display: none; }
+  .profile-grid .profile-links, .profile-grid .profile-alerts { gap: .5rem; }
+}
+/* 矮屏给输入和软键盘留出空间。 */
+@media (max-width: 991.98px) and (min-height: 38rem) {
+  .profile-jumps {
+    position: sticky;
+    top: 4rem;
+    z-index: 2;
+  }
+  .profile-grid { --profile-offset: calc(7.75rem + var(--app-safe-top)); }
+  @media (max-width: 768px) {
+    .profile-jumps { top: calc(3.25rem + max(.25rem, var(--app-safe-top))); }
+    .profile-grid { --profile-offset: calc(7.25rem + var(--app-safe-top)); }
+  }
+  .profile-grid :is(input, a, button) { scroll-margin-block-start: var(--profile-offset); }
+}
+@media (max-width: 639.98px) {
+  .profile-grid .auth-form-stack { gap: .85rem; }
+  .profile-grid .account-panel button[type="submit"], .profile-grid #password > a { width: 100%; }
+  .profile-heading > span:not(.account-state) { font-size: .76rem; }
+  .profile-heading { column-gap: .4rem; }
+  .privacy-time input { width: 5.25rem; }
+  .privacy-row:last-child { display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: .25rem; }
+  .privacy-row:last-child > div:first-child { display: contents; }
+  .privacy-time { grid-column: 2; grid-row: 1; }
+  #idleHelp { grid-column: 1 / -1; }
+  .profile-grid .google-actions { grid-column: 1 / -1; }
+  .profile-grid .google-actions a { flex: 1 0 auto; }
+}

@@ -1,12 +1,12 @@
 (() => {
-  const access = document.querySelector('.access-page form');
+  const access = document.querySelector('.access-page .auth-form-stack');
   if (access?.elements.username) {
     const username = access.elements.username;
     const signup = access.dataset.captcha === 'signup';
     function checkUsername() {
       const value = username.value.trim();
       let error = '';
-      if (username.value && !value) error = signup ? '请输入用户名' : '请输入用户名或邮箱';
+      if (username.value && !value) error = access.dataset.captcha === 'login' ? '请输入用户名或邮箱' : '请输入用户名';
       else if (signup && value && !/^[\p{L}\p{N}_@.+-]+$/u.test(value.normalize('NFKC'))) {
         error = '用户名只能包含字母、数字和 @ . + - _';
       }
@@ -15,7 +15,7 @@
     username.addEventListener('input', checkUsername);
     checkUsername();
     if (!signup && username.defaultValue && window.matchMedia('(pointer: fine)').matches) {
-      access.elements.password.focus({ preventScroll: true });
+      (access.elements.password || access.elements.code)?.focus({ preventScroll: true });
     }
   }
 
@@ -26,7 +26,7 @@
       if (field.enterKeyHint !== 'next' || event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
       const fields = [...form.querySelectorAll('input.form-control:enabled:not([readonly])')];
       const next = fields[fields.indexOf(field) + 1];
-      if (!next || (form === access && form.elements.password?.value)) return;
+      if (!next || (form === access && form.dataset.captcha === 'login' && form.elements.password?.value)) return;
       event.preventDefault();
       if (field.reportValidity()) next.focus();
     });
@@ -37,9 +37,49 @@
 
   function clearFeedback(field) {
     field.removeAttribute('aria-invalid');
+    delete field.dataset.accessError;
     const feedback = field.closest('.auth-field-wrap')?.querySelector('.invalid-feedback');
-    if (feedback && field.getAttribute('aria-describedby') === feedback.id) field.removeAttribute('aria-describedby');
+    if (feedback?.id) {
+      const remaining = (field.getAttribute('aria-describedby') || '').split(/\s+/).filter(id => id && id !== feedback.id);
+      if (remaining.length) field.setAttribute('aria-describedby', remaining.join(' '));
+      else field.removeAttribute('aria-describedby');
+    }
     feedback?.remove();
+  }
+
+  // 沿用原生约束，在输入框下方显示错误，保留已有的规则和帮助说明。
+  function showFieldError(field) {
+    if (field.validity.valid) {
+      clearFeedback(field);
+      return;
+    }
+    const wrap = field.closest('.auth-field-wrap');
+    const strength = wrap.querySelector('.password-assistant');
+    field.setAttribute('aria-invalid', 'true');
+    field.dataset.accessError = '1';
+    if (strength && field.validity.customError) {
+      // 强度栏已经说明具体原因，避免读屏重复播报。
+      return;
+    }
+    let feedback = wrap.querySelector('.invalid-feedback');
+    if (!feedback) {
+      feedback = document.createElement('div');
+      feedback.id = field.id + '-feedback';
+      feedback.className = 'invalid-feedback';
+      feedback.setAttribute('aria-live', 'polite');
+      wrap.querySelector('.access-input').after(feedback);
+    }
+    const descriptions = new Set((field.getAttribute('aria-describedby') || '').split(/\s+/).filter(Boolean));
+    descriptions.add(feedback.id);
+    field.setAttribute('aria-describedby', [...descriptions].join(' '));
+    if (field.validity.valueMissing) {
+      const label = wrap.querySelector('label').textContent.trim();
+      feedback.textContent = '请输入' + label + '。';
+    } else if (field.validity.typeMismatch && field.type === 'email') {
+      feedback.textContent = '请输入有效的邮箱地址。';
+    } else {
+      feedback.textContent = field.validationMessage;
+    }
   }
 
   const verification = document.getElementById('emailVerification');
@@ -74,6 +114,7 @@
       if (!confirmation) return;
       const mismatch = confirmation.value && confirmation.value !== passwordInput.value;
       confirmation.setCustomValidity(mismatch ? '两次输入的密码不一致，请重新确认。' : '');
+      if (confirmation.hasAttribute('data-access-error') && confirmation.validity.valid) clearFeedback(confirmation);
     }
     const generateBtn = document.getElementById('password-generate-btn');
     const bar = document.getElementById('password-strength-fill');
@@ -89,6 +130,7 @@
       else if (length < 8) error = '还需至少 ' + (8 - length) + ' 位';
       else if (types < 3) error = '请使用至少三类字符';
       passwordInput.setCustomValidity(pwd ? error : '');
+      if (passwordInput.hasAttribute('data-access-error') && passwordInput.validity.valid) clearFeedback(passwordInput);
       checkConfirmation();
       const strong = length >= 12 && types >= 3;
       bar.style.width = !pwd ? '0%' : error ? '30%' : strong ? '100%' : '70%';
@@ -135,9 +177,7 @@
         passwordInput.focus();
         passwordInput.select();
       }
-      if (window.appAnnounce) {
-        window.appAnnounce('已生成强密码并填入');
-      }
+      if (passwordInput.validity.valid) label.textContent = '已生成强密码，请保存到密码管理器。';
     }
 
     function randomIndex(length) {
@@ -161,10 +201,62 @@
       return arr;
     }
 
-    if (generateBtn) {
-      if (window.crypto?.getRandomValues) generateBtn.addEventListener('click', generatePassword);
-      else generateBtn.hidden = true;
+    if (generateBtn && window.crypto?.getRandomValues) {
+      generateBtn.hidden = false;
+      generateBtn.addEventListener('click', generatePassword);
     }
+  }
+
+  if (access) {
+    let focusing = false;
+    for (const field of access.querySelectorAll('.auth-field-wrap .access-input input.form-control')) {
+      field.addEventListener('invalid', event => {
+        event.preventDefault();
+        showFieldError(field);
+        if (focusing) return;
+        focusing = true;
+        field.focus();
+        requestAnimationFrame(() => { focusing = false; });
+      });
+      field.addEventListener('blur', () => {
+        if (field.value && !field.validity.valid) showFieldError(field);
+      });
+      field.addEventListener('input', () => {
+        if (field.hasAttribute('data-access-error')) clearFeedback(field);
+      });
+    }
+  }
+
+  // 保留原生锚点跳转，手动滚动时也标出当前分区。
+  const jumps = document.querySelector('.profile-jumps');
+  if (jumps) {
+    const links = [...jumps.querySelectorAll('a')];
+    const sections = links.map(link => document.getElementById(link.hash.slice(1)));
+    let current;
+    function trackSection() {
+      if (!jumps.offsetHeight) return;
+      const menuBottom = Math.max(jumps.getBoundingClientRect().bottom, 80);
+      const line = Math.max(menuBottom + 28, innerHeight / 4);
+      let active = links[0];
+      if (scrollY + innerHeight >= document.documentElement.scrollHeight - 1) {
+        // 高屏上末尾几个锚点可能停在同一位置，优先标出仍完整可见的目标。
+        const index = links.findIndex(link => link.hash === location.hash);
+        active = index >= 0 && sections[index].getBoundingClientRect().top >= menuBottom
+          ? links[index] : links[links.length - 1];
+      } else {
+        sections.forEach((section, i) => {
+          if (section.getBoundingClientRect().top <= line) active = links[i];
+        });
+      }
+      if (active === current) return;
+      current?.removeAttribute('aria-current');
+      active.setAttribute('aria-current', 'location');
+      current = active;
+    }
+    window.addEventListener('scroll', trackSection, { passive: true });
+    window.addEventListener('resize', trackSection);
+    window.addEventListener('hashchange', trackSection);
+    trackSection();
   }
 
   // 仅同步登录邮箱与 Google 绑定，保留其余表单中的未保存内容。

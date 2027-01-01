@@ -1,0 +1,10 @@
+<section class="account-panel" aria-labelledby="recoveryTitle">
+    <div class="account-header">
+        <h2 id="recoveryTitle"><i class="bi bi-shield-lock" aria-hidden="true"></i>一次性恢复码</h2>
+        <span class="account-state{% if remaining %} is-on{% endif %}">{% if remaining %}可用 {{ remaining }} 枚{% else %}暂无可用码{% endif %}</span>
+    </div>
+    <p class="settings-note">无法使用登录设备时，可以用用户名和一枚恢复码登录。请提前生成并单独保管。</p>
+    <div class="settings-actions">
+        <a class="btn btn-outline-primary" href="{% url 'accounts:recovery' %}">管理恢复码 <i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    </div>
+</section>
