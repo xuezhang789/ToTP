@@ -1,4 +1,8 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
+from django.core.cache import cache
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -6,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from totp.models import EntryPreference, Group, Team, TeamAsset, TOTPEntry
+from totp.views import _purge_trash_throttled
 
 
 class EntryQueryTests(TestCase):
@@ -94,3 +99,37 @@ class EntryQueryTests(TestCase):
         self.assertEqual(self.client.get(reverse("totp:list"), **headers).status_code, 204)
         entry.shared_teams.clear()
         self.assertContains(self.client.get(reverse("totp:list"), **headers), 'data-shared=""')
+
+    def test_purge_batches_expired_entries_and_skips_other_teams(self):
+        expired = timezone.now() - timedelta(days=31)
+        recent = timezone.now() - timedelta(days=2)
+        managed = Team.objects.create(owner=self.user, name="Managed")
+        managed.memberships.create(user=self.user, role="owner")
+        TOTPEntry.all_objects.bulk_create([
+            TOTPEntry(user=self.user, team=managed if i % 2 else None, name=str(i), is_deleted=True, deleted_at=expired)
+            for i in range(405)
+        ])
+        retained = TOTPEntry.all_objects.bulk_create([
+            TOTPEntry(user=self.other, name="Other", is_deleted=True, deleted_at=expired),
+            TOTPEntry(user=self.user, name="Member", team=self.team, is_deleted=True, deleted_at=expired),
+            TOTPEntry(user=self.user, name="New", is_deleted=True, deleted_at=recent),
+        ])
+        TOTPEntry.purge_expired_trash(user=self.user)
+        self.assertCountEqual(TOTPEntry.all_objects.all(), retained)
+        with CaptureQueriesContext(connection) as queries:
+            TOTPEntry.purge_expired_trash(user=self.user)
+        self.assertEqual(len(queries), 1)
+        self.assertNotIn("secret_encrypted", queries[0]["sql"])
+
+    def test_overlapping_list_requests_do_not_repeat_cleanup_and_failure_can_retry(self):
+        key = f"totp:purge_trash:v1:{self.user.pk}"
+        cache.delete(key)
+        self.addCleanup(cache.delete, key)
+        with patch.object(TOTPEntry, "purge_expired_trash") as purge:
+            purge.side_effect = RuntimeError("cleanup unavailable")
+            with self.assertRaises(RuntimeError):
+                _purge_trash_throttled(self.user)
+            purge.side_effect = lambda user: _purge_trash_throttled(user)
+            _purge_trash_throttled(self.user)
+            _purge_trash_throttled(self.user)
+            self.assertEqual(purge.call_count, 2)

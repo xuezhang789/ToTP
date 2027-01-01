@@ -2,7 +2,7 @@
 from datetime import timedelta
 
 from django.conf import settings
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -494,6 +494,7 @@ class TOTPEntry(models.Model):
 
         cutoff = timezone.now() - cls.TRASH_RETENTION
         qs = cls.all_objects.filter(is_deleted=True, deleted_at__lt=cutoff)
+        candidates = qs.values_list("pk", flat=True)
         if user is not None:
             team_ids = TeamMembership.objects.filter(
                 user=user,
@@ -502,11 +503,20 @@ class TOTPEntry(models.Model):
             ).values_list(
                 "team_id", flat=True
             )
-            qs = qs.filter(
-                Q(user=user, team__isnull=True)
-                | Q(team_id__in=team_ids)
-            )
-        qs.delete()
+            personal = Q(user=user, team__isnull=True)
+            managed = Q(team_id__in=team_ids)
+            # 两个范围互斥。分别按删除时间定位过期项，避免 OR 使局部索引失效。
+            candidates = candidates.filter(personal).union(candidates.filter(managed), all=True)
+            qs = qs.filter(personal | managed)
+
+        # 无过期项时只查主键，不启动写事务。每批重新核对删除时间、状态和团队权限，
+        # 避免等待写锁期间已恢复的条目被级联删除。
+        batch_size = 200
+        while ids := list(candidates[:batch_size]):
+            with transaction.atomic():
+                qs.filter(pk__in=ids).only("pk").delete()
+            if len(ids) < batch_size:
+                break
 
     @property
     def recycle_remaining_days(self):

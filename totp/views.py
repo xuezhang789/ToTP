@@ -67,10 +67,13 @@ def _purge_trash_throttled(user):
     if not user or not getattr(user, "is_authenticated", False):
         return
     cache_key = f"totp:purge_trash:v1:{user.pk}"
-    if cache.get(cache_key):
+    if not cache.add(cache_key, True, PURGE_TRASH_THROTTLE_SECONDS):
         return
-    TOTPEntry.purge_expired_trash(user=user)
-    cache.set(cache_key, True, PURGE_TRASH_THROTTLE_SECONDS)
+    try:
+        TOTPEntry.purge_expired_trash(user=user)
+    except Exception:
+        cache.delete(cache_key)
+        raise
 
 
 def _page_revision(*values):
