@@ -391,7 +391,7 @@ mkdir -m 755 -p var/static
 
 先核对数据库实际路径。若已有数据且路径指向新文件，请先改回原库，避免误用空库。
 
-从旧版升级时，停止旧应用进程并备份数据库、环境配置和数据密钥。在应用虚拟环境执行 `python -m pip install -r requirements.txt` 安装 WebAuthn 及离线二维码依赖。本次升级包括 `accounts` 0006 至 0012 和 `totp` 0021 至 0025，迁移会为尚未过期的数据库登录会话建立设备记录。完成以下检查及迁移后，按 8.7 节收集静态文件，再启动应用。
+从旧版升级时，停止旧应用进程并备份数据库、环境配置和数据密钥。在应用虚拟环境执行 `python -m pip install -r requirements.txt` 安装 WebAuthn 及离线二维码依赖。本次升级包括 `accounts` 0006 至 0012 和 `totp` 0021 至 0026，迁移会为尚未过期的数据库登录会话建立设备记录，并补齐列表、回收站及团队审计索引。完成以下检查及迁移后，按 8.7 节收集静态文件，再启动应用。
 
 ```bash
 python manage.py check --deploy --fail-level WARNING
@@ -537,6 +537,8 @@ python manage.py check --deploy --fail-level WARNING
 python manage.py migrate --check
 python manage.py rotate_totp_data_keys
 ```
+
+`check --deploy` 同时检查本站的 CSP、登录限流、数据密钥回退策略，以及已启用的临时验证码工具的限流、输入上限和网址预填开关。查看 [部署检查说明及隔离压测方法](docs/performance-checks.md)。
 
 逐个检查两个域名的 HTTP 跳转、HTTPS 证书、登录、注册、找回密码及哈希静态文件，确认没有重定向循环或资源 404。
 
