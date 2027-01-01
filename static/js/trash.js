@@ -15,16 +15,22 @@
 
   function syncControls() {
     if (!selectAll) return;
-    const checked = boxes.filter(cb => cb.checked).length;
+    const checked = boxes.reduce((total, cb) => total + Number(cb.checked), 0);
+    const disabled = checked === 0;
     selectAll.checked = checked === boxes.length;
     selectAll.indeterminate = checked > 0 && checked < boxes.length;
-    clearSelection.disabled = !checked;
+    const label = checked ? '已选 ' + checked + ' 项' : '全选当前页';
+    if (count.textContent !== label) count.textContent = label;
     form.toggleAttribute('data-has-selection', checked > 0);
-    count.textContent = checked ? '已选 ' + checked + ' 项' : '全选当前页';
-    actionButtons.forEach(btn => { btn.disabled = !checked; });
+    if (clearSelection.disabled !== disabled) clearSelection.disabled = disabled;
+    for (const btn of actionButtons) {
+      if (btn.disabled !== disabled) btn.disabled = disabled;
+    }
   }
 
-  boxes.forEach(cb => cb.addEventListener('change', syncControls));
+  form.addEventListener('change', event => {
+    if (event.target.matches('.trash-checkbox')) syncControls();
+  });
   selectAll?.addEventListener('change', () => {
     boxes.forEach(cb => { cb.checked = selectAll.checked; });
     syncControls();
@@ -41,7 +47,8 @@
   if (review) {
     const { trashReview, ...rest } = history.state;
     history.replaceState(rest, '');
-    const matched = boxes.filter(cb => review.versions.includes(versionOf(cb)));
+    const versions = new Set(review.versions);
+    const matched = boxes.filter(cb => versions.has(versionOf(cb)));
     const intact = review.access === form.dataset.access && matched.length === review.versions.length;
     if (intact) {
       matched.forEach(cb => { cb.checked = true; });

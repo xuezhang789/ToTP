@@ -16,24 +16,35 @@
   const selected = new Set();
   const activeIds = new Set(checkboxes.filter(cb => cb.dataset.statusKey === 'active').map(cb => Number(cb.value)));
   function updateUI() {
-    checkboxes.forEach(cb => {
+    for (const cb of checkboxes) {
       const id = Number(cb.value);
-      cb.disabled = busy || !activeIds.has(id);
-      cb.checked = selected.has(id);
-    });
+      const disabled = busy || !activeIds.has(id);
+      const checked = selected.has(id);
+      if (cb.disabled !== disabled) cb.disabled = disabled;
+      if (cb.checked !== checked) cb.checked = checked;
+    }
+    for (const btn of revokeButtons) {
+      const disabled = busy || !activeIds.has(Number(btn.dataset.linkId));
+      if (btn.disabled !== disabled) btn.disabled = disabled;
+    }
+    updateSelectionTools();
+  }
+
+  function updateSelectionTools() {
     for (const toggle of [master, masterMobile]) {
       if (!toggle) continue;
-      toggle.disabled = busy || !activeIds.size;
+      const disabled = busy || !activeIds.size;
+      if (toggle.disabled !== disabled) toggle.disabled = disabled;
       toggle.checked = !!activeIds.size && selected.size === activeIds.size;
       toggle.indeterminate = selected.size > 0 && selected.size < activeIds.size;
     }
-    for (const btn of revokeButtons) btn.disabled = busy || !activeIds.has(Number(btn.dataset.linkId));
     // 加载按钮还原时会重建计数节点。
     const count = document.getElementById('selectedCount');
     if (count && count.textContent !== String(selected.size)) count.textContent = String(selected.size);
-    clearSelection.disabled = busy || !selected.size;
-    if (batchBtn) batchBtn.disabled = busy || !selected.size;
-    if (remindBtn) remindBtn.disabled = busy || !selected.size;
+    const disabled = busy || !selected.size;
+    for (const button of [clearSelection, batchBtn, remindBtn]) {
+      if (button && button.disabled !== disabled) button.disabled = disabled;
+    }
   }
 
   clearSelection.addEventListener('click', () => {
@@ -53,7 +64,7 @@
   checkboxes.forEach(cb => cb.addEventListener('change', () => {
     if (cb.checked) selected.add(Number(cb.value));
     else selected.delete(Number(cb.value));
-    updateUI();
+    updateSelectionTools();
   }));
   // 只恢复选择，不自动发出撤销或提醒请求。
   if (location.hash.startsWith('#review=')) {
