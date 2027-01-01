@@ -3,7 +3,7 @@ from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
 from django.core import signing
-from django.db import IntegrityError
+from django.db import IntegrityError, connection
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -64,6 +64,25 @@ class BatchImportTests(TestCase):
         entry = TOTPEntry.objects.get(user=self.user)
         self.assertEqual(entry.name, "Example:alice")
         self.assertEqual(decrypt_str(entry.secret_encrypted), secret)
+
+    def test_prepare_before_write_lock_and_recheck_concurrent_insert(self):
+        secret = "JBSWY3DPEHPK3PXP"
+        preview = self._preview_manual(f"{secret}|Mail\n{secret}|Office").json()
+        depth = len(connection.atomic_blocks)
+        other = encrypt_str("KRUGS4ZANFZSAYJA")
+
+        def prepare(value):
+            self.assertEqual(len(connection.atomic_blocks), depth)
+            if not TOTPEntry.objects.filter(user=self.user, name="Mail").exists():
+                TOTPEntry.objects.create(user=self.user, name="Mail", secret_encrypted=other)
+            return encrypt_str(value)
+
+        with patch("totp.views_import_export.encrypt_str", side_effect=prepare) as encrypt:
+            response = self._apply_preview_token(preview["preview_token"])
+        self.assertEqual(encrypt.call_count, 2)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(TOTPEntry.objects.get(name="Mail").secret_encrypted, other)
+        self.assertEqual(decrypt_str(TOTPEntry.objects.get(name="Office").secret_encrypted), secret)
 
     def test_import_text_with_groups_and_invalid_lines(self):
         existing_secret = "JBSWY3DPEHPK3PXP"

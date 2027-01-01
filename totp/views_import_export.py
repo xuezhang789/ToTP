@@ -2,6 +2,7 @@ import base64
 import json
 import os
 import secrets
+from dataclasses import dataclass
 from urllib.parse import quote
 
 from cryptography.hazmat.primitives import hashes
@@ -241,6 +242,14 @@ def batch_import_preview(request):
     )
 
 
+@dataclass(slots=True, repr=False)
+class _PreparedEntry:
+    name: str
+    group: str
+    secret_encrypted: str
+    details: dict
+
+
 @login_required
 @never_cache
 @require_POST
@@ -275,7 +284,7 @@ def batch_import_apply(request):
     if limit_error:
         return JsonResponse({"ok": False, "error": limit_error}, status=400)
 
-    entries: list[importers.ParsedEntry] = []
+    entries: list[_PreparedEntry] = []
     errors: list[str] = []
     seen: set[str] = set()
     duplicates = 0
@@ -303,12 +312,12 @@ def batch_import_apply(request):
             details = clean_details(details) if details else {}
         except ValueError:
             return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
+        # 加密不依赖数据库状态，避免批量处理占用 SQLite 的唯一写锁。
         entries.append(
-            importers.ParsedEntry(
+            _PreparedEntry(
                 name=name[:importers.MAX_NAME_LEN],
-                secret=normalized,
+                secret_encrypted=encrypt_str(normalized),
                 group=group[:importers.MAX_GROUP_LEN],
-                source=item.get("source") or "预览导入",
                 details=details,
             )
         )
@@ -435,7 +444,7 @@ def _apply_import_entries(user, entries, *, team=None, asset=None):
             asset=asset if team else None,
             name=entry.name,
             group=groups.get(entry.group),
-            secret_encrypted=encrypt_str(entry.secret),
+            secret_encrypted=entry.secret_encrypted,
             **(entry.details if team is None else {}),
         )
         for entry in pending
