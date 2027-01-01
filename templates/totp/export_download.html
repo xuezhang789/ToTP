@@ -1,17 +1,19 @@
 {% extends 'base.html' %}
+{% load static %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/standalone.css' %}">{% endblock %}
 {% block title %}{{ title }}{% endblock %}
 {% block content %}
-<div class="team-page">
-    <section class="team-page-panel">
-        <h1 class="app-section-title">{{ title }}</h1>
-        <p>已请求下载，即将自动返回。若下载被拦截，请选择重新下载。</p>
-        <p class="alert alert-warning">此文件包含明文密钥，请仅保存在可信设备上。</p>
-        <div class="mobile-action-row d-flex flex-wrap gap-2">
-            <a class="btn btn-primary" href="{{ download_url }}" data-app-no-nav="1">重新下载文件</a>
-            <a class="btn btn-outline-secondary" href="{{ return_url }}">返回上一页</a>
-        </div>
-    </section>
-</div>
+<section class="download-card">
+    <i class="bi bi-download" aria-hidden="true"></i>
+    <h1 class="app-section-title">{{ title }}</h1>
+    <p>已请求下载。如果浏览器拦截了下载，请选择“重新下载文件”。</p>
+    <p class="download-warning"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>此文件包含明文密钥，请仅保存在可信设备上。</p>
+    <div class="one-time-actions">
+        <a class="btn btn-primary" href="{{ download_url }}" data-app-no-nav="1">重新下载文件</a>
+        <a class="btn btn-outline-secondary" href="{{ return_url }}">返回上一页</a>
+    </div>
+    <div id="downloadReturn" hidden>5 秒后自动返回 <button type="button" id="stayHere">留在此页</button></div>
+</section>
 
 <iframe src="{{ download_url }}" hidden aria-hidden="true" tabindex="-1" title="download"></iframe>
 {{ return_url|json_script:"returnUrl" }}
@@ -19,9 +21,20 @@
 (function () {
   const value = JSON.parse(document.getElementById('returnUrl')?.textContent || '""');
   if (value) {
-    window.setTimeout(() => {
+    const notice = document.getElementById('downloadReturn');
+    notice.hidden = false;
+    const timer = window.setTimeout(() => {
       window.location.replace(value);
     }, 5000);
+    function stayHere() {
+      window.clearTimeout(timer);
+      notice.hidden = true;
+    }
+    document.getElementById('stayHere').addEventListener('click', () => {
+      stayHere();
+      document.querySelector('.download-card .btn-primary').focus();
+    });
+    document.querySelector('.download-card .btn-primary').addEventListener('click', stayHere);
   }
 })();
 </script>

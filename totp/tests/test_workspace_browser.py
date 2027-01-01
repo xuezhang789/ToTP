@@ -32,6 +32,35 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         page.locator("main").dispatch_event("click")
         self.assertTrue(page.is_hidden("#nav"))
 
+    def test_export_return_can_be_cancelled_without_repeating_the_download(self):
+        page = self.page
+        page.goto(self._absolute_url(reverse("accounts:reauth")))
+        page.fill("#reauthPassword", "StrongPass123!")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click(".auth-submit-btn")
+        page.set_viewport_size({"width": 320, "height": 640})
+        page.clock.install()
+        requests = []
+
+        def record_download(route):
+            requests.append(route.request.url)
+            route.fulfill(status=204)
+
+        page.route(self._absolute_url(reverse("totp:export")), record_download)
+        target = self._absolute_url(reverse("totp:export_download") + "?kind=plain")
+        page.goto(target)
+        page.click("#stayHere")
+        self.assertTrue(page.locator(".download-card .btn-primary").evaluate("el => el === document.activeElement"))
+        page.clock.fast_forward(6000)
+        self.assertTrue(page.is_hidden("#downloadReturn"))
+        self.assertEqual(page.url, target)
+        self.assertEqual(len(requests), 1)
+
+        page.reload()
+        page.clock.fast_forward(6000)
+        page.wait_for_url(self._absolute_url(reverse("totp:list")))
+        self.assertEqual(len(requests), 2)
+
     def test_end_another_device_session(self):
         phone = self._new_context(viewport={"width": 375, "height": 812})
         self.addCleanup(phone.close)
