@@ -232,6 +232,28 @@ def measure(c, uid, scene, step):
     return start, time.perf_counter(), status, scene
 
 
+def paced_mixed(c, uid, index, count, rounds, rate):
+    """所有客户端共享到达时间轴。上一请求超时时仍按原计划逐条补做，保留积压延迟。"""
+    if index == 0:
+        epoch.value = time.perf_counter() + 0.05
+    barrier.wait(timeout=120)
+    origin = epoch.value
+    concurrency = barrier.parties
+    # 每个时隙轮流分配给各进程，错开各进程的首个客户端，避免相同操作集中到达。
+    process, lane = divmod(index, count)
+    slot = ((lane - process) % count) * (concurrency // count) + process
+    cases = SCENARIOS["mixed"]
+    rows, deadlines = [], []
+    for step in range(rounds):
+        due = origin + (step * concurrency + slot) / rate
+        delay = due - time.perf_counter()
+        if delay > 0:
+            time.sleep(delay)
+        deadlines.append(due)
+        rows.append(measure(c, uid, cases[(step + index) % len(cases)], step))
+    return rows, deadlines
+
+
 def latency(rows):
     ms = sorted((end - start) * 1000 for start, end, _, _ in rows)
     errors = Counter(status for _, _, status, _ in rows if status != "ok")
@@ -242,6 +264,17 @@ def latency(rows):
         p99=round(ms[math.ceil(len(ms) * 0.99) - 1], 2),
         max_ms=round(ms[-1], 2),
         errors=errors,
+    )
+
+
+def mixed_breakdown(rows):
+    return dict(
+        read=latency([row for row in rows if row[3] != "save"]),
+        write=latency([row for row in rows if row[3] == "save"]),
+        by_scene={
+            key: latency([row for row in rows if row[3] == key])
+            for key in sorted(set(SCENARIOS["mixed"]))
+        },
     )
 
 
@@ -256,12 +289,7 @@ def report(label, rows, **extra):
         **extra,
     )
     if label == "mixed":
-        result["read"] = latency([row for row in rows if row[3] != "save"])
-        result["write"] = latency([row for row in rows if row[3] == "save"])
-        result["by_scene"] = {
-            key: latency([row for row in rows if row[3] == key])
-            for key in sorted(set(SCENARIOS["mixed"]))
-        }
+        result.update(mixed_breakdown(rows))
     print(json.dumps(result), flush=True)
     return bool(stats["errors"])
 
@@ -342,9 +370,10 @@ def download(root):
     return write != "ok"
 
 
-def initialize(root, start, wal, age):
-    global barrier
+def initialize(root, start, origin, wal, age):
+    global barrier, epoch
     barrier = start
+    epoch = origin
     setup(root, wal, age)
 
 
@@ -388,7 +417,7 @@ def worker(args):
     from django.core.handlers.wsgi import WSGIHandler
     from django.db import connections
 
-    offset, count, label, rounds, locks, expected_db = args
+    offset, count, label, rounds, locks, expected_db, rate = args
     if database_info() != expected_db:
         raise RuntimeError("压测子进程连接配置与主进程不一致")
     cases = SCENARIOS[label]
@@ -415,10 +444,13 @@ def worker(args):
         try:
             with trace:
                 barrier.wait(timeout=120)
+                if rate is not None:
+                    rows, deadlines = paced_mixed(c, uid, i, count, rounds, rate)
+                    return rows, samples, deadlines
                 rows = [
                     measure(c, uid, cases[(step + i) % len(cases)], step) for step in range(rounds)
                 ]
-                return rows, samples
+                return rows, samples, []
         finally:
             connections.close_all()
 
@@ -451,23 +483,42 @@ def parallel(root, concurrency, args, db_info):
     connections.close_all()
     ctx = multiprocessing.get_context("spawn")
     start = ctx.Barrier(concurrency)
+    origin = ctx.RawValue("d", 0.0) if args.mixed_rps is not None else None
     procs = args.processes
     count = concurrency // procs
     failed = False
-    with ctx.Pool(procs, initialize, (root, start, args.wal, args.connections)) as pool:
+    with ctx.Pool(procs, initialize, (root, start, origin, args.wal, args.connections)) as pool:
         for label in args.scenarios:
+            rate = args.mixed_rps if label == "mixed" else None
             jobs = [
-                (i * count, count, label, args.rounds, args.locks, db_info) for i in range(procs)
+                (i * count, count, label, args.rounds, args.locks, db_info, rate)
+                for i in range(procs)
             ]
             results = [item for batch in pool.map(worker, jobs, chunksize=1) for item in batch]
             extra = {}
             if args.locks:
-                samples = [s for _, timings in results for s in timings]
+                samples = [s for _, timings, _ in results for s in timings]
                 extra["locks"] = {
                     action: latency([s for s in samples if s[3] == action])
                     for action in sorted({s[3] for s in samples})
                 }
-            rows = [row for requests, _ in results for row in requests]
+            rows = [row for requests, _, _ in results for row in requests]
+            if len(rows) != concurrency * args.rounds:
+                raise RuntimeError("请求样本数与计划不一致")
+            if rate is not None:
+                # 顶层、读写分项及各接口均按计划到达至响应完成计时。queue 为等待
+                # 客户端可用及线程调度，service 为请求实际开始至完成（含数据库等待）。
+                deadlines = [due for _, _, times in results for due in times]
+                queue, total = [], []
+                for due, (begin, end, status, scene) in zip(deadlines, rows, strict=True):
+                    queue.append((due, begin, "ok", scene))
+                    total.append((due, end, status, scene))
+                extra.update(
+                    target_rps=rate,
+                    queue={**latency(queue), **mixed_breakdown(queue)},
+                    service={**latency(rows), **mixed_breakdown(rows)},
+                )
+                rows = total
             failed |= report(label, rows, clients=concurrency, processes=procs, **extra)
             if "save" in SCENARIOS[label]:
                 verify_saves(concurrency, SCENARIOS[label], args.rounds)
@@ -478,13 +529,17 @@ def parallel(root, concurrency, args, db_info):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path)
-    parser.add_argument("version", choices=["5131423", "26a130f", "bed6ec0", "work"])
+    parser.add_argument("version", choices=["5131423", "26a130f", "bed6ec0", "3850c8c", "work"])
     parser.add_argument(
         "--clients", type=int, choices=[4, 8, 16, 32, 64], nargs="*", default=[8, 32]
     )
     parser.add_argument("--repeat", type=int, default=7)
     parser.add_argument("--processes", type=int, choices=(1, 2, 4, 8), default=4)
     parser.add_argument("--rounds", type=int, choices=[8, 16, 32, 64], default=8)
+    parser.add_argument(
+        "--mixed-rps", type=int, metavar="RPS",
+        help="仅为 mixed 设置每秒总到达数，顶层延迟包含排队，另列 queue 和 service。默认响应后立即发下一请求。",
+    )
     parser.add_argument(
         "--scenarios", choices=list(SCENARIOS), nargs="+", default=DEFAULT_SCENARIOS
     )
@@ -505,6 +560,11 @@ def main():
         parser.error("--connections 必须是非负整数")
     if any(n % args.processes for n in args.clients):
         parser.error("--clients 应为 --processes 的整数倍")
+    if args.mixed_rps is not None:
+        if args.mixed_rps < 1:
+            parser.error("--mixed-rps 必须为正整数")
+        if not args.clients or "mixed" not in args.scenarios:
+            parser.error("--mixed-rps 需要指定并发客户端并包含 mixed 场景")
     with tempfile.TemporaryDirectory(prefix="totp-perf-") as directory:
         root = Path(directory).resolve()
         snapshot(root, args.version, args.seed)
