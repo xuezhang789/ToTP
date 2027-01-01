@@ -286,6 +286,7 @@ python manage.py runserver
 | `DJANGO_CSRF_COOKIE_SECURE` | Secure CSRF Cookie | 生产默认启用 |
 | `DJANGO_HSTS_SECONDS` | HSTS 秒数 | 生产默认 31536000 |
 | `DJANGO_PRODUCTION_DB_PATH` | 生产 SQLite 文件路径 | 生产模板为 `var/production/db.sqlite3` |
+| `DJANGO_SQLITE_CONN_MAX_AGE` | 同一 WSGI 工作线程复用 SQLite 连接的最长秒数，0 表示请求结束时关闭 | 生产 60，开发 0 |
 | `DJANGO_PRODUCTION_STATIC_ROOT` | 生产静态文件目录 | 生产模板为 `var/static` |
 | `DJANGO_TRUST_X_FORWARDED_PROTO` | 是否信任代理提供的 HTTPS 标记 | `False` |
 | `DJANGO_TRUST_X_FORWARDED_FOR` | 是否信任 `X-Forwarded-For` | `False` |
@@ -539,6 +540,8 @@ python manage.py rotate_totp_data_keys
 ```
 
 `check --deploy` 同时检查本站的 CSP、登录限流、数据密钥回退策略，以及已启用的临时验证码工具的限流、输入上限和网址预填开关。查看 [部署检查说明及隔离压测方法](docs/performance-checks.md)。
+
+高并发读写使用本机磁盘时，可在备份和停服后一次性启用 WAL。升级代码不会自动修改已有数据库的日志模式。运行 `python manage.py sqlite_journal` 可查看当前模式和同步级别。详见 [SQLite 写入压测、切换与回退](docs/sqlite-writes.md)。
 
 逐个检查两个域名的 HTTP 跳转、HTTPS 证书、登录、注册、找回密码及哈希静态文件，确认没有重定向循环或资源 404。
 
