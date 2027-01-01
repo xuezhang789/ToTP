@@ -1215,8 +1215,7 @@
     shareLinkForm.reset();
     updateShareAudience();
     shareOptions.hidden = false;
-    shareLinkCopyBtn.className = 'btn btn-primary';
-    shareLinkCopyBtn.textContent = '复制';
+    window.appResetCopyFeedback(shareLinkCopyBtn);
     shareLinkResult.classList.add('d-none');
     shareLinkSubmitBtn.hidden = false;
     const dismiss = shareModalEl.querySelector('.modal-footer [data-bs-dismiss]');
@@ -1382,10 +1381,11 @@
     if (!url) return;
     clearShareLinkAlert();
     try {
-      await window.appCopyWithFeedback(shareLinkCopyBtn, url, {
+      const current = await window.appCopyWithFeedback(shareLinkCopyBtn, url, {
+        isCurrent: () => shareLinkUrl.value === url,
         clearClasses: ['btn-primary'], successAnnounce: '分享链接已复制',
       });
-      if (shareLinkUrl.value === url) copyStatus.textContent = '已复制到剪贴板，请仅发送给预定接收人。';
+      if (current) copyStatus.textContent = '已复制到剪贴板，请仅发送给预定接收人。';
     } catch {
       if (shareLinkUrl.value === url) {
         copyStatus.textContent = '未能自动复制，请手动复制下方链接。';

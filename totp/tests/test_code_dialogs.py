@@ -43,9 +43,51 @@ class CodeDialogBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(page.text_content("#shareCopyStatus"), "")
         self.assertEqual(page.locator("#shareLinkResult.d-none").count(), 1)
 
+    def test_delayed_copy_does_not_update_reopened_share_dialog(self):
+        page = self.page
+        page.evaluate("""() => {
+            navigator.clipboard.writeText = () => new Promise(resolve => window.finishCopy = resolve);
+        }""")
+        page.click(".token-toggle")
+        page.click(".share-link-btn")
+        page.click("#shareLinkSubmitBtn")
+        page.wait_for_function("typeof window.finishCopy === 'function'")
+        page.click("#shareLinkModal .modal-footer [data-bs-dismiss]")
+        page.wait_for_selector(".share-link-btn:focus")
+        page.click(".share-link-btn")
+        page.wait_for_selector("#shareLinkModal.show #shareLinkOptions")
+        page.evaluate("window.finishCopy()")
+        self.assertEqual(page.text_content("#shareLinkCopyBtn"), "复制")
+        self.assertEqual(page.text_content("#shareCopyStatus"), "")
+        self.assertEqual(page.input_value("#shareLinkUrl"), "")
+
+    def test_validation_and_cancel_do_not_leave_confirmation_pending(self):
+        page = self.page
+        page.evaluate("""() => {
+            const button = document.getElementById('navbarLogoutButton');
+            const input = document.createElement('input');
+            input.required = true;
+            input.id = 'requiredCheck';
+            button.form.append(input);
+        }""")
+        page.click("#navbarLogoutButton")
+        page.click("#appConfirmOkBtn")
+        page.wait_for_selector("#requiredCheck:focus")
+        self.assertTrue(page.is_enabled("#navbarLogoutButton"))
+        self.assertFalse(page.evaluate("document.body.classList.contains('app-nav-busy')"))
+        page.fill("#requiredCheck", "完成")
+        page.click("#navbarLogoutButton")
+        page.click("#appConfirmCancelBtn")
+        page.wait_for_selector("#navbarLogoutButton:focus")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#navbarLogoutButton")
+            page.click("#appConfirmOkBtn")
+        self.assertFalse(page.locator("#navbarLogoutButton").count())
+
     def test_backup_trimmed_passphrase_and_cancel_unencrypted_exports(self):
         page = self.page
         backup = page.locator('[data-bs-target="#exportEncryptedModal"]')
+        page.click('#searchForm button[data-bs-toggle="dropdown"]')
         backup.click()
         page.fill("#reauthPassword", "StrongPass123!")
         page.click(".auth-submit-btn")
@@ -64,6 +106,7 @@ class CodeDialogBrowserTests(BrowserLiveServerTestCase):
 
         page.click("#exportEncryptedModal .btn-close")
         page.wait_for_function("document.getElementById('exportPassword').value === ''")
+        page.click('#searchForm button[data-bs-toggle="dropdown"]')
         backup.click()
         page.wait_for_selector("#exportEncryptedModal.show")
         self.assertEqual(first.input_value(), "")
@@ -75,6 +118,7 @@ class CodeDialogBrowserTests(BrowserLiveServerTestCase):
         original_url = page.url
         for selector, kind in (("#exportPlainBtn", "TXT"), ("#exportOfflineBtn", "离线包")):
             with self.subTest(kind=kind):
+                page.click('#searchForm button[data-bs-toggle="dropdown"]')
                 page.click(selector)
                 page.wait_for_selector("#appConfirmModal.show")
                 self.assertIn("全部有效个人密钥", page.inner_text("#appConfirmMessage"))

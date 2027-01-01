@@ -139,7 +139,18 @@
     return { start, sync, stop };
   }
 
-  const copyTimers = new WeakMap();
+  const copyStates = new WeakMap();
+
+  function appResetCopyFeedback(button) {
+    const state = copyStates.get(button);
+    if (!state) return;
+    clearTimeout(state.timer);
+    if (state.timer != null) {
+      button.className = state.className;
+      button.innerHTML = state.html;
+    }
+    copyStates.delete(button);
+  }
 
   function appCopyWithFeedback(
     button,
@@ -154,38 +165,35 @@
       failureClass = 'btn-danger',
       clearClasses = [],
       toastFailure = '',
+      isCurrent = () => true,
     } = {}
   ) {
     if (!button) {
       return Promise.reject(new Error('missing_button'));
     }
-    if (button.dataset.appOriginalHtml == null) {
-      button.dataset.appOriginalHtml = button.innerHTML;
-    }
-    if (button.dataset.appOriginalClass == null) {
-      button.dataset.appOriginalClass = button.className || '';
-    }
+    appResetCopyFeedback(button);
+    const state = {};
+    copyStates.set(button, state);
     const value = text == null ? '' : String(text);
     function feedback(success) {
-      clearTimeout(copyTimers.get(button));
+      // 剪贴板授权可能在换码、关闭弹窗或下一次复制后才返回。
+      if (copyStates.get(button) !== state || !button.isConnected || !isCurrent()) return false;
+      state.html = button.innerHTML;
+      state.className = button.className;
       clearClasses.forEach((cls) => button.classList.remove(cls));
       button.classList.remove(success ? failureClass : successClass);
       button.classList.add(success ? successClass : failureClass);
       button.innerHTML = success ? successHtml : failureHtml;
       window.appAnnounce?.(success ? successAnnounce : failureAnnounce);
-      copyTimers.set(button, setTimeout(() => {
-        button.className = button.dataset.appOriginalClass;
-        button.innerHTML = button.dataset.appOriginalHtml;
-        copyTimers.delete(button);
-      }, success ? restoreMs : Math.max(restoreMs, 1400)));
+      if (!success && toastFailure) window.appToast?.('danger', toastFailure);
+      state.timer = setTimeout(() => appResetCopyFeedback(button), success ? restoreMs : Math.max(restoreMs, 1400));
+      return true;
     }
 
     return appCopyToClipboard(value).then(() => {
-      feedback(true);
-      return true;
+      return feedback(true);
     }, (err) => {
-      feedback(false);
-      if (toastFailure) window.appToast?.('danger', toastFailure);
+      if (!feedback(false)) return false;
       throw err;
     });
   }
@@ -380,7 +388,18 @@
     });
   }
 
-  function appConfirm({
+  let confirmOpen = false;
+  async function appConfirm(options) {
+    if (confirmOpen) return false;
+    confirmOpen = true;
+    try {
+      return await showConfirmation(options);
+    } finally {
+      confirmOpen = false;
+    }
+  }
+
+  function showConfirmation({
     title = '请确认操作',
     message = '',
     confirmText = '确认',
@@ -412,41 +431,21 @@
     if (parent) return confirmInModal(parent, triggerEl, { modalEl, okBtn, cancelBtn });
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     return new Promise((resolve) => {
-      let settled = false;
-      function cleanup() {
-        okBtn.removeEventListener('click', onOk);
-        cancelBtn.removeEventListener('click', onCancel);
-        modalEl.removeEventListener('hidden.bs.modal', onHidden);
-      }
-      function restoreFocus() {
-        if (!triggerEl || !(triggerEl instanceof HTMLElement) || !triggerEl.isConnected) {
-          return;
-        }
-        const menu = triggerEl.closest('.dropdown-menu:not(.show)');
-        appFocusElement(menu?.closest('.dropdown')?.querySelector('.dropdown-toggle') || triggerEl);
-      }
-      function settle(value) {
-        if (settled) return;
-        settled = true;
-        cleanup();
-        if (!value) {
-          restoreFocus();
-        }
-        resolve(value);
-      }
+      // 无过渡动画时 hide() 会同步派发 hidden 事件，先记录选择。
+      let confirmed = false;
       function onOk() {
+        confirmed = true;
         modal.hide();
-        settle(true);
-      }
-      function onCancel() {
-        settle(false);
-      }
-      function onHidden() {
-        settle(false);
       }
       okBtn.addEventListener('click', onOk, { once: true });
-      cancelBtn.addEventListener('click', onCancel, { once: true });
-      modalEl.addEventListener('hidden.bs.modal', onHidden, { once: true });
+      modalEl.addEventListener('hidden.bs.modal', () => {
+        okBtn.removeEventListener('click', onOk);
+        if (!confirmed && triggerEl?.isConnected) {
+          const menu = triggerEl.closest('.dropdown-menu:not(.show)');
+          appFocusElement(menu?.closest('.dropdown')?.querySelector('.dropdown-toggle') || triggerEl);
+        }
+        resolve(confirmed);
+      }, { once: true });
       modal.show();
     });
   }
@@ -460,16 +459,18 @@
 
   function submitFormSafely(form, submitter) {
     if (!form) return;
-    if (form.dataset.confirmBypassed === '1') {
-      form.dataset.confirmBypassed = '';
-      form.submit();
-      return;
-    }
-    form.dataset.confirmBypassed = '1';
+    if (form.dataset.appSubmitting === '1' || !form.isConnected) return;
     if (form.requestSubmit) {
-      form.requestSubmit(submitter instanceof HTMLElement ? submitter : undefined);
+      // 团队共享只在本次 submit 事件中读取确认状态，校验未通过也必须清除。
+      form.dataset.confirmBypassed = '1';
+      try {
+        form.requestSubmit(submitter || undefined);
+      } finally {
+        delete form.dataset.confirmBypassed;
+      }
       return;
     }
+    if (!form.noValidate && !form.reportValidity()) return;
     if (submitter && submitter.getAttribute) {
       const name = submitter.getAttribute('name');
       const value = submitter.getAttribute('value');
@@ -639,7 +640,7 @@
       if (isOptedOutOfNavFeedback(form) || hasNonSelfTarget(form)) {
         return;
       }
-      if (form.dataset.appSubmitting === '1' && form.dataset.confirmBypassed !== '1') {
+      if (form.dataset.appSubmitting === '1') {
         event.preventDefault();
         return;
       }
@@ -692,10 +693,6 @@
       window.location.href = el.getAttribute('href');
       return;
     }
-    if (!isOptedOutOfNavFeedback(form) && !hasNonSelfTarget(form) && !isOptedOutOfNavFeedback(el)) {
-      setFormSubmittingState(form, isSubmit ? el : null);
-      markNavBusy(isSubmit ? el : form);
-    }
     submitFormSafely(form, isSubmit ? el : null);
   });
 
@@ -721,6 +718,7 @@
   window.appCodeDeadline = appCodeDeadline;
   window.appCodeTimer = appCodeTimer;
   window.appCopyWithFeedback = appCopyWithFeedback;
+  window.appResetCopyFeedback = appResetCopyFeedback;
   window.appFocusFirstInvalid = appFocusFirstInvalid;
   window.appGetCsrfToken = appGetCsrfToken;
   window.appCopyToClipboard = appCopyToClipboard;

@@ -1,4 +1,4 @@
-<div class="modal fade code-modal" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
+<div class="modal code-modal" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
         <form id="addEntryForm" class="modal-content app-modal-shell needs-validation" novalidate method="post" action="{% url 'totp:add' %}">
             {% csrf_token %}
