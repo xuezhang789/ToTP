@@ -32,19 +32,19 @@
     <nav class="welcome-links" aria-label="快捷入口">
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:list' %}">
             {% include 'totp/_welcome_icon.html' with icon='person-lock' %}
-            <div><h2>个人空间</h2><small>分组、收藏，快速查找账号</small></div>
-            {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
+            <div><h2>个人空间</h2><small>分组管理，收藏常用账号</small></div>
+            {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:teams' %}">
             {% include 'totp/_welcome_icon.html' with icon='people' %}
-            <div><h2>团队空间</h2><small>分配权限，查看操作记录</small></div>
-            {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
+            <div><h2>团队空间</h2><small>按权限共享，查看操作记录</small></div>
+            {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         {% if external_tool_enabled %}
         <a class="welcome-link" href="{% url 'totp:external_totp_tool' %}">
             {% include 'totp/_welcome_icon.html' with icon='lightning-charge' %}
             <div><h2>临时验证码</h2><small>免登录生成，不保存到账号</small></div>
-            {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
+            {% include 'totp/_welcome_icon.html' with icon='arrow-right' %}
         </a>
         {% endif %}
     </nav>

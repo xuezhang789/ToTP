@@ -132,50 +132,67 @@
 }
 .demo-readout .token-life { width: 2.6em; height: 2.6em; font-size: 1em; --life: 80%; }
 .welcome-demo:not(.is-expiring) .token-life { color: var(--team-ink); }
-.welcome-links, .welcome-guide { width: var(--inner); margin: auto; }
+/* 悬在首屏边缘的入口。关闭临时工具时，其余两项平分可用宽度。 */
+.welcome-links, .welcome-guide { width: var(--inner); margin-inline: auto; }
 .welcome-links {
   display: grid;
   grid-auto-flow: column;
   grid-auto-columns: minmax(0, 1fr);
-  padding-block: clamp(1.5rem, 3.4vw, 4.5rem);
+  gap: clamp(.85rem, 1.55vw, 1.75rem);
+  position: relative;
+  margin-top: clamp(-3.8rem, -3.35vw, -2rem);
 }
 .welcome-link {
   --accent: var(--app-primary);
   --icon-bg: var(--app-primary-soft);
   display: flex;
   align-items: center;
-  gap: clamp(.65rem, 1.15vw, 1.35rem);
-  padding-inline: clamp(.9rem, 2.25vw, 3rem);
+  gap: clamp(.8rem, 1.18vw, 1.35rem);
+  padding: clamp(1.45rem, 2.1vw, 2.35rem) clamp(1.15rem, 1.9vw, 2.25rem);
   color: var(--app-text-color);
-  transition: color .18s;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-xl);
+  box-shadow: var(--app-shadow-soft);
+  transition: border-color .18s, box-shadow .18s;
 }
-.welcome-link:first-child { padding-left: 0; }
-.welcome-link:last-child { padding-right: 0; }
-.welcome-link + .welcome-link { border-left: 1px solid var(--app-border-color); }
 .welcome-link:has(.bi-people) { --accent: var(--team-ink); --icon-bg: var(--team-soft); }
 .welcome-link:has(.bi-lightning-charge) {
-  --accent: color-mix(in srgb, var(--app-primary), #8444e0 70%);
+  --accent: color-mix(in srgb, var(--app-primary), #8740df 74%);
   --icon-bg: color-mix(in srgb, #9053ec 11%, var(--app-surface));
 }
-.welcome-link h2 { color: inherit; font-size: clamp(1rem, 1.33vw, 1.4rem); line-height: 1.45; font-weight: 650; }
+[data-bs-theme="dark"] .welcome-link:has(.bi-lightning-charge) { --accent: #c4a5ff; --icon-bg: #302650; }
+.welcome-link h2 { color: inherit; font-size: clamp(1.1rem, 1.42vw, 1.48rem); line-height: 1.4; font-weight: 660; }
 .welcome-link small {
   display: block;
-  margin-top: .25rem;
+  margin-top: .35rem;
   color: var(--app-muted-color);
-  font-size: clamp(.83rem, 1.06vw, 1rem);
+  font-size: clamp(.85rem, 1.04vw, 1rem);
+  text-wrap: pretty;
 }
 .welcome-link i { align-items: center; justify-content: center; }
 .welcome-link i:first-child {
-  width: 2.5em;
-  height: 2.5em;
-  border-radius: .74em;
-  font-size: clamp(1.2rem, 1.62vw, 1.75rem);
+  width: 2.28em;
+  height: 2.28em;
+  border-radius: .68em;
+  font-size: clamp(1.38rem, 1.88vw, 1.95rem);
   background: var(--icon-bg);
   color: var(--accent);
 }
-.welcome-link i:last-child { margin-left: auto; color: var(--app-muted-color-soft); }
-.welcome-link:is(:hover, :focus-visible), .welcome-link:is(:hover, :focus-visible) i:last-child { color: var(--accent); }
-.welcome-link:is(:hover, :focus-visible) i:first-child { background: color-mix(in srgb, var(--accent) 14%, var(--icon-bg)); }
+.welcome-link i:last-child {
+  color: var(--app-muted-color-soft);
+  margin-left: auto;
+  font-size: 1.17rem;
+  transition: transform .18s;
+}
+.welcome-link:is(:hover, :focus-visible) {
+  color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--app-border-color));
+  box-shadow: var(--app-shadow-float);
+}
+.welcome-link:is(:hover, :focus-visible) i:last-child { color: inherit; transform: translateX(.2em); }
+.welcome-link:active { background: color-mix(in srgb, var(--icon-bg) 48%, var(--app-surface)); }
+
 .welcome-guide {
   text-align: center;
   border-top: 1px solid var(--app-border-color);
@@ -225,9 +242,10 @@
   .welcome { --inner: 91vw; }
   .welcome-kicker { font-size: .85rem; }
   .welcome-demo { font-size: clamp(.69rem, 1.18vw, .82rem); }
-  .welcome-link { padding-inline: .85rem; }
-  .welcome-link i:first-child { font-size: 1.12rem; }
-  .welcome-link small { font-size: .81rem; }
+  .welcome-links { gap: .8rem; }
+  .welcome-link { padding: 1.35rem 1rem; gap: .8rem; }
+  .welcome-link i:first-child { font-size: 1.22rem; }
+  .welcome-link small { font-size: .84rem; }
 }
 @media (min-width: 761px) and (max-width: 990px) {
   .welcome-hero { min-height: 28rem; padding-block: 2.5rem; }
@@ -235,12 +253,12 @@
   .welcome .welcome-intro { font-size: 1.64vw; }
   .welcome .welcome-actions .btn { min-width: 7.35em; }
   .welcome-demo { left: 57%; top: 72%; }
-  .welcome-links { gap: .6rem; }
-  .welcome-link { padding-inline: .65rem; }
+  .welcome-link { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; }
+  .welcome-link > div { display: contents; }
+  .welcome-link h2 { font-size: 1.04rem; }
   .welcome-link i:first-child { font-size: 1rem; }
-  .welcome-link small { font-size: .77rem; }
-  .welcome-link i:last-child { display: none; }
-  .welcome-link { text-wrap: balance; }
+  .welcome-link i:last-child { grid-area: 1 / 3; }
+  .welcome-link small { grid-column: 1 / -1; margin: 0; }
 }
 @media (max-width: 768px) {
   .landing .guest-actions .btn { padding-inline: .56rem; }
@@ -269,11 +287,10 @@
     mask-image: var(--art-fade);
   }
   .welcome-demo { top: auto; bottom: calc(var(--art) * .13 + 1.95rem); left: 50%; transform: translate(-50%, 50%); font-size: clamp(.73rem, calc(var(--art) * .032), .96rem); padding: .92em 1.25em; }
-  .welcome-links { grid-auto-flow: row; padding-block: 1.05rem .55rem; }
-  .welcome-link, .welcome-link:first-child, .welcome-link:last-child { padding: .95rem .55rem; gap: 1rem; }
-  .welcome-link + .welcome-link { border-left: none; border-top: 1px solid var(--app-border-color); }
+  .welcome-links { grid-auto-flow: row; margin-top: -1.2rem; gap: .7rem; }
+  .welcome-link { padding: 1.05rem; border-radius: var(--app-radius-lg); }
   .welcome-link h2 { font-size: 1.03rem; }
-  .welcome-link i:first-child { font-size: 1.22rem; }
+  .welcome-link small { margin-top: .16rem; }
   .welcome-guide ol { grid-template-columns: 1fr; gap: 1.6rem; margin-block: 1.9rem; }
   .welcome-guide li { font-size: .95rem; padding-left: 3rem; }
 }
@@ -281,10 +298,12 @@
   .welcome-orbit { mask-image: var(--art-fade), linear-gradient(90deg,transparent,black 14%, black 86%, transparent); mask-composite: intersect; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .landing .btn, .welcome-link { transition: none; }
+  .landing .btn, .welcome-link, .welcome-link i:last-child { transition: none; }
+  .welcome-link:is(:hover, :focus-visible) i:last-child { transform: none; }
 }
 @media (forced-colors: active) {
   .welcome-orbit { display: none; }
   .welcome-hero { min-height: 0; padding-block: 2.35rem 4.5rem; }
   .welcome-demo { position: static; transform: none; margin: 2rem auto 0; border-color: CanvasText; }
+  .welcome-link { border-color: CanvasText; }
 }

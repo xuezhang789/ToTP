@@ -3,7 +3,7 @@ from pathlib import Path
 
 from django.contrib.staticfiles import finders
 from django.templatetags.static import static
-from django.test import RequestFactory, SimpleTestCase
+from django.test import RequestFactory, SimpleTestCase, override_settings
 from django.urls import reverse
 from django.views import csrf, defaults
 
@@ -27,6 +27,17 @@ class BrandPageTests(SimpleTestCase):
             image = f"brand/dial-{size}.webp"
             self.assertTrue(finders.find(image))
             self.assertContains(response, static(image))
+
+    def test_homepage_shortcuts_follow_external_tool_setting(self):
+        login = reverse("accounts:login")
+        for enabled in (False, True):
+            with self.subTest(enabled=enabled), override_settings(EXTERNAL_TOOL_ENABLED=enabled):
+                response = self.client.get(reverse("dashboard"))
+                shortcuts = response.content.decode().partition('class="welcome-links"')[2].partition("</nav>")[0]
+                self.assertEqual(shortcuts.count('class="welcome-link"'), 3 if enabled else 2)
+                for target in ("totp:list", "totp:teams"):
+                    self.assertIn(f'href="{login}?next={reverse(target)}"', shortcuts)
+                self.assertEqual(reverse("totp:external_totp_tool") in shortcuts, enabled)
 
     def test_branded_errors_do_not_echo_request_or_exception(self):
         request = RequestFactory().get("/private-test-path/")
