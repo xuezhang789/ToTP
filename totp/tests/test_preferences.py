@@ -247,6 +247,7 @@ class PreferenceRaceTests(TransactionTestCase):
             self.skipTest("需要 SQLite 文件库")
 
         def restore():
+            connection.close()
             with connection.cursor() as cursor:
                 cursor.execute("PRAGMA journal_mode=DELETE")
                 self.assertEqual(cursor.fetchone(), ("delete",))
@@ -283,6 +284,48 @@ class PreferenceRaceTests(TransactionTestCase):
         with self.assertRaises(Http404):
             _save_preference(owner, entry.pk, "1:0:8", values)
         self.assertEqual(entry.preferences.get().rank, 8)
+
+    def test_wal_probe_is_reused_only_on_the_same_open_connection(self):
+        self.enable_wal()
+        owner = get_user_model().objects.create_user("owner")
+        entry = TOTPEntry.objects.create(user=owner, name="Mail")
+        values = {"favorite": True, "pinned": False, "rank": 1}
+        with CaptureQueriesContext(connection) as queries:
+            self.assertTrue(_save_preference(owner, entry.pk, "0:0:", values))
+            self.assertTrue(_save_preference(owner, entry.pk, "1:0:1", dict(values, rank=2)))
+        self.assertEqual(sum("PRAGMA main.journal_mode" in q["sql"] for q in queries), 1)
+
+        connection.close()
+        with CaptureQueriesContext(connection) as queries:
+            self.assertTrue(_save_preference(owner, entry.pk, "1:0:2", dict(values, rank=3)))
+        self.assertEqual(sum("PRAGMA main.journal_mode" in q["sql"] for q in queries), 1)
+
+    def test_wal_updates_preserve_preference_ids_and_sequence(self):
+        self.enable_wal()
+        owner = get_user_model().objects.create_user("owner")
+        first, last, new = [
+            TOTPEntry.objects.create(user=owner, name=name) for name in ("Mail", "Work", "Chat")
+        ]
+        low = EntryPreference.objects.create(user=owner, entry=first, favorite=True)
+        high = EntryPreference.objects.create(user=owner, entry=last, favorite=True)
+        values = {"favorite": True, "pinned": False, "rank": 1}
+
+        def rows():
+            prefs = EntryPreference.objects.filter(user=owner).order_by("pk")
+            return list(prefs.values_list("pk", "entry_id", "rank"))
+
+        self.assertTrue(_save_preference(owner, first.pk, "1:0:", values))
+        self.assertEqual(rows(), [(low.pk, first.pk, 1), (high.pk, last.pk, None)])
+        self.assertTrue(_save_preference(owner, last.pk, None, dict(values, rank=2)))
+        expected = [(low.pk, first.pk, 1), (high.pk, last.pk, 2)]
+        self.assertEqual(rows(), expected)
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "SELECT seq FROM sqlite_sequence WHERE name=%s", (EntryPreference._meta.db_table,)
+            )
+            self.assertEqual(cursor.fetchone(), (high.pk,))
+        self.assertTrue(_save_preference(owner, new.pk, "0:0:", dict(values, rank=3)))
+        self.assertEqual(rows(), [*expected, (high.pk + 1, new.pk, 3)])
 
     def test_wal_clear_only_affects_active_personal_entries_with_matching_revision(self):
         self.enable_wal()

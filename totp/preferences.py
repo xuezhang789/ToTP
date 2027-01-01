@@ -66,10 +66,14 @@ def _matches_previous(previous, row):
 def _write_personal_wal(user, pk, previous, values):
     """在一条原子语句里检查归属、比较旧值并写入个人偏好。"""
     with connection.cursor() as cursor:
-        # 仅读取模式。回滚日志下提交还需要等待读者，继续用 IMMEDIATE 排队。
-        cursor.execute("PRAGMA main.journal_mode")
-        if cursor.fetchone()[0] != "wal":
-            return False
+        # 日志模式只在停服并关闭连接后切换。仅复用当前物理连接上确认过的 WAL，
+        # Django 重连后必须重新探测。回滚日志下仍用 IMMEDIATE 排队。
+        db = cursor.db
+        if getattr(db, "_totp_wal_connection", None) is not db.connection:
+            cursor.execute("PRAGMA main.journal_mode")
+            if cursor.fetchone()[0] != "wal":
+                return False
+            db._totp_wal_connection = db.connection
         if not any(values.values()):
             cursor.execute(
                 """DELETE FROM totp_entrypreference
@@ -80,9 +84,10 @@ def _write_personal_wal(user, pk, previous, values):
                 (user.pk, pk, pk, user.pk, previous, previous),
             )
             return cursor.rowcount == 1
+        # 已有偏好沿用原主键，避免每次更新都推进 sqlite_sequence。新行的 p.id 为 NULL。
         cursor.execute(
-            """INSERT INTO totp_entrypreference (user_id, entry_id, favorite, pinned, rank)
-               SELECT e.user_id, e.id, %s, %s, %s
+            """INSERT INTO totp_entrypreference (id, user_id, entry_id, favorite, pinned, rank)
+               SELECT p.id, e.user_id, e.id, %s, %s, %s
                FROM totp_totpentry e
                LEFT JOIN totp_entrypreference p ON p.user_id=e.user_id AND p.entry_id=e.id
                WHERE e.user_id=%s AND e.id=%s AND e.team_id IS NULL AND NOT e.is_deleted
