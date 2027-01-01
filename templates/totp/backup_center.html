@@ -33,7 +33,8 @@
 
         <section id="verification" class="account-panel" aria-labelledby="verificationTitle">
             <h2 id="verificationTitle"><i class="bi bi-file-earmark-check" aria-hidden="true"></i>验证备份文件</h2>
-            <p class="settings-note" id="verifyHelp">上传本站生成的加密 JSON，服务器会核对口令、格式和条目。验证不会覆盖数据，也不会保留文件或口令。</p>
+            <p class="settings-note" id="verifyHelp">上传本站生成的加密 JSON 文件（最大 2 MB），服务器会核对口令、格式和条目。验证不会覆盖数据，也不会保留文件或口令。</p>
+            {% if error or verified %}<div id="verificationResult">
             {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
             {% if verified %}
                 <p role="status" class="alert alert-success">验证通过 · v{{ verified.version }} · 可读取 {{ verified.count }} 条个人密钥。<br>
@@ -43,6 +44,7 @@
                 </p>
                 {% for note in verified.warnings %}<p class="alert alert-warning">{{ note }}</p>{% endfor %}
             {% endif %}
+            </div>{% endif %}
             {% if recent %}
             <form class="auth-form-stack" method="post" action="{% url 'totp:backup_center' %}#verification" enctype="multipart/form-data" id="verifyBackup">
                 {% csrf_token %}
@@ -66,10 +68,18 @@
                     const label = input.nextElementSibling;
                     const name = label.querySelector('span');
                     const hint = name.textContent;
+                    const result = document.getElementById('verificationResult');
                     function showFilename() {
-                        name.textContent = input.files[0]?.name || hint;
+                        const file = input.files[0];
+                        name.textContent = file?.name || hint;
+                        input.setCustomValidity(file?.size === 0 ? '文件为空，请重新选择。'
+                            : file?.size > 2 * 1024 * 1024 ? '文件超过 2 MB，请勿拆分加密备份。' : '');
                     }
-                    input.addEventListener('change', showFilename);
+                    input.form.addEventListener('input', () => result?.remove());
+                    input.addEventListener('change', () => {
+                        result?.remove();
+                        showFilename();
+                    });
                     window.addEventListener('pageshow', showFilename);
                     label.hidden = false;
                 })();

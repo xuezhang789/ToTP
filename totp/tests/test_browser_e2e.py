@@ -1188,7 +1188,8 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click(".auth-submit-btn")
         page.wait_for_selector("#importModal.show")
-        page.check("#importModeFile", force=True)
+        page.click('label[for="importModeFile"]')
+        self.assertTrue(page.is_checked("#importModeFile"))
         package = encrypt_backup(b"JBSWY3DPEHPK3PXP|Restored|Work", "test backup")
         page.set_input_files("#importFileInput", {
             "name": "backup.json", "mimeType": "application/json",
@@ -2932,8 +2933,10 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertTrue(field.evaluate("el => document.activeElement === el"))
         self.assertEqual(field.evaluate("el => [el.selectionStart, el.selectionEnd]"), [2, 6])
         self.assertEqual(field.evaluate("el => getComputedStyle(el).webkitTextSecurity"), "none")
-        page.check("#importModeFile", force=True)
-        page.check("#importModeManual", force=True)
+        page.click('label[for="importModeFile"]')
+        self.assertTrue(page.is_checked("#importModeFile"))
+        page.click('label[for="importModeManual"]')
+        self.assertTrue(page.is_checked("#importModeManual"))
         self.assertEqual(toggle.get_attribute("aria-pressed"), "false")
         self.assertEqual(field.input_value(), text)
         toggle.click()

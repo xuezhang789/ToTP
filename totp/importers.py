@@ -12,7 +12,7 @@ from typing import List
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
-from .backup import decrypt_backup
+from .backup import BackupPassphraseRequired, decrypt_backup
 from .details import DETAIL_FIELDS, clean_details
 from .utils import normalize_google_secret, parse_otpauth
 
@@ -35,12 +35,29 @@ class ParseResult:
     entries: List[ParsedEntry]
     warnings: List[str]
     errors: List[str]
+    passphrase_required: bool = False
 
 
 BACKUP_SOURCE = "加密备份"
 MAX_NAME_LEN = 64
 MAX_GROUP_LEN = 40
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
+
+
+def entry_limit(source):
+    if source == BACKUP_SOURCE:
+        return int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
+    return int(getattr(settings, "IMPORT_MAX_ENTRIES", 500) or 500)
+
+
+def entry_limit_error(source, count):
+    """文件验证、预览和确认按同一上限处理。加密文件不能拆分。"""
+    limit = entry_limit(source)
+    if limit <= 0 or count <= limit:
+        return ""
+    if source == BACKUP_SOURCE:
+        return f"备份超过单次恢复上限 {limit} 条，请联系管理员核对上限，请勿拆分加密备份。"
+    return f"单次最多导入 {limit} 条密钥，请分批处理"
 
 
 def parse_manual_text(text: str, *, source="手动粘贴") -> ParseResult:
@@ -153,7 +170,10 @@ def parse_bitwarden_csv(reader: csv.DictReader) -> ParseResult:
 def _structured_entries(plaintext):
     try:
         data = json.loads(plaintext)
-        if not isinstance(data, dict) or data.get("version") != 2 or not isinstance(data.get("entries"), list):
+        if (
+            not isinstance(data, dict) or type(data.get("version")) is not int
+            or data["version"] != 2 or not isinstance(data.get("entries"), list)
+        ):
             raise ValueError
         entries, warnings, seen = [], [], set()
         for idx, row in enumerate(data["entries"], 1):
@@ -191,7 +211,11 @@ def _parse_backup(payload, passphrase):
     plaintext = decrypt_backup(payload, passphrase)
     result = parse_backup_rows(plaintext, payload["version"])
     meta = payload.get("meta", {})
-    if not isinstance(meta, dict) or ("count" in meta and meta["count"] != len(result.entries)):
+    if (
+        not isinstance(meta, dict)
+        or ("count" in meta and (type(meta["count"]) is not int or meta["count"] != len(result.entries)))
+        or type(meta.get("skipped_unavailable", 0)) is not int or meta.get("skipped_unavailable", 0) < 0
+    ):
         raise ValueError("备份条目数不一致，请核对原始备份后重试。")
     if meta.get("skipped_unavailable"):
         result.warnings.append("导出时有部分密钥不可用，备份未包含这些密钥")
@@ -210,9 +234,9 @@ def validate_backup(uploaded_file, passphrase):
         raise ValueError("请上传本站加密 JSON 备份。")
     result = _parse_backup(payload, passphrase)
     count = len(result.entries)
-    limit = int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
-    if limit > 0 and count > limit:
-        raise ValueError(f"备份超过单次恢复上限 {limit} 条。")
+    error = entry_limit_error(BACKUP_SOURCE, count)
+    if error:
+        raise ValueError(error)
     return {"version": payload["version"], "count": count, "warnings": result.warnings}
 
 
@@ -230,6 +254,8 @@ def parse_authy_json(data: str, *, passphrase="") -> ParseResult:
     if isinstance(payload, dict) and ("cipher" in payload or "kdf" in payload):
         try:
             return _parse_backup(payload, passphrase)
+        except BackupPassphraseRequired as exc:
+            return ParseResult([], [], [str(exc)], passphrase_required=True)
         except ValueError as exc:
             return ParseResult([], [], [str(exc)])
 

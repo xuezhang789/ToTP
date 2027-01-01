@@ -15,6 +15,10 @@ from .details import DETAIL_FIELDS
 ITERATIONS = 200_000
 
 
+class BackupPassphraseRequired(ValueError):
+    """已识别本站备份，导入界面应提示用户填写口令。"""
+
+
 def export_row(secret, entry):
     fields = [secret, entry.name]
     if entry.group_id:
@@ -25,6 +29,7 @@ def export_row(secret, entry):
 
 
 def serialize_backup(entries):
+    entries = list(entries)
     if not any(getattr(entry, key) for entry, _ in entries for key in DETAIL_FIELDS):
         return 1, "".join(export_row(secret, entry) for entry, secret in entries).encode()
     rows = [
@@ -72,7 +77,7 @@ def decrypt_backup(payload: dict, password: str) -> str:
     except (KeyError, TypeError, ValueError) as exc:
         raise ValueError("备份格式无效或版本不受支持") from exc
     if not password.strip():
-        raise ValueError("请输入导出时设置的备份口令")
+        raise BackupPassphraseRequired("请输入导出时设置的备份口令")
     try:
         return _cipher(password.strip(), salt).decrypt(cipher["token"].encode()).decode()
     except (InvalidToken, UnicodeError) as exc:

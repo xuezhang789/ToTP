@@ -38,12 +38,6 @@ from .views import (
 )
 
 
-def _import_entries_limit(source="") -> int:
-    if source == importers.BACKUP_SOURCE:
-        return int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
-    return int(getattr(settings, "IMPORT_MAX_ENTRIES", 500) or 500)
-
-
 @sensitive_variables()
 def _collect_exportable_entries(queryset, *, validate_secrets=False):
     exportable_entries = []
@@ -144,18 +138,15 @@ def batch_import_preview(request):
     )
 
     if result.errors:
-        return JsonResponse({"ok": False, "errors": result.errors}, status=400)
+        response = {"ok": False, "errors": result.errors}
+        if result.passphrase_required:
+            response["error"] = "backup_passphrase_required"
+        return JsonResponse(response, status=400)
     if not result.entries:
         return JsonResponse({"ok": False, "errors": result.warnings[:1] or ["没有可导入的密钥，请检查文件或粘贴的内容。"]}, status=400)
-    import_limit = _import_entries_limit(result.entries[0].source)
-    if import_limit > 0 and len(result.entries) > import_limit:
-        return JsonResponse(
-            {
-                "ok": False,
-                "errors": [f"单次最多导入 {import_limit} 条密钥，请分批处理"],
-            },
-            status=400,
-        )
+    limit_error = importers.entry_limit_error(result.entries[0].source, len(result.entries))
+    if limit_error:
+        return JsonResponse({"ok": False, "errors": [limit_error]}, status=400)
 
     names = [entry.name for entry in result.entries]
     scope = {"team": target_team} if target_team else {"user": request.user, "team__isnull": True}
@@ -268,12 +259,9 @@ def batch_import_apply(request):
         return JsonResponse({"ok": False, "error": "缺少有效的导入数据"}, status=400)
     if not isinstance(raw_entries[0], dict):
         return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
-    import_limit = _import_entries_limit(raw_entries[0].get("source"))
-    if import_limit > 0 and len(raw_entries) > import_limit:
-        return JsonResponse(
-            {"ok": False, "error": f"单次最多导入 {import_limit} 条密钥，请分批处理"},
-            status=400,
-        )
+    limit_error = importers.entry_limit_error(raw_entries[0].get("source"), len(raw_entries))
+    if limit_error:
+        return JsonResponse({"ok": False, "error": limit_error}, status=400)
 
     entries: list[importers.ParsedEntry] = []
     errors: list[str] = []
@@ -576,13 +564,13 @@ def export_encrypted_package(request):
         messages.info(request, "暂无可导出的个人密钥。")
         return redirect("totp:list")
 
-    limit = _import_entries_limit(importers.BACKUP_SOURCE)
+    limit = importers.entry_limit(importers.BACKUP_SOURCE)
     if total > limit:
         messages.error(
             request,
             (
                 f"密钥数量过多（{total} 条），为避免导出时占用过多资源，"
-                f"单次最多导出 {limit} 条。请减少条目数量或分批处理后再试。"
+                f"单次最多导出 {limit} 条。请联系管理员核对导出上限。"
             ),
         )
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
@@ -597,8 +585,15 @@ def export_encrypted_package(request):
     entry_count = len(exportable_entries)
     version, plaintext = serialize_backup(exportable_entries)
     try:
-        if len(importers.parse_backup_rows(plaintext.decode(), version).entries) != entry_count:
-            raise ValueError
+        restored = importers.parse_backup_rows(plaintext.decode(), version).entries
+        # 即使条数一致，也不能把还原后字段丢失或名称改变的文件登记为有效备份。
+        for (entry, secret), row in zip(exportable_entries, restored, strict=True):
+            if (
+                row.name != entry.name or row.secret != secret
+                or row.group != (entry.group.name if entry.group_id else "")
+                or any(row.details.get(key, "") != getattr(entry, key) for key in DETAIL_FIELDS)
+            ):
+                raise ValueError
     except ValueError:
         messages.error(request, "备份未通过恢复检查。请检查账号名称、分组和详情是否符合导入要求。")
         return redirect("totp:backup_center")
@@ -701,7 +696,7 @@ def export_offline_package(request):
             request,
             (
                 f"密钥数量过多（{total} 条），离线包会包含所有密钥并占用较大内存，"
-                f"单次最多导出 {limit} 条。请减少条目数量或分批处理后再试。"
+                f"单次最多导出 {limit} 条。请联系管理员核对导出上限。"
             ),
         )
         return redirect("totp:list")

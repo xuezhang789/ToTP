@@ -76,9 +76,10 @@ def center(request):
     if request.method == "POST":
         if request.POST.get("action") == "saved":
             pk = request.POST.get("receipt", "")
-            if not pk.isascii() or not pk.isdigit() or len(pk) > 18 or not user.backup_receipts.filter(
-                pk=int(pk)
-            ).update(saved_at=timezone.now()):
+            if not pk.isascii() or not pk.isdigit() or len(pk) > 18:
+                raise Http404
+            receipt = user.backup_receipts.filter(pk=int(pk))
+            if not receipt.filter(saved_at__isnull=True).update(saved_at=timezone.now()) and not receipt.exists():
                 raise Http404
             messages.success(request, "已记录你对文件保存状态的确认。")
             return redirect("totp:backup_center")

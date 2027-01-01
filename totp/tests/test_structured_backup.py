@@ -7,10 +7,10 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from totp.backup import decrypt_backup, encrypt_backup
+from totp.backup import decrypt_backup, encrypt_backup, serialize_backup
 from totp.details import DETAIL_FIELDS
 from totp.import_preview_service import IMPORT_PREVIEW_SESSION_KEY
-from totp.importers import validate_backup
+from totp.importers import parse_backup_rows, validate_backup
 from totp.models import Group, Team, TOTPEntry
 from totp.utils import decrypt_str, encrypt_str
 
@@ -77,6 +77,33 @@ class StructuredBackupTests(TestCase):
         self.assertEqual(restored.group.name, self.entry.group.name)
         self.assertEqual({field: getattr(restored, field) for field in DETAIL_FIELDS}, self.details)
 
+    def test_serialization_does_not_drop_rows_from_single_pass_iterables(self):
+        entries = list(TOTPEntry.objects.filter(user=self.owner).order_by("pk"))
+        for expected in (2, 1):
+            version, body = serialize_backup((entry, self.secret) for entry in entries)
+            self.assertEqual(version, expected)
+            restored = parse_backup_rows(body.decode(), version).entries
+            self.assertEqual([row.name for row in restored], [entry.name for entry in entries])
+            for key in DETAIL_FIELDS:
+                setattr(entries[0], key, "")
+
+    def test_verification_and_import_reject_malformed_counts(self):
+        payload = self.export().json()
+        for meta in ({"count": 2.0}, {"skipped_unavailable": -1}, {"skipped_unavailable": "0"}):
+            with self.subTest(meta=meta):
+                raw = json.dumps({**payload, "meta": meta}).encode()
+                with self.assertRaisesRegex(ValueError, "条目数"):
+                    validate_backup(self.upload(raw), self.password)
+                preview = self.preview(raw)
+                self.assertEqual(preview.status_code, 400)
+                self.assertNotIn("preview_token", preview.json())
+
+    def test_same_count_does_not_hide_a_lossy_round_trip(self):
+        TOTPEntry.objects.filter(pk=self.entry.pk).update(name="主账号 ")
+        self.assertRedirects(self.export(), reverse("totp:backup_center"), fetch_redirect_response=False)
+        self.assertFalse(self.owner.backup_receipts.exists())
+        self.assertFalse(self.entry.audits.exists())
+
     def test_team_restore_drops_private_details(self):
         team = Team.objects.create(owner=self.receiver, name="Team")
         team.memberships.create(user=self.receiver, role="owner")
@@ -98,9 +125,16 @@ class StructuredBackupTests(TestCase):
                 with self.assertRaises(ValueError):
                     validate_backup(self.upload(raw), "different password")
         self.assertNotIn(IMPORT_PREVIEW_SESSION_KEY, self.client.session)
+        token = self.preview(current).json()["preview_token"]
         with override_settings(EXPORT_ENCRYPTED_MAX_ENTRIES=1):
-            with self.assertRaisesRegex(ValueError, "上限"):
+            with self.assertRaisesRegex(ValueError, "上限") as raised:
                 validate_backup(self.upload(current), self.password)
+            result = self.client.post(reverse("totp:batch_import_apply"), {
+                "preview_token": token,
+            }, content_type="application/json")
+            self.assertEqual(result.json()["error"], str(raised.exception))
+            self.assertEqual(self.preview(current).json()["errors"], [str(raised.exception)])
+            self.assertFalse(TOTPEntry.objects.filter(user=self.receiver).exists())
 
     def test_invalid_detail_rejects_whole_file_without_leaking_data(self):
         payload = self.export().json()

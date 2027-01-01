@@ -62,6 +62,10 @@ class BackupCenterTests(TestCase):
         self.assertEqual(self.client.post(self.url, data).status_code, 302)
         receipt.refresh_from_db()
         self.assertIsNotNone(receipt.saved_at)
+        original = receipt.saved_at
+        self.assertEqual(self.client.post(self.url, data).status_code, 302)
+        receipt.refresh_from_db()
+        self.assertEqual(receipt.saved_at, original)
         self.client.force_login(get_user_model().objects.create_user("other"))
         self.assertEqual(self.client.post(self.url, data).status_code, 404)
         self.assertContains(self.client.get(self.url), "暂无记录")

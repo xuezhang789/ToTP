@@ -1,9 +1,51 @@
+import json
+
+from django.urls import reverse
+
+from totp.backup import encrypt_backup
 from totp.models import TOTPEntry
 from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 from totp.utils import encrypt_str
 
 
 class ImportDialogTests(BrowserLiveServerTestCase):
+    def test_verification_result_belongs_to_one_file_and_renamed_backup_can_be_imported(self):
+        password = "StrongPass123!"
+        user = self.user_model.objects.create_user(username="backup_recipient", password=password)
+        page = self.page
+        self._login_via_form(page, user.username, password)
+        page.goto(self._absolute_url(reverse("totp:backup_center")))
+        page.click('a[href*="/auth/reauth/"]')
+        page.fill("#reauthPassword", password)
+        page.click(".auth-submit-btn")
+        phrase = "synthetic backup"
+        backup = {
+            "name": "archive.json", "mimeType": "application/json",
+            "buffer": json.dumps(encrypt_backup(b"JBSWY3DPEHPK3PXP|Mail|Work", phrase)).encode(),
+        }
+        page.set_input_files("#backupFile", backup)
+        page.fill("#backupPassphrase", phrase)
+        with page.expect_navigation():
+            page.click("#verifyBackup button[type=submit]")
+        page.wait_for_selector("#verification [role=status]")
+        page.set_input_files("#backupFile", {**backup, "name": "other.json", "buffer": b"{}"})
+        self.assertFalse(page.is_visible("#verification [role=status]"))
+        self.assertFalse(TOTPEntry.objects.filter(user=user).exists())
+
+        page.click('a[href*="modal=import"]')
+        page.wait_for_selector("#importModal.show")
+        page.check("#importModeFile", force=True)
+        page.set_input_files("#importFileInput", {**backup, "name": "archive.txt", "mimeType": "text/plain"})
+        page.click("#importPreviewBtn")
+        page.wait_for_selector("#backupPassword:focus")
+        page.fill("#backupPassword", phrase)
+        page.click("#importPreviewBtn")
+        page.wait_for_selector("#importApplyBtn:enabled")
+        self.assertEqual(page.input_value("#backupPassword"), "")
+        with page.expect_navigation():
+            page.click("#importApplyBtn")
+        self.assertEqual(TOTPEntry.objects.get(user=user, name="Mail").group.name, "Work")
+
     def test_editing_duplicate_preview_keeps_input_and_requires_a_new_preview(self):
         password = "StrongPass123!"
         user = self.user_model.objects.create_user(username="import_editor", password=password)

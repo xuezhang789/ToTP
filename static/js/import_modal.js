@@ -376,7 +376,7 @@
           return;
         }
         if (!file.size || file.size > 2 * 1024 * 1024) {
-          showImportError(file.size ? '文件超过 2 MB，请分批导入。' : '文件为空，请重新选择。', importFileInput);
+          showImportError(file.size ? '文件超过 2 MB，请选择较小的文件。请勿拆分加密备份。' : '文件为空，请重新选择。', importFileInput);
           return;
         }
         formData.append('file', file);
@@ -410,6 +410,12 @@
           if (!resp.ok || !data.ok) {
             if (data.error === 'invalid_asset') refreshAssetField(true);
             const message = (data.errors && data.errors[0]) || data.error || DEFAULT_TEXTS.parseError;
+            if (data.error === 'backup_passphrase_required') {
+              // 文件可能已改名，以服务器识别出的内容为准。
+              passwordField.hidden = false;
+              showImportError(message, password);
+              return;
+            }
             throw new Error(message);
           }
           password.value = '';
