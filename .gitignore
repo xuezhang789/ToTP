@@ -1,11 +1,11 @@
 .DS_Store
 .venv/
-# 本机配置及其备份可能包含密钥。只提交不含真实凭据的模板。
-.env
-.env.*
-!.env.example
-!.env.development.example
-!.env.production.example
+# 配置示例放在 deploy/examples/。忽略运行配置及其备份。
+*.env
+*.env.*
+env.common
+env.development
+env.production
 db.sqlite3
 db.sqlite3-*
 db.sqlite3.backup*
@@ -17,8 +17,16 @@ db.sqlite3.backup*
 *.sqlite3
 *.sqlite3-*
 *.sqlite3.*
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
 *.pem
 *.key
+*.p8
+*.ppk
+*.jks
+*.keystore
 *.p12
 *.pfx
 *.log
