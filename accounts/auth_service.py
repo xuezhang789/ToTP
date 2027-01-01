@@ -160,6 +160,7 @@ def authenticate_identifier(request, identifier: str, password: str):
             request,
             method=AuthAudit.Method.PASSWORD,
             status=AuthAudit.Status.FAILED,
+            user=getattr(request, "_attempted_login_user", None),
             identifier=identifier,
             metadata={"reason": "bad_credentials"},
         )
@@ -197,6 +198,7 @@ def complete_login(request, user, *, method: str, identifier: str = "", metadata
 
     request.session.pop("captcha_scope", None)
     request.session.pop("login_ended", None)
+    request.device_login_method = method
     login(request, user)
     audit_auth_event(
         AuthAudit.Action.LOGIN,

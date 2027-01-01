@@ -10,5 +10,7 @@ class AccountsConfig(AppConfig):
     name = "accounts"
 
     def ready(self):
+        from . import devices  # noqa: F401  注册登录设备信号
+
         for name in ("django.server", "django.request", "django.security.csrf"):
             logging.getLogger(name).addFilter(redact_request_url)

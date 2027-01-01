@@ -68,3 +68,31 @@ class GoogleIdentity(models.Model):
     # 仅迁移时为旧无密码账号预留空记录。删除绑定后不再具备自动补绑资格。
     sub = models.CharField(max_length=255, unique=True, null=True)
     linked_at = models.DateTimeField(default=timezone.now, null=True)
+
+
+class LoginDevice(models.Model):
+    """数据库会话的归属索引。页面只使用独立的记录编号，退出、过期清理时跟随会话删除。"""
+
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="login_devices")
+    session = models.OneToOneField("sessions.Session", on_delete=models.CASCADE, related_name="device")
+    method = models.CharField(max_length=24, default=AuthAudit.Method.SESSION)
+    name = models.CharField(max_length=80, default="未知设备")
+    login_ip = models.GenericIPAddressField(null=True)
+    logged_in_at = models.DateTimeField(null=True, default=timezone.now)
+    last_active_at = models.DateTimeField(null=True, default=timezone.now)
+
+    class Meta:
+        ordering = ["-last_active_at", "-pk"]
+
+
+class LoginNotice(models.Model):
+    """用户开启新设备邮件提醒后创建，停用时移除。"""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="login_notice")
+
+
+class WorkspacePrivacy(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="privacy")
+    mask_codes = models.BooleanField(default=False)
+    idle_minutes = models.PositiveSmallIntegerField(default=0)
+    configured_at = models.DateTimeField(default=timezone.now)

@@ -197,7 +197,9 @@ def login_view(request):
     # 列表轮询可能先跟随重定向获取登录页，不能让后台请求提前消费提示。
     if ended and request.method == "GET" and request.headers.get("Sec-Fetch-Dest", "document") == "document":
         request.session.pop("login_ended", None)
-        if ended == "google":
+        if ended == "idle":
+            messages.info(request, "长时间未操作，已自动锁定。请重新登录。")
+        elif ended == "google":
             messages.info(request, "Google 绑定已变更，此设备已退出。请重新登录。")
         else:
             messages.info(request, "此设备的登录已失效，请重新登录。")

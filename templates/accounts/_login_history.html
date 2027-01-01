@@ -1,0 +1,12 @@
+<ul class="settings-list">
+    {% for event in events %}
+    <li class="settings-row history-row">
+        <div>
+            <strong>{{ event.name }}</strong>
+            <small>{{ event.method_label }} · {{ event.ip_address|default:"未知 IP" }}</small>
+            <small><time datetime="{{ event.created_at|date:'c' }}">{{ event.created_at|date:"Y-m-d H:i" }}</time></small>
+        </div>
+        <span class="account-state {% if event.status == 'success' %}is-on{% elif event.status == 'failed' %}is-error{% else %}is-warning{% endif %}">{{ event.get_status_display }}</span>
+    </li>
+    {% endfor %}
+</ul>

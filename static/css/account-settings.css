@@ -1,0 +1,158 @@
+.settings-workspace, .settings-grid, .settings-column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.25rem;
+  align-content: start;
+}
+.settings-grid {
+  grid-template-columns: minmax(0, 1.5fr) minmax(22rem, 1fr);
+  align-items: start;
+  font-variant-numeric: tabular-nums;
+}
+.settings-workspace { gap: 1rem; font-variant-numeric: tabular-nums; }
+.settings-workspace > .account-header a { flex: none; }
+@media (max-width: 991.98px) {
+  .settings-grid, .settings-column { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
+  .settings-workspace { gap: .85rem; }
+}
+.account-state {
+  color: var(--app-muted-color);
+  font-size: .81rem;
+  font-weight: 450;
+  line-height: 1.45;
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  background: var(--app-surface-alt);
+  padding: .22rem .6rem;
+  border-radius: 2rem;
+  white-space: nowrap;
+}
+.account-state.is-on { color: var(--app-success); }
+.account-state.is-warning { color: var(--app-warning); }
+.account-state.is-error { color: var(--app-danger); }
+.account-state:is(.is-on, .is-warning, .is-error) {
+  background: color-mix(in srgb, currentColor 9%, var(--app-surface));
+}
+.account-state:is(.is-on, .is-warning, .is-error)::before {
+  content: "";
+  width: .4rem;
+  height: .4rem;
+  border-radius: 50%;
+  background: currentColor;
+}
+.account-totals {
+  margin: 0;
+  padding: .95rem 0;
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-lg);
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  text-align: center;
+}
+.account-totals div + div { border-left: 1px solid var(--app-border-color); }
+.account-totals dt { color: var(--app-muted-color); font-size: .83rem; font-weight: 450; }
+.account-totals dd { margin: .15rem 0 0; font-size: 1.25rem; font-weight: 650; }
+
+/* 账号设置共用的列表、状态和操作 */
+.settings-workspace .settings-grid .account-panel { gap: 1.1rem; }
+.settings-grid .account-panel :is(form, input, .access-input, .auth-field-wrap) { min-width: 0; }
+.settings-workspace .settings-grid .btn {
+  font-size: .925rem;
+  padding-inline: 1rem;
+  min-height: 44px;
+}
+.settings-workspace .settings-grid h2 { line-height: 1.4; }
+.account-count:not([hidden]) {
+  display: inline-block;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-dark);
+  font-size: .8rem;
+  font-weight: 600;
+  padding: .18rem .52rem;
+  border-radius: 2rem;
+}
+.settings-note, .settings-list small, .settings-empty, .settings-hints {
+  display: block;
+  margin: 0;
+  color: var(--app-muted-color);
+  font-size: .875rem;
+  line-height: 1.6;
+}
+.settings-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.settings-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: .4rem .85rem;
+  align-items: center;
+}
+.settings-row + .settings-row {
+  margin-top: 1rem;
+  border-top: 1px solid var(--app-border-color);
+  padding-top: 1rem;
+}
+.settings-row > i, .settings-empty > i {
+  display: grid;
+  place-items: center;
+  height: 2.5rem;
+  width: 2.5rem;
+  border-radius: var(--app-radius-lg);
+  color: var(--app-muted-color);
+  font-size: 1.2rem;
+  background: var(--app-surface-alt);
+}
+.settings-row > i { align-self: start; }
+.settings-row strong, .settings-empty strong { font-size: .96rem; font-weight: 600; color: var(--app-text-color); }
+.settings-row small { margin-top: .18rem; }
+.settings-empty {
+  padding: 1.4rem 1rem;
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-lg);
+  text-align: center;
+}
+.settings-empty > i { margin: 0 auto .5rem; background: var(--app-surface); color: var(--app-primary); }
+.settings-empty strong { display: block; margin-bottom: .25rem; }
+.settings-actions, .settings-inline {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem;
+}
+.settings-actions { gap: .75rem; }
+.settings-actions > .btn { max-width: 100%; }
+.settings-hints { padding-left: 1.2rem; }
+.settings-hints li::marker { color: var(--app-primary); }
+.settings-hints li + li { margin-top: .5rem; }
+.settings-divider { border-top: 1px solid var(--app-border-color); padding-top: 1rem; }
+.settings-grid .account-panel .auth-form-stack { gap: .9rem; }
+.settings-grid .account-panel .auth-form-stack > .btn {
+  margin-top: .15rem;
+  align-self: flex-end;
+  justify-self: end;
+}
+.settings-grid .alert { margin: 0; font-size: .9rem; }
+.settings-grid :is(.account-panel, input) { scroll-margin-top: 5rem; }
+.settings-more summary {
+  color: var(--app-primary);
+  font-size: .9rem;
+  font-weight: 550;
+  line-height: 1.5;
+  padding-block: .7rem;
+  min-height: 44px;
+}
+.settings-more[open] summary { margin-bottom: .5rem; }
+.settings-more:not([open]) { margin-block: -.75rem; }
+
+@media (max-width: 991.98px) {
+  .settings-workspace .settings-grid .account-panel { gap: 1rem; }
+}
+@media (max-width: 575.98px) {
+  .settings-workspace .settings-grid .btn { padding-inline: .75rem; }
+  .settings-actions { gap: .5rem; }
+  .settings-actions > .btn { flex: 1 0 auto; }
+  .settings-grid .account-panel .auth-form-stack > .btn { width: 100%; }
+  .settings-row { column-gap: .6rem; }
+  .settings-row > i { width: 2rem; height: 2rem; font-size: 1.05rem; }
+  .settings-row small { font-size: .82rem; }
+  .settings-inline { gap: .25rem .45rem; }
+}

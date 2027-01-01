@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import captcha, views
+from . import captcha, devices, privacy, views
 
 app_name = "accounts"
 # 以下路径统一挂在 /auth/ 下，模板和视图通过 accounts 命名空间引用。
@@ -18,6 +18,11 @@ urlpatterns = [
     path("api/reauth/google/", views.reauth_google, name="reauth_google"),
     # 个人资料与 Google One Tap 登录。
     path("profile/", views.profile_view, name="profile"),
+    path("privacy/", privacy.configure, name="privacy"),
+    path("activity/", privacy.touch, name="touch"),
+    path("devices/", devices.device_list, name="devices"),
+    path("devices/revoke/", devices.revoke, name="device_revoke"),
+    path("devices/notices/", devices.notices, name="device_notices"),
     path("api/google/one-tap/", views.google_onetap, name="google_onetap"),
     # 旧客户端的 POST 直接交给同一视图，避免重定向丢失凭据或请求体。
     path("captcha/", captcha.challenge),

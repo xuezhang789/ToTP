@@ -78,6 +78,10 @@
 <script src="{% static 'js/password_toggle.js' %}"></script>
 {% endif %}
 <script src="{% static 'js/ui.js' %}"></script>
+{% if request.user.is_authenticated %}
+<script src="{% static 'js/idle.js' %}" data-viewer="{{ user.pk }}" data-left="{{ request.idle_left|default:0 }}" data-minutes="{{ user.privacy.idle_minutes|default:0 }}"
+        data-touch="{% url 'accounts:touch' %}" data-logout="{% url 'accounts:logout' %}" data-login="{% url 'accounts:login' %}?logged_out=1"></script>
+{% endif %}
 {% if team and membership %}
 <script src="{% static 'js/totp_teams.js' %}" data-home="{% url 'totp:team_home' team.pk %}"
         data-role="{{ membership.role }}" data-viewer="{{ user.pk }}"></script>

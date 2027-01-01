@@ -1,0 +1,11 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/account-settings.css' %}">
+{% block section_styles %}{% endblock %}
+{% endblock %}
+{% block content %}
+<div class="settings-workspace">
+    {% block settings %}{% endblock %}
+</div>
+{% endblock %}

@@ -1,0 +1,92 @@
+{% extends 'accounts/_settings_page.html' %}
+{% load static %}
+{% block title %}登录设备{% endblock %}
+{% block section_styles %}<link rel="stylesheet" href="{% static 'css/devices.css' %}">{% endblock %}
+{% block settings %}
+{% include 'accounts/_settings_header.html' with title='登录设备' %}
+<div class="settings-grid">
+    <div class="settings-column">
+        <section class="account-panel" aria-labelledby="activeDevices">
+            <div class="account-header">
+                <h2 id="activeDevices"><i class="bi bi-pc-display" aria-hidden="true"></i>已登录设备 <span class="account-count">{{ devices|length }}</span></h2>
+                {% if devices|length > 1 %}
+                <form action="{% url 'accounts:device_revoke' %}" method="post">
+                    {% csrf_token %}
+                    <input type="hidden" name="device" value="others">
+                    <button class="btn btn-outline-danger" id="revokeOthers" type="submit"
+                            data-confirm="退出其他所有设备？" data-confirm-hint="保留当前浏览器，其他设备下次访问时需要重新登录。"
+                            data-confirm-ok="退出其他设备">退出其他设备</button>
+                </form>
+                {% endif %}
+            </div>
+            <ul class="settings-list">
+                {% for device in devices %}
+                <li class="settings-row device-row" data-current="{{ device.current|yesno:'1,0' }}">
+                    <i class="bi {% if 'iPhone' in device.name or 'Android' in device.name %}bi-phone{% elif 'iPad' in device.name %}bi-tablet{% else %}bi-display{% endif %}" aria-hidden="true"></i>
+                    <div>
+                        <div class="settings-inline">
+                            <strong>{{ device.name }}</strong>
+                            {% if device.current %}<span class="account-state is-on">当前设备</span>{% endif %}
+                        </div>
+                        <small>{{ device.method_label }} · 登录 IP {{ device.login_ip|default:"未知" }}</small>
+                        <small>登录时间 {{ device.logged_in_at|date:"Y-m-d H:i"|default:"升级前" }}</small>
+                        {% if not device.current %}<small>最近活动 {{ device.last_active_at|date:"Y-m-d H:i"|default:"尚无记录" }}</small>{% endif %}
+                    </div>
+                    {% if not device.current %}
+                    <form action="{% url 'accounts:device_revoke' %}" method="post">
+                        {% csrf_token %}
+                        <input type="hidden" name="device" value="{{ device.pk }}">
+                        <button class="btn btn-outline-danger revoke-device" type="submit" aria-label="退出设备 {{ device.name }}"
+                                data-confirm="退出此设备？" data-confirm-hint="{{ device.name }} 下次访问时需要重新登录。"
+                                data-confirm-ok="退出此设备">退出</button>
+                    </form>
+                    {% endif %}
+                </li>
+                {% empty %}<li class="settings-empty">暂无设备记录。</li>{% endfor %}
+            </ul>
+            <p class="settings-note settings-divider">每条记录对应一次浏览器登录。设备名称由浏览器信息推断，最近活动时间约每 5 分钟更新一次。</p>
+        </section>
+
+        <section class="account-panel" aria-labelledby="noticeTitle">
+            <div class="account-header">
+                <h2 id="noticeTitle"><i class="bi bi-bell" aria-hidden="true"></i>新设备登录提醒</h2>
+                {% if not mail_ready or not user.email %}<span class="account-state is-warning">暂不可用</span>
+                {% elif notices %}<span class="account-state is-on">已开启</span>
+                {% else %}<span class="account-state">未开启</span>{% endif %}
+            </div>
+            {% if not mail_ready %}
+            <p class="settings-note">本站尚未启用邮件服务，暂时无法发送登录提醒。</p>
+            {% elif not user.email %}
+            <p class="settings-note">请先在个人资料中添加邮箱，以便接收新浏览器登录提醒。</p>
+            {% else %}
+            <p class="settings-note">{% if not notices %}开启后，{% endif %}新浏览器登录时会向 <strong>{{ user.email }}</strong> 发送邮件。清除 Cookie、使用无痕模式或超过 90 天后会重新提醒。</p>
+            {% endif %}
+            <form class="settings-actions" action="{% url 'accounts:device_notices' %}" method="post">
+                {% csrf_token %}
+                {% if notices %}
+                <button class="btn btn-outline-secondary" name="enabled" value="0" type="submit">关闭提醒</button>
+                {% else %}
+                <input type="hidden" name="enabled" value="1">
+                <button class="btn btn-primary" type="submit"{% if not mail_ready or not user.email %} disabled{% endif %}>开启提醒</button>
+                {% endif %}
+                {% if not user.email %}<a class="btn btn-outline-primary" href="{% url 'accounts:profile' %}#personal">添加邮箱</a>{% endif %}
+            </form>
+        </section>
+    </div>
+    <section class="account-panel" id="loginHistory" aria-labelledby="historyTitle">
+        <h2 id="historyTitle"><i class="bi bi-clock-history" aria-hidden="true"></i>最近登录记录</h2>
+        <p class="settings-note">显示过去 30 天内与此账号关联的最近 20 次登录尝试。</p>
+        {% if history %}
+        {% include 'accounts/_login_history.html' with events=history|slice:":5" %}
+        {% if history|length > 5 %}
+        <details class="settings-more">
+            <summary>更早的登录记录（{{ history|length|add:"-5" }}）</summary>
+            {% include 'accounts/_login_history.html' with events=history|slice:"5:" %}
+        </details>
+        {% endif %}
+        {% else %}
+        <div class="settings-empty"><i class="bi bi-clock-history" aria-hidden="true"></i>暂无登录记录。</div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

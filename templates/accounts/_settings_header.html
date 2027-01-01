@@ -1,0 +1,4 @@
+<header class="account-header">
+    <h1>{{ title }}</h1>
+    <a href="{% url 'accounts:profile' %}#{% if request.resolver_match.namespace == 'totp' %}accountData{% else %}security{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回账号设置</a>
+</header>
