@@ -217,6 +217,8 @@ class TeamAudit(models.Model):
         indexes = [
             models.Index(fields=["team", "created_at"], name="totp_teama_team_id_7d6676_idx"),
             models.Index(fields=["team", "action", "created_at"], name="totp_teama_team_id_620bf1_idx"),
+            models.Index(fields=["team", "actor"], condition=Q(actor__isnull=False), name="audit_team_actor_idx"),
+            models.Index(fields=["team", "target_user"], condition=Q(target_user__isnull=False), name="audit_team_target_idx"),
         ]
 
     def __str__(self):
@@ -419,7 +421,20 @@ class TOTPEntry(models.Model):
         indexes = [
             models.Index(fields=["user", "name", "is_deleted"]),
             models.Index(fields=["user", "created_at"]),
-            models.Index(fields=["user", "group"]),
+            models.Index(fields=["user", "group", "is_deleted"], name="entry_group_count_idx"),
+            # 团队条目也有 user_id，个人列表需限定 team_id 为空。时间相同则按主键翻页。
+            models.Index(
+                fields=["user", "team", "created_at", "id"],
+                condition=Q(is_deleted=False, team__isnull=True), name="entry_personal_recent_idx",
+            ),
+            models.Index(
+                fields=["user", "team", "deleted_at", "id"],
+                condition=Q(is_deleted=True, team__isnull=True), name="trash_personal_time_idx",
+            ),
+            models.Index(
+                fields=["team", "deleted_at", "id"],
+                condition=Q(is_deleted=True), name="trash_team_time_idx",
+            ),
             models.Index(fields=["user", "is_deleted", "deleted_at"]),
             models.Index(fields=["team", "name", "is_deleted"]),
             models.Index(fields=["team", "created_at"]),
