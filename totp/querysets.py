@@ -1,5 +1,6 @@
 from django.db.models import Count, Q
 
+from .details import DETAIL_FIELDS
 from .models import Group, Team, TOTPEntry
 
 
@@ -9,13 +10,13 @@ def entries_queryset_for_list(
     groups = []
     if space == "teams":
         entry_qs = TOTPEntry.objects.team_codes(user).select_related("team").only(
-            "name", "updated_at", "asset_id", "team__name",
+            *DETAIL_FIELDS, "name", "updated_at", "asset_id", "team__name",
         )
     elif selected_team is not None:
         entry_qs = (
             TOTPEntry.objects.in_team(selected_team, viewer=user)
             .select_related("team", "asset", "user")
-            .only("name", "updated_at", "team__name", "asset__name", "user__username")
+            .only(*DETAIL_FIELDS, "name", "updated_at", "team__name", "asset__name", "user__username")
         )
         if asset_id == "0":
             entry_qs = entry_qs.filter(team=selected_team, asset__isnull=True)
@@ -29,7 +30,7 @@ def entries_queryset_for_list(
             .order_by("name")
         )
         entry_qs = TOTPEntry.objects.filter(user=user, team__isnull=True).select_related("group").only(
-            "name", "updated_at", "team_id", "group__name",
+            *DETAIL_FIELDS, "name", "updated_at", "team_id", "group__name",
         )
         if group_id == "0":
             entry_qs = entry_qs.filter(group__isnull=True)
@@ -38,6 +39,9 @@ def entries_queryset_for_list(
 
     if q:
         match = Q(name__icontains=q)
+        # 共享给团队的个人条目只显示原名称，不能用搜索推断其详情。
+        detail_match = Q(service__icontains=q) | Q(account__icontains=q) | Q(tags__icontains=q)
+        match |= detail_match if space == "personal" else Q(team__isnull=False) & detail_match
         if space == "personal":
             match |= Q(group__name__icontains=q)
         else:

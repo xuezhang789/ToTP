@@ -22,6 +22,7 @@ from django.views.decorators.http import require_POST, require_safe
 from accounts import auth_service
 from accounts.models import AuthAudit
 
+from .details import DETAIL_FIELDS, DetailError, clean_details
 from .models import (
     Group,
     OneTimeLink,
@@ -35,6 +36,7 @@ from .models import (
     log_entry_audit,
     log_team_audit,
 )
+from .preferences import back_to_list, personal_order
 from .querysets import entries_queryset_for_list
 from .utils import (
     encrypt_str,
@@ -326,6 +328,7 @@ def list_view(request):
             _creator_accessible_one_time_links(request.user)
         ).filter(pk=revoke_id).values("id", "entry__name").first()
 
+    entry_qs, sort_mode, favorites = personal_order(request, entry_qs)
     paginator = Paginator(entry_qs, 10)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
@@ -340,8 +343,10 @@ def list_view(request):
     invitations = TeamInvitation.pending(invitee=request.user).select_related("team", "inviter").only(
         "role", "created_at", "team__name", "inviter__username",
     )
+    privacy = getattr(request.user, "privacy", None)
     options = _page_revision(
         request.user.username, request.user.has_usable_password(),
+        sort_mode, (privacy.configured_at, privacy.mask_codes, privacy.idle_minutes) if privacy else None,
         _membership_options(memberships, invitations),
         [(c.pk, c.name) for c in categories],
     )
@@ -357,6 +362,7 @@ def list_view(request):
         # 仅在本次授权查询命中后比较版本。共享范围、来源或权限改变时不复用旧行。
         entry.row_revision = _page_revision(
             request.user.pk, space, options, entry.pk, entry.name, entry.updated_at, entry.team_id,
+            entry.is_favorite, entry.is_pinned, entry.personal_rank,
             entry.group_id if space == "personal" else entry.asset_id, source, sorted(t.pk for t in shares),
         )
         entry.unchanged = entry.row_revision in known_rows
@@ -372,6 +378,7 @@ def list_view(request):
         "totp/_results.html" if fragment else "totp/list.html",
         {
             "entries": page_obj,
+            "favorites": favorites, "sort_mode": sort_mode,
             "fragment": fragment,
             "pagination_key": pagination_key,
             "keep_pagination": fragment and request.headers.get("X-List-Page") == pagination_key,
@@ -488,6 +495,12 @@ def add_entry(request):
         if target is not None and target != ("team" if team_id else "personal"):
             return invalid("请重新选择保存空间和团队。", "team_id")
 
+        try:
+            details = clean_details(request.POST)
+        except DetailError as exc:
+            return invalid(str(exc), exc.field)
+        if not name:
+            name = " ".join(filter(None, (details["service"], details["account"])))
         if secret.lower().startswith("otpauth://"):
             # 兼容扫描二维码导出的 otpauth URL，自动解析名称与密钥
             label, s = parse_otpauth(secret)
@@ -547,6 +560,7 @@ def add_entry(request):
                     group=group,
                     asset=asset,
                     secret_encrypted=enc,
+                    **details,
                 )
         except IntegrityError:
             return invalid("此空间已有同名密钥，请换一个名称。", "name")
@@ -583,21 +597,21 @@ def add_group(request):
         name = (request.POST.get("name") or "").strip()
         if not name:
             messages.error(request, "分组名称必填")
-            return redirect("totp:list")
+            return back_to_list(request, keep_position=True)
         if len(name) > GROUP_NAME_MAX_LENGTH:
             messages.error(request, "分组名称过长")
-            return redirect("totp:list")
+            return back_to_list(request, keep_position=True)
         if Group.objects.filter(user=request.user, name=name).exists():
             messages.error(request, "分组名称已存在")
-            return redirect("totp:list")
+            return back_to_list(request, keep_position=True)
         try:
             with transaction.atomic():
                 Group.objects.create(user=request.user, name=name)
         except IntegrityError:
             messages.error(request, "分组名称已存在")
-            return redirect("totp:list")
+            return back_to_list(request, keep_position=True)
         messages.success(request, "分组已添加")
-    return redirect("totp:list")
+    return back_to_list(request, keep_position=True)
 
 
 @login_required

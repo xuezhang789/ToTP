@@ -343,6 +343,11 @@ class TOTPEntry(models.Model):
         related_name="entries",
     )
     name = models.CharField(max_length=64)
+    service = models.CharField(max_length=64, blank=True, default="")
+    account = models.CharField(max_length=128, blank=True, default="")
+    website = models.URLField(max_length=240, blank=True, default="")
+    tags = models.CharField(max_length=128, blank=True, default="")
+    notes = models.TextField(max_length=500, blank=True, default="")
     # 只授权使用验证码。原始密钥、分组及管理权限仍属于个人。
     shared_teams = models.ManyToManyField(Team, related_name="shared_entries", blank=True, editable=False)
     secret_encrypted = models.TextField()
@@ -607,3 +612,21 @@ class OneTimeLink(models.Model):
 def _get_client_ip(request):
     value = client_ip(request)
     return value if value != "unknown" else None
+
+
+class EntryPreference(models.Model):
+    user = models.ForeignKey(User, on_delete=models.CASCADE)
+    entry = models.ForeignKey(TOTPEntry, on_delete=models.CASCADE, related_name="preferences")
+    favorite = models.BooleanField(default=False)
+    pinned = models.BooleanField(default=False)
+    rank = models.PositiveIntegerField(null=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["user", "entry"], name="unique_personal_entry_preference")
+        ]
+
+
+class SortPreference(models.Model):
+    user = models.OneToOneField(User, on_delete=models.CASCADE)
+    mode = models.CharField(max_length=8, default="new")

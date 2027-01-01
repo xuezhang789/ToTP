@@ -1,10 +1,12 @@
 from django.urls import path
 
-from . import api, views
+from . import api, preferences, views
 
 app_name = "totp"
 # 以下路径统一挂在 /totp/ 下。列表页通过 space 参数切换个人和团队空间。
 urlpatterns = [
+    path("preferences/sort/", preferences.sort_preference, name="sort_preference"),
+    path("preferences/<int:pk>/", preferences.preference, name="preference"),
     path("list/", views.list_view, name="list"),
     # 团队管理、审计及按需加载的页面片段。
     path("teams/", views.teams_overview, name="teams"),
