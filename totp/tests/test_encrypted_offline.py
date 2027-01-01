@@ -101,7 +101,18 @@ class EncryptedOfflineBrowserTests(BrowserLiveServerTestCase):
             self.assertTrue(viewer.locator(".entry-name").first.evaluate(
                 "el => el.getBoundingClientRect().top >= document.getElementById('offlineTools').getBoundingClientRect().bottom"
             ))
-            viewer.fill("#offlineQuery", "不存在的组")
+            viewer.evaluate("""() => {
+                const field = document.getElementById("offlineQuery");
+                field.value = "yan";
+                field.dispatchEvent(new InputEvent("input", { isComposing: true }));
+            }""")
+            viewer.wait_for_timeout(180)
+            self.assertEqual(viewer.locator(".offline-code").count(), 4)
+            viewer.evaluate("""() => {
+                const field = document.getElementById("offlineQuery");
+                field.value = "不存在的组";
+                field.dispatchEvent(new CompositionEvent("compositionend"));
+            }""")
             viewer.wait_for_selector("#offlineEmpty")
             self.assertEqual(viewer.locator(".offline-code").count(), 0)
             viewer.fill("#offlineQuery", "研发")
