@@ -267,10 +267,10 @@ def one_time_link_audit(request):
     querystring = params.urlencode()
     memberships = TeamMembership.objects.filter(
         user=request.user, team__dissolved_at__isnull=True
-    ).select_related("team").only("team__name").order_by("team__name") if space == "team" else []
+    ).select_related("team").only("role", "team__name").order_by("team__name") if space == "team" else []
     is_filtered = bool(status or team_id or q or days_value or unvisited)
 
-    team_label_map = {str(m.team_id): m.team.name for m in memberships}
+    selected_membership = next((m for m in memberships if str(m.team_id) == team_id), None)
     status_label_map = {
         "active": "可用",
         "expired": "已过期",
@@ -293,9 +293,9 @@ def one_time_link_audit(request):
         filter_chips.append(
             {"label": f"状态：{status_label_map.get(status)}", "remove_url": build_remove_url(["status"])}
         )
-    if team_id and team_id in team_label_map:
+    if selected_membership:
         filter_chips.append(
-            {"label": f"团队：{team_label_map.get(team_id)}", "remove_url": build_remove_url(["team"])}
+            {"label": f"团队：{selected_membership.team.name}", "remove_url": build_remove_url(["team"])}
         )
     if days_value:
         filter_chips.append(
@@ -333,7 +333,8 @@ def one_time_link_audit(request):
             },
             "querystring": querystring,
             "team_memberships": list(memberships),
-            "missing_team": team_id and team_id not in team_label_map,
+            "selected_membership": selected_membership,
+            "missing_team": team_id and not selected_membership,
             "is_team_audit": False,
             "export_url": reverse("totp:one_time_audit_export"),
             "batch_invalidate_url": reverse("totp:one_time_batch_invalidate"),

@@ -155,6 +155,44 @@ class TeamPresentationTests(TestCase):
         self.workspace(response)
         self.assertNotContains(response, 'aria-label="团队导航"')
 
+    def test_trash_navigation_follows_current_team_and_keeps_its_own_filters(self):
+        self.client.force_login(self.admin)
+        trash = reverse("totp:trash")
+        team_trash = trash + f"?space=team&team={self.team.pk}"
+        filtered = team_trash + "&q=Mail%26Ops&expiring=1"
+        codes = reverse("totp:list")
+        history = reverse("totp:one_time_audit")
+        for source, destination in (
+            (codes, trash),
+            (reverse("totp:teams"), trash + "?space=team"),
+            (codes + "?space=teams", trash + "?space=team"),
+            (codes + f"?space=team:{self.team.pk}", team_trash),
+            (self.team_url("team_home") + "?q=admin", team_trash),
+            (self.team_url("team_assets"), team_trash),
+            (self.team_url("team_asset_detail", self.asset.pk), team_trash),
+            (self.team_url("team_audit") + "?days=7", team_trash),
+            (self.team_url("one_time_team_audit"), team_trash),
+            (history + f"?space=team&team={self.team.pk}", team_trash),
+            (filtered, filtered),
+        ):
+            with self.subTest(source=source):
+                response = self.client.get(source)
+                self.assertEqual(response.status_code, 200)
+                links = [
+                    a["href"] for _, a in _elements(parse_html(response.content.decode()), "a")
+                    if "nav-link" in a.get("class", "").split() and a.get("href", "").startswith(trash)
+                ]
+                self.assertEqual(links, [destination])
+
+    def test_link_history_returns_to_selected_team_and_respects_trash_role(self):
+        self.client.force_login(self.member)
+        history = reverse("totp:one_time_audit")
+        for team_id, scope in ((self.team.pk, f"team:{self.team.pk}"), (self.team.pk + 1, "teams")):
+            with self.subTest(team_id=team_id):
+                response = self.client.get(history, {"space": "team", "team": team_id})
+                self.assertContains(response, f'href="{reverse("totp:list")}?space={scope}"')
+                self.assertContains(response, f'href="{reverse("totp:trash")}?space=team"')
+
     def test_security_drawer_uses_the_same_risk_groups_as_the_audit_filter(self):
         self.client.force_login(self.owner)
         for action in (TeamAudit.Action.INVITE_SENT, TeamAudit.Action.MEMBER_LEFT, TeamAudit.Action.ASSET_ACCESS):

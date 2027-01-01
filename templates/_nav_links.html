@@ -1,4 +1,4 @@
-{% load static %}
+{% load static totp_navigation %}
 {% static 'img/welcome-icons.svg' as icons %}
 {% url 'totp:teams' as teams_url %}
 {% url 'totp:list' as personal_url %}
@@ -37,8 +37,7 @@
     {% endif %}
     {% if not guest %}
     <li class="nav-item">
-        <a class="nav-link" {% if current == 'trash' %}aria-current="page"{% endif %}
-           href="{% url 'totp:trash' %}{% if selected_team or all_teams or is_team_audit or filters.space == 'team' %}?space=team{% if selected_team %}&amp;team={{ selected_team.id }}{% elif is_team_audit %}&amp;team={{ team.id }}{% endif %}{% endif %}">
+        <a class="nav-link" {% if current == 'trash' %}aria-current="page"{% endif %} href="{% trash_url %}">
             <i class="bi bi-archive" aria-hidden="true"></i>回收站
         </a>
     </li>

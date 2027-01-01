@@ -20,7 +20,7 @@
     <section class="account-panel sharing-filters" aria-labelledby="sharingScopeTitle">
         <div class="account-header{% if is_team_audit %} team-panel-heading{% endif %}">
             <h2 id="sharingScopeTitle"><i class="bi bi-link-45deg" aria-hidden="true"></i>{% if is_team_audit %}本团队的链接{% else %}我创建的链接{% endif %}</h2>
-            <a href="{% url 'totp:list' %}?space={% if is_team_audit %}team:{{ team.id }}{% elif filters.space == 'team' %}teams{% else %}personal{% endif %}">
+            <a href="{% url 'totp:list' %}?space={% if is_team_audit %}team:{{ team.id }}{% elif selected_membership %}team:{{ selected_membership.team_id }}{% elif filters.space == 'team' %}teams{% else %}personal{% endif %}">
                 返回验证码<i class="bi bi-arrow-right" aria-hidden="true"></i>
             </a>
         </div>
