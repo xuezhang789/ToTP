@@ -923,6 +923,7 @@
     modalId: 'importModal',
     previewUrl: importPreviewUrl,
     applyUrl: importApplyUrl,
+    teamAssetOptionsUrl: config.teamAssetOptionsUrl,
     defaultSpace: config.defaultSpace || 'personal',
     defaultAsset: config.defaultAsset,
   });
@@ -1478,7 +1479,7 @@
     formData.append('recipient', shareAudience.value === 'anyone' ? '' : shareRecipient.value);
     formData.append('note', (shareLinkNote?.value || '').trim());
 
-    const createUrl = (config.oneTimeCreateUrlTemplate || '').replace('/0/', `/${shareLinkEntryId.value}/`);
+    const createUrl = config.oneTimeCreateUrl(entryId);
     fetch(createUrl, {
       method: 'POST',
       headers: {
@@ -1551,7 +1552,7 @@
       triggerEl: shareLinkInvalidateBtn,
       confirmText: '撤销链接',
     })) return;
-    const url = config.oneTimeInvalidateUrlTemplate.replace('/0/', `/${linkId}/`);
+    const url = config.oneTimeInvalidateUrl(linkId);
     shareLinkInvalidateBtn.disabled = true;
     try {
       const response = await fetch(url, {

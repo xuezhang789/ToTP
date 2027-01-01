@@ -34,7 +34,6 @@
                 {% include 'totp/_details.html' %}
                 <div class="code-destination">
                     {% include 'totp/_space_select.html' with field_id='entryTeamSelect' label='保存到' field_name='team_id' team_prefix='' %}
-                    <input type="hidden" id="teamAssetOptionsUrl" value="{% url 'totp:team_asset_options' 0 %}">
                     <div class="d-none" data-asset-field>
                         <label class="form-label" for="entryAssetSelect">资产（可选）</label>
                         <select id="entryAssetSelect" name="asset_id" class="form-select">

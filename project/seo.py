@@ -51,8 +51,7 @@ def public_metadata(request):
 def robots(request):
     # 登录等页面允许爬虫读取 noindex。避免爬虫访问会消耗次数的一次性链接。
     return HttpResponse(
-        "User-agent: *\nDisallow: /auth/reset/\nDisallow: /totp/link/\n"
-        "Disallow: /auth/api/\nDisallow: /totp/api/\n"
+        "User-agent: *\nDisallow: /reset/\nDisallow: /s/\nDisallow: /api/\n"
         f"\nSitemap: {ORIGIN}{reverse('sitemap')}\n",
         content_type="text/plain; charset=utf-8",
     )

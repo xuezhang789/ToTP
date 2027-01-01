@@ -106,7 +106,7 @@ class TeamOneTimeAdminAuditTests(TestCase):
         body = mail.outbox[0].body
         self.assertNotIn("private-note", body)
         self.assertNotIn(self.entry.secret_encrypted, body)
-        self.assertNotIn("/totp/link/", body)
+        self.assertNotIn("/s/", body)
         path = reverse("totp:one_time_audit") + f"?space=team&team={self.team.pk}"
         self.assertIn("https://totp.pro" + path, body)
         self.client.force_login(self.admin)

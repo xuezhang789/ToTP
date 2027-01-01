@@ -8,6 +8,19 @@ from accounts.tests.captcha_helpers import VerifiedClient
 class AuthFlowRegressionTests(TestCase):
     client_class = VerifiedClient
 
+    def test_login_does_not_forward_private_or_retired_paths(self):
+        login = reverse("accounts:login")
+        for target in (
+            "/auth/profile/", "/totp/list/",
+            "/auth/reset/MQ/old-token/", "/totp/link/old-token/",
+            reverse("accounts:password_reset_confirm", args=("MQ", "new-token")),
+            reverse("totp:one_time_view", args=("new-token",)),
+            "/s%2Fnew-token/",
+            reverse("totp:external_totp_tool") + "?secret=value",
+        ):
+            with self.subTest(target=target):
+                self.assertEqual(self.client.get(login, {"next": target}).context["next"], "/")
+
     def test_signup_redirects_to_safe_next_url(self):
         next_url = reverse("totp:list")
         response = self.client.post(

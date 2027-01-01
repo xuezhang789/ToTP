@@ -15,7 +15,7 @@ class ImportDialogTests(BrowserLiveServerTestCase):
         page = self.page
         self._login_via_form(page, user.username, password)
         page.goto(self._absolute_url(reverse("totp:backup_center")))
-        page.click('a[href*="/auth/reauth/"]')
+        page.click(f'a[href^="{reverse("accounts:reauth")}"]')
         page.fill("#reauthPassword", password)
         page.click(".auth-submit-btn")
         phrase = "synthetic backup"

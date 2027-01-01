@@ -9,7 +9,7 @@ from django.contrib.auth.tokens import default_token_generator
 from django.core import mail
 from django.core.cache import cache
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.urls import resolve, reverse
 
 from accounts.forms import PasswordSetForm, PasswordUpdateForm
 from accounts.tests.captcha_helpers import VerifiedClient
@@ -40,11 +40,12 @@ class PasswordResetTests(TestCase):
         other_device = Client()
         other_device.force_login(self.user)
         link = self.request_link()
+        self.assertEqual(len(link.path.strip("/").split("/")), 2)
         first = self.client.get(link.path)
         self.assertIn("no-store", first["Cache-Control"])
         self.assertIn(first["Referrer-Policy"], {"strict-origin", "no-referrer"})
         self.assertIn("set-password", first.url)
-        self.assertNotIn(link.path.split("/")[-2], first.url)
+        self.assertNotIn(resolve(link.path).kwargs["token"], first.url)
         weak = self.client.post(first.url, {"new_password1": "weak", "new_password2": "weak"})
         self.assertContains(weak, "密码长度至少")
         self.assertNotContains(weak, 'value="weak"')

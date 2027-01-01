@@ -28,25 +28,7 @@ from perf_seed import BASELINE, TEST_DATA_KEY
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ["manage.py", "project", "accounts", "totp", "templates", "static"]
-LIST = "/totp/list/?space="
-PATHS = {
-    "home": "/",
-    "personal": LIST + "personal",
-    "deep": LIST + "personal&page=9000",
-    "search": LIST + "personal&q=perf-099",
-    "favorites": LIST + "personal&favorites=1",
-    "group": LIST + "personal&group=7",
-    "name": LIST + "personal&sort=name",
-    "team": LIST + "team:1",
-    "teams": LIST + "teams",
-    "members": "/totp/teams/1/?page=40",
-    "assets": "/totp/teams/1/assets/?page=8",
-    "audit": "/totp/teams/1/audit/?page=100",
-    "links": "/totp/share/one-time/audit/?space=personal&page=1200",
-    "trash": "/totp/trash/?space=personal&page=500",
-    "profile": "/auth/profile/",
-    "devices": "/auth/devices/",
-}
+PATHS = {}
 # 每个并发客户端执行相同数量的请求，错开顺序。两种混合负载分别有 25% 和 50% 写操作。
 SCENARIOS = {
     "refresh": ["tokens", "team_tokens"],
@@ -105,6 +87,32 @@ def setup(root, wal=False, age=None):
         options["init_command"] = "PRAGMA synchronous=FULL"
     django.setup()
     got_request_exception.connect(record_error)
+    configure_paths()
+
+
+def configure_paths():
+    """从被测版本反解路由，避免把路径变更或反向解析开销计入性能对比。"""
+    from django.urls import reverse
+
+    codes = reverse("totp:list") + "?space="
+    PATHS.update({
+        "home": reverse("dashboard"),
+        "personal": codes + "personal",
+        "deep": codes + "personal&page=9000",
+        "search": codes + "personal&q=perf-099",
+        "favorites": codes + "personal&favorites=1",
+        "group": codes + "personal&group=7",
+        "name": codes + "personal&sort=name",
+        "team": codes + "team:1",
+        "teams": codes + "teams",
+        "members": reverse("totp:team_home", args=[1]) + "?page=40",
+        "assets": reverse("totp:team_assets", args=[1]) + "?page=8",
+        "audit": reverse("totp:team_audit", args=[1]) + "?page=100",
+        "links": reverse("totp:one_time_audit") + "?space=personal&page=1200",
+        "trash": reverse("totp:trash") + "?space=personal&page=500",
+        "profile": reverse("accounts:profile"),
+        "devices": reverse("accounts:devices"),
+    })
 
 
 def database_info():
@@ -125,13 +133,17 @@ def database_info():
 def client(uid):
     from django.contrib.auth import get_user_model
     from django.test import Client
+    from django.urls import reverse
 
     c = Client(enforce_csrf_checks=True)
     user = get_user_model().objects.get(pk=uid, username=f"perf{uid:04}")
     if user.has_usable_password():
         raise RuntimeError("请重新生成合成数据")
     c.force_login(user)
-    if c.get("/totp/list/?space=personal", secure=True).status_code != 200:
+    c.codes_url = reverse("totp:list")
+    c.preference_url = reverse("totp:preference", args=[first_entry(uid)])
+    c.tokens_url = reverse("totp:api_tokens")
+    if c.get(PATHS["personal"], secure=True).status_code != 200:
         raise RuntimeError("无法预热列表")
     return c
 
@@ -162,7 +174,7 @@ def request(c, uid, scene, step):
     expected = 200
     if scene == "save":
         expected = 302
-        url = f"/totp/preferences/{first}/"
+        url = c.preference_url
         headers["HTTP_ORIGIN"] = "https://testserver"
         if hasattr(c, "previous"):
             fields = guarded_fields(step)
@@ -184,13 +196,13 @@ def request(c, uid, scene, step):
         start = 200001 if team else first
         ids = list(range(start, start + 10))
         req = factory.get(
-            "/totp/api/tokens/",
+            c.tokens_url,
             {"space": "teams" if team else "personal", "ids": ",".join(map(str, ids))},
             HTTP_SEC_FETCH_DEST="empty",
             **headers,
         )
     else:
-        if PATHS[scene].startswith(LIST):
+        if PATHS[scene].startswith(c.codes_url):
             headers["HTTP_X_REQUESTED_WITH"] = "entry-search"
         if scene == "trash":
             expected = 204
@@ -206,7 +218,7 @@ def request(c, uid, scene, step):
             if sorted(x["id"] for x in items if len(x.get("code", "")) == 6) != ids:
                 return "invalid-items"
         elif scene == "save":
-            if not response["Location"].startswith("/totp/list/"):
+            if not response["Location"].startswith(c.codes_url):
                 return "invalid-redirect"
             if hasattr(c, "previous"):
                 c.previous = (
@@ -214,7 +226,7 @@ def request(c, uid, scene, step):
                 )
         elif (
             scene in PATHS
-            and PATHS[scene].startswith(LIST)
+            and PATHS[scene].startswith(c.codes_url)
             and body.count(b'id="entry-name-') != 10
         ):
             return "invalid-page"
@@ -329,9 +341,12 @@ def serial(repeats, profile):
 
 def download(root):
     """暂停下载，检测另一连接能否提交无关更新。只在临时副本操作。"""
+    from django.urls import reverse
+
     c = client(1)
+    url = reverse("totp:one_time_audit_export") + "?space=personal"
     started = time.perf_counter()
-    response = c.get("/totp/share/one-time/audit/export/?space=personal", secure=True)
+    response = c.get(url, secure=True)
     if response.status_code != 200 or not response.streaming:
         raise RuntimeError("分享记录导出失败")
     paused = False

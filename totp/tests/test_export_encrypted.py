@@ -23,7 +23,7 @@ class ExportEncryptedTests(TestCase):
         self.client.force_login(self.user)
         res = self.client.post(self.url, {"passphrase": "password123", "passphrase2": "password123"})
         self.assertEqual(res.status_code, 302)
-        self.assertIn("/auth/reauth", res.url)
+        self.assertIn(reverse("accounts:reauth"), res.url)
 
     def test_success_returns_json_and_creates_audits(self):
         self.client.force_login(self.user)

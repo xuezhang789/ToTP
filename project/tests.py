@@ -36,7 +36,7 @@ class ProxyTests(SimpleTestCase):
         self.assertEqual(self.address("127.0.0.1", "192.0.2.1"), "127.0.0.1")
 
     def test_permissions_policy(self):
-        for path in ("/", "/auth/login/", "/auth/password-reset/"):
+        for path in ("/", "/login/", "/forgot/"):
             response = self.client.get(path, secure=True)
             self.assertEqual(response.status_code, 200)
             self.assertEqual(response["Permissions-Policy"],
@@ -49,7 +49,9 @@ class RequestLoggingTests(SimpleTestCase):
         for logger, path in (
             ("django.server", "/private-value/login/"),
             ("django.server", "/private-value?query=1"),
-            ("django.server", "/totp/generator/?secret=private-value"),
+            ("django.server", "/otp/?secret=private-value"),
+            ("django.request", "/s/private-value/"),
+            ("django.security.csrf", "/reset/uid.private-value/"),
             ("django.request", "/totp/link/private-value/"),
             ("django.security.csrf", "/auth/reset/uid/private-value/"),
         ):

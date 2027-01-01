@@ -83,7 +83,7 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         other.wait_for_selector(".copy-btn:enabled")
         page = self.page
         page.goto(self._absolute_url(reverse("accounts:profile")))
-        page.click('a[href="/auth/devices/"]')
+        page.click(f'a[href="{reverse("accounts:devices")}"]')
         page.wait_for_selector('#loginHistory')
         self.assertEqual(page.locator('.device-row[data-current="1"]').count(), 1)
         page.click('.device-row[data-current="0"] .revoke-device')
@@ -112,7 +112,7 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         page.wait_for_function("document.querySelector('.reveal-code').getAttribute('aria-pressed') === 'false'")
         self.assertIn("•", page.inner_text(".code-text > span"))
         page.click("#lockNow")
-        page.wait_for_url("**/auth/login/**")
+        page.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         page.goto(self._absolute_url(reverse("totp:list")))
         self.assertIn(reverse("accounts:login"), page.url)
 
@@ -214,7 +214,7 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 680})
         page.goto(self._absolute_url(reverse("totp:backup_center")))
-        page.click('a[href*="/auth/reauth/"]')
+        page.click(f'a[href^="{reverse("accounts:reauth")}"]')
         page.fill("#reauthPassword", "StrongPass123!")
         page.click(".auth-submit-btn")
         page.wait_for_selector(".backup-file-label:visible")
@@ -238,7 +238,7 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
     def test_recovery_login_flow(self):
         page = self.page
         page.goto(self._absolute_url(reverse("accounts:recovery")))
-        page.click('a[href*="/auth/reauth/"]')
+        page.click(f'a[href^="{reverse("accounts:reauth")}"]')
         page.fill("#reauthPassword", "StrongPass123!")
         page.click(".auth-submit-btn")
         page.click('button[value="generate"]')
@@ -258,7 +258,7 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         other.fill('[name=code]', code)
         other.click(".auth-submit-btn")
         self._slide(other)
-        other.wait_for_url("**/auth/profile/")
+        other.wait_for_url(self._absolute_url(reverse("accounts:profile")))
 
 
 class PasskeyBrowserTests(BrowserLiveServerTestCase):

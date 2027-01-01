@@ -14,7 +14,7 @@ class PaginationTemplateTests(SimpleTestCase):
                 "page_range": paginator.get_elided_page_range(current),
                 "pagination_label": "密钥分页",
             },
-            request=RequestFactory().get("/totp/list/", {"q": keyword, "modal": "edit"}),
+            request=RequestFactory().get("/codes/", {"q": keyword, "modal": "edit"}),
         )
 
     def test_options_preserve_selection_and_links_keep_only_current_filters(self):

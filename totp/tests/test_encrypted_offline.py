@@ -130,7 +130,7 @@ class EncryptedOfflineBrowserTests(BrowserLiveServerTestCase):
         page = self.page
         self._login_via_form(page, user.username, "StrongPass123!")
         page.goto(self._absolute_url(reverse("totp:backup_center")))
-        page.click('a[href*="/auth/reauth/"]')
+        page.click(f'a[href^="{reverse("accounts:reauth")}"]')
         page.fill("#reauthPassword", "StrongPass123!")
         page.click(".auth-submit-btn")
         page.wait_for_selector("#offlinePassphrase")

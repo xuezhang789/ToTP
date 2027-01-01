@@ -24,7 +24,6 @@ from django.shortcuts import redirect, render
 from django.urls import reverse, reverse_lazy
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
-from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_http_methods, require_POST
@@ -48,6 +47,7 @@ from .forms import (
     SignupForm,
 )
 from .models import AuthAudit, GoogleIdentity
+from .navigation import next_url
 
 User = get_user_model()
 _PASSWORD_NOTICE = "原恢复码已失效，已登记的通行密钥和 Google 绑定不变。请检查登录方式并按需重新生成恢复码。"
@@ -144,28 +144,6 @@ _auth_int_setting = auth_service.auth_int_setting
 _login_total_rate_limit_key = auth_service.login_total_rate_limit_key
 
 
-def _next_url(request, fallback="/"):
-    """获取登录后应跳转的安全 URL。"""
-    nxt = (request.GET.get("next") or request.POST.get("next") or fallback).strip()
-    if url_has_allowed_host_and_scheme(
-        nxt,
-        allowed_hosts={request.get_host()},
-        require_https=request.is_secure(),
-    ):
-        parts = urlsplit(nxt)
-        path = parts.path
-        # 禁止把凭据或一次性访问链接复制到登录、注册及第三方回调地址。
-        if path.startswith(("/auth/reset/", "/totp/link/")) or any(
-            key.lower() in {"secret", "otp", "token", "password", "credential"}
-            for key, _ in parse_qsl(parts.query)
-        ):
-            return fallback
-        excluded = {reverse(f"accounts:{name}") for name in ("login", "signup", "logout", "recovery_login")}
-        if path.startswith("/") and path.rstrip("/") + "/" not in excluded:
-            return nxt
-    return fallback
-
-
 def _append_query_params(url: str, **params) -> str:
     """为 URL 追加或覆盖查询参数。"""
 
@@ -193,8 +171,8 @@ def _append_query_params(url: str, **params) -> str:
 def login_view(request):
     """处理用户登录逻辑。"""
     if request.user.is_authenticated:
-        return redirect(_next_url(request))
-    nxt = _next_url(request)
+        return redirect(next_url(request))
+    nxt = next_url(request)
     ip = client_ip(request)
     ended = request.session.get("login_ended")
     # 列表轮询可能先跟随重定向获取登录页，不能让后台请求提前消费提示。
@@ -270,8 +248,8 @@ def login_view(request):
 def signup_view(request):
     """处理用户注册逻辑。"""
     if request.user.is_authenticated:
-        return redirect(_next_url(request))
-    context = {"next": _next_url(request)}
+        return redirect(next_url(request))
+    context = {"next": next_url(request)}
     if request.method == "POST":
         context.update({
             "username_value": request.POST.get("username", "").strip(),
@@ -391,7 +369,7 @@ def logout_view(request):
 @require_http_methods(["GET", "POST"])
 @sensitive_post_parameters()
 def reauth_view(request):
-    nxt = _next_url(request, fallback="/")
+    nxt = next_url(request, fallback="/")
     target = request.GET.get("delete", "")
     linking = request.GET.get("link") == "google" or request.POST.get("link_google") == "1"
     action = request.POST.get("google_action") if request.method == "POST" else request.GET.get("google")
@@ -812,7 +790,7 @@ def _google_auth(request, *, reauth):
     request.session["google_sub"] = subject
     request.session["google_bound"] = str(user.google_identity.linked_at)
     request.session["google_login_at"] = int(timezone.now().timestamp())
-    return _json({"ok": True, "created": created, "next": _next_url(request)})
+    return _json({"ok": True, "created": created, "next": next_url(request)})
 
 
 @sensitive_variables("subject")
@@ -951,7 +929,7 @@ def _confirm_google(request, data, subject, email, nonce, key, fail):
     if not auth_service.complete_reauth(request, user, method=AuthAudit.Method.GOOGLE, identifier=email):
         return _json({"ok": False, "error": "account_disabled"}, 403)
     request.session["google_reauth_at"] = request.session["reauth_at"]
-    return _json({"ok": True, "next": _next_url(request)})
+    return _json({"ok": True, "next": next_url(request)})
 
 
 def _username_from_email(email: str) -> str:

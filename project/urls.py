@@ -1,8 +1,11 @@
 from django.conf import settings
 from django.contrib import admin
+from django.core.exceptions import ImproperlyConfigured
 from django.urls import include, path
 from django.views.generic import RedirectView
 
+from accounts import urls as account_urls
+from totp import urls as totp_urls
 from totp import views as totp_views
 
 from . import seo
@@ -15,9 +18,17 @@ urlpatterns = [
     path("favicon.svg", seo.favicon, name="favicon"),
     path("favicon.ico", RedirectView.as_view(pattern_name="favicon", permanent=True)),
     path("", totp_views.dashboard, name="dashboard"),
-    path("totp/", include(("totp.urls", "totp"), namespace="totp")),
-    path("auth/", include("accounts.urls")),
+    path("", include(account_urls)),
+    path("", include(totp_urls)),
 ]
 
 if settings.ADMIN_PATH:
+    # 后台使用独立的第一段，避免与前台页面或接口互相遮挡。
+    prefixes = {
+        str(route.pattern).partition("/")[0]
+        for module in (account_urls, totp_urls)
+        for route in module.urlpatterns
+    }
+    if settings.ADMIN_PATH.lower() in prefixes:
+        raise ImproperlyConfigured("DJANGO_ADMIN_PATH 不能与前台页面或接口的路径重名")
     urlpatterns.append(path(f"{settings.ADMIN_PATH}/", admin.site.urls))

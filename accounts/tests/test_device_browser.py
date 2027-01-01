@@ -100,7 +100,7 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
         self.client.force_login(self.user)
         self.client.post(reverse("accounts:device_revoke"), {"device": "others"})
         page.evaluate("delete document.hidden; document.dispatchEvent(new Event('visibilitychange'))")
-        page.wait_for_url("**/auth/login/**")
+        page.wait_for_url(f"**{reverse('accounts:login')}**")
         self.assertIn("此设备的登录已失效", page.inner_text("main"))
 
     def test_manual_lock_failure_can_retry_and_close_other_tabs(self):
@@ -115,7 +115,7 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
         self.assertTrue(other.is_visible("#loginHistory"))
         page.get_by_role("button", name="重新锁定").click()
         for tab in (page, other):
-            tab.wait_for_url("**/auth/login/**")
+            tab.wait_for_url(f"**{reverse('accounts:login')}**")
 
     def test_new_timeout_is_picked_up_on_a_previously_unlocked_settings_page(self):
         page = self.page
@@ -188,7 +188,7 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
         self.assertTrue(page.evaluate("document.body.hidden"))
         with patch("accounts.privacy.timezone.now", return_value=timezone.now() + timedelta(seconds=65)):
             page.evaluate("window.releaseProbe()")
-            page.wait_for_url("**/auth/login/**")
+            page.wait_for_url(f"**{reverse('accounts:login')}**")
         self.assertIsNone(page.evaluate("sessionStorage.getItem('prematureResume')"))
         self.assertIn("长时间未操作，已自动锁定", page.inner_text("main"))
 
@@ -221,7 +221,7 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
                 delete document.hidden;
                 document.dispatchEvent(new Event('visibilitychange'));
             }""")
-            page.wait_for_url("**/auth/login/**")
+            page.wait_for_url(f"**{reverse('accounts:login')}**")
         self.assertIn("长时间未操作，已自动锁定", page.inner_text("main"))
 
     def test_hidden_list_recovers_when_another_tab_extended_the_deadline(self):

@@ -199,7 +199,10 @@
 
 {% block scripts %}
 {% if can_manage %}
+{% with id_slot='000000' %}
 <script nonce="{{ csp_nonce }}">
+// 用符合 Django 整数转换器的占位值反向生成地址，保留同段内的操作名。
+const urlForId = template => id => template.replace('{{ id_slot }}', encodeURIComponent(id));
 window.TotpListConfig = {
   importPreviewUrl: "{% url 'totp:batch_import_preview' %}",
   importApplyUrl: "{% url 'totp:batch_import_apply' %}",
@@ -207,9 +210,11 @@ window.TotpListConfig = {
   {% if pending_link %}pendingRevoke: { id: "{{ pending_link.id }}", name: "{{ pending_link.entry__name|escapejs }}" },{% endif %}
   defaultAsset: "{{ asset_id|escapejs }}",
   defaultSpace: "{% if selected_team %}team:{{ selected_team.id }}{% else %}personal{% endif %}",
-  oneTimeCreateUrlTemplate: "{% url 'totp:one_time_create' 0 %}",
-  oneTimeInvalidateUrlTemplate: "{% url 'totp:one_time_invalidate' 0 %}"
+  teamAssetOptionsUrl: urlForId("{% url 'totp:team_asset_options' id_slot %}"),
+  oneTimeCreateUrl: urlForId("{% url 'totp:one_time_create' id_slot %}"),
+  oneTimeInvalidateUrl: urlForId("{% url 'totp:one_time_invalidate' id_slot %}")
 };
 </script>
+{% endwith %}
 {% endif %}
 {% endblock %}

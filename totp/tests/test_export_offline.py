@@ -20,7 +20,7 @@ class OfflineExportTests(TestCase):
     def test_login_required(self):
         res = self.client.get(self.url)
         self.assertEqual(res.status_code, 302)
-        self.assertIn("/auth/login/", res.url)
+        self.assertIn(reverse("accounts:login"), res.url)
 
     def test_export_html_contains_entries(self):
         self.client.force_login(self.user)

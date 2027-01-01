@@ -13,7 +13,6 @@
                 <div class="code-destination">
                     {% include 'totp/_space_select.html' with field_id='importSpaceSelect' label='导入到' team_prefix='team:' %}
                     <div class="d-none" id="importAssetField" hidden>
-                        <input type="hidden" id="teamAssetOptionsUrlForImport" value="{% url 'totp:team_asset_options' 0 %}">
                         <label class="form-label" for="importAssetSelect">资产（可选）</label>
                         <select class="form-select" id="importAssetSelect">
                             <option value="">未归属 · 全员可用</option>

@@ -116,7 +116,7 @@ class SecurityHardeningTests(TestCase):
         """测试 _reauth_json 返回的重定向链接是否包含 Referer"""
         # 使用 batch_import_apply 作为触发点，因为它调用 _reauth_json
         url = reverse("totp:batch_import_apply")
-        referer = "/totp/some/random/page/"
+        referer = "/some/random/"
         
         # 确保 session 中没有 reauth_at，触发 _has_recent_reauth 失败
         if "reauth_at" in self.client.session:

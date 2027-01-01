@@ -74,7 +74,7 @@ class OneTimeLinkTests(TestCase):
         self.assertEqual(link.note, "for oncall")
         self.assertTrue(link.expires_at)
         self.assertEqual(link.view_count, 0)
-        self.assertTrue(data["path"].startswith("/totp/link/"))
+        self.assertTrue(data["path"].startswith("/s/"))
         self.assertTrue(data["url"].endswith(data["path"]))
         self.assertTrue(self.entry.audits.filter(action="one_time_link_created").exists())
 
@@ -154,7 +154,7 @@ class OneTimeLinkTests(TestCase):
         self.client.logout()
         response = self.client.get(reverse("totp:one_time_audit"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/auth/login/", response.url)
+        self.assertIn(reverse("accounts:login"), response.url)
 
     def test_audit_displays_links_with_status(self):
         now = timezone.now()

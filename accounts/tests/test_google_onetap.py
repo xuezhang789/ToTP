@@ -113,7 +113,7 @@ class GoogleOneTapTests(TestCase):
     def test_login_headers_and_safe_callback(self):
         response = self.client.get(reverse("accounts:login"), {"next": "https://example.org/bad"})
         self.assertContains(response, 'id="googleAuth"')
-        self.assertContains(response, 'data-endpoint="/auth/api/google/one-tap/?next=/"')
+        self.assertContains(response, f'data-endpoint="{reverse("accounts:google_onetap")}?next=/"')
         self.assertEqual(response["Cross-Origin-Opener-Policy"], "same-origin-allow-popups")
         self.assertIn("https://accounts.google.com/gsi/style", response["Content-Security-Policy"])
         self.assertIn("no-store", response["Cache-Control"])

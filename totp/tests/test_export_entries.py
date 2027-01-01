@@ -26,7 +26,7 @@ class ExportEntriesTests(TestCase):
         self.client.force_login(self.user)
         response = self.client.get(self.url)
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/auth/reauth", response.url)
+        self.assertIn(reverse("accounts:reauth"), response.url)
 
     def test_export_creates_audit_rows(self):
         self.client.force_login(self.user)

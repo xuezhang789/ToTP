@@ -243,9 +243,9 @@ STORAGES = {
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # 登录入口及登录、退出后的默认跳转地址。登录视图会优先使用通过校验的 next 参数。
-LOGIN_URL = "/auth/login/"
+LOGIN_URL = "/login/"
 LOGIN_REDIRECT_URL = "/"
-LOGOUT_REDIRECT_URL = "/auth/login/"
+LOGOUT_REDIRECT_URL = LOGIN_URL
 
 # 内容安全策略（CSP）由 project/middleware.py 定义。关闭调试后默认强制执行。
 # 仅当 DJANGO_CSP 开启时，DJANGO_CSP_REPORT_ONLY 才生效。开启后浏览器仅报告违规，不拦截。

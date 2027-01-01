@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
-from django.urls import resolve, reverse
+from django.urls import reverse
 
 
 class PublicSearchTests(TestCase):
@@ -89,7 +89,7 @@ class PublicSearchTests(TestCase):
                 self.assertTrue(response["Content-Type"].startswith("application/xml"))
                 expected = ["https://totp.pro/"]
                 if enabled:
-                    expected.append("https://totp.pro/totp/generator/")
+                    expected.append("https://totp.pro/otp/")
                 entries = "".join(f"<url><loc>{url}</loc></url>" for url in expected)
                 self.assertXMLEqual(
                     response.content.decode(),
@@ -100,11 +100,11 @@ class PublicSearchTests(TestCase):
                     self.assertContains(page, f'rel="canonical" href="{url}"')
                     self.assertNotIn("X-Robots-Tag", page)
                 self.assertEqual(
-                    self.client.head("/totp/generator/").status_code, 200 if enabled else 404
+                    self.client.head("/otp/").status_code, 200 if enabled else 404
                 )
                 if not enabled:
-                    self.assertNotContains(self.client.get("/"), "/totp/generator/")
-                    self.assertEqual(self.client.get("/totp/external/tool/").status_code, 404)
+                    self.assertNotContains(self.client.get("/"), "/otp/")
+                    self.assertEqual(self.client.get("/otp").status_code, 404)
 
     @override_settings(EXTERNAL_TOOL_ENABLED=True)
     def test_home_and_navigation_link_to_teams_and_temporary_codes(self):
@@ -140,71 +140,55 @@ class PublicSearchTests(TestCase):
     def test_robots_and_icon(self):
         rules = self.client.get("/robots.txt")
         self.assertContains(rules, "Sitemap: https://totp.pro/sitemap.xml")
-        self.assertContains(rules, "Disallow: /totp/link/")
-        self.assertNotContains(rules, "Disallow: /auth/\n")
+        for prefix in ("/s/", "/reset/", "/api/"):
+            self.assertContains(rules, f"Disallow: {prefix}")
+        self.assertNotContains(rules, "Disallow: /login/")
         self.assertRedirects(self.client.get("/favicon.ico"), "/favicon.svg", status_code=301)
         icon = self.client.get("/favicon.svg")
         self.assertEqual(icon["Content-Type"], "image/svg+xml")
         self.assertContains(icon, '<svg class="brand-icon" xmlns="http://www.w3.org/2000/svg"')
 
     @override_settings(EXTERNAL_TOOL_ENABLED=True, EXTERNAL_TOOL_ALLOW_SECRET_PREFILL=False)
-    def test_legacy_links_only_forward_valid_options(self):
-        for path in ("/totp/external/tool", "/totp/external/tool/", "/totp/generator"):
-            response = self.client.get(path + "?digits=8&period=45&secret=private&otp=private")
-            self.assertRedirects(response, "/totp/generator/?digits=8&period=45", status_code=301)
-            self.assertEqual(response["Referrer-Policy"], "strict-origin")
-        response = self.client.get("/totp/generator/?secret=private")
+    def test_generator_without_final_slash_only_forwards_valid_options(self):
+        response = self.client.get("/otp?digits=8&period=45&secret=private&otp=private")
+        self.assertRedirects(response, "/otp/?digits=8&period=45", status_code=301)
+        self.assertEqual(response["Referrer-Policy"], "strict-origin")
+        response = self.client.get("/otp/?secret=private")
         self.assert_private(response, html=True)
         self.assertNotContains(response, 'value="private"')
-        self.assertRedirects(
-            self.client.get("/totp/external/tool/?digits=123456"),
-            "/totp/generator/",
-            status_code=301,
-        )
+        self.assertRedirects(self.client.get("/otp?digits=123456"), "/otp/", status_code=301)
 
-    def test_post_aliases_keep_original_view_and_method(self):
-        for old, new in (
-            ("/auth/reauth/api", "/auth/api/reauth/"),
-            ("/auth/reauth/google", "/auth/api/reauth/google/"),
-            ("/auth/google/onetap", "/auth/api/google/one-tap/"),
-            ("/auth/captcha/", "/auth/api/captcha/"),
-            ("/totp/external/otp/", "/totp/api/generate/"),
-        ):
-            with self.subTest(old=old):
-                self.assertIs(resolve(old).func, resolve(new).func)
-                self.assertEqual(reverse(resolve(new).view_name), new)
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_short_api_paths(self):
         self.assertEqual(
-            self.client.post("/auth/captcha/", {}).json(), {"error": "invalid_request"}
+            self.client.post("/api/captcha/", {}).json(), {"error": "invalid_request"}
         )
-        with override_settings(EXTERNAL_TOOL_ENABLED=True):
-            key = base64.b32encode(secrets.token_bytes(10)).decode()
-            self.assertEqual(
-                self.client.post("/totp/external/otp/", {"secret": key}).status_code, 200
-            )
+        key = base64.b32encode(secrets.token_bytes(10)).decode()
+        self.assertEqual(self.client.post("/api/generate/", {"secret": key}).status_code, 200)
 
     def test_private_pages_and_errors_do_not_advertise_content(self):
         for path in (
-            "/auth/login/",
-            "/auth/signup/",
-            "/auth/password-reset/",
+            "/login/",
+            "/signup/",
+            "/forgot/",
             "/?q=personal",
-            "/totp/link/invalid/",
-            "/totp/teams/",
+            "/s/invalid/",
+            "/teams/",
             "/missing/",
             reverse("admin:login") if settings.ADMIN_PATH else "/admin/login/",
         ):
             with self.subTest(path=path):
                 self.assert_private(
-                    self.client.get(path), html=path.startswith("/auth/") or path.startswith("/?")
+                    self.client.get(path), html=path in {"/login/", "/signup/", "/forgot/", "/?q=personal"}
                 )
         self.client.force_login(get_user_model().objects.create_user(username="seo-check"))
         for path in (
             "/",
-            "/totp/list/",
-            "/totp/teams/",
-            "/totp/trash/",
-            "/auth/profile/",
-            "/totp/share/one-time/audit/",
+            "/codes/",
+            "/teams/",
+            "/trash/",
+            "/profile/",
+            "/links/",
         ):
             with self.subTest(path=path):
                 page = self.client.get(path)
@@ -214,19 +198,19 @@ class PublicSearchTests(TestCase):
                     self.assertContains(page, "添加第一个 TOTP 动态验证码")
                     self.assertNotContains(page, 'name="twitter:')
                     self.assertNotIn("seo-check", page.content.decode().partition("</head>")[0])
-        self.assert_private(self.client.get("/totp/api/tokens/"))
+        self.assert_private(self.client.get("/api/tokens/"))
         self.assert_private(self.client.get("/", HTTP_X_REQUESTED_WITH="entry-search"))
 
     def test_login_returns_to_safe_workspace(self):
         self.client.force_login(get_user_model().objects.create_user(username="return-test"))
         for target in (
-            "/auth/login",
-            "/auth/signup/",
-            "/auth/logout/",
-            "/totp/link/private/",
-            "/totp/generator/?secret=private",
+            "/login",
+            "/signup/",
+            "/logout/",
+            "/s/private/",
+            "/otp/?secret=private",
             "https://example.org",
         ):
-            self.assertEqual(self.client.get("/auth/login/", {"next": target}).url, "/")
-        path = "/totp/list/?space=teams&page=2"
-        self.assertEqual(self.client.get("/auth/login/", {"next": path}).url, path)
+            self.assertEqual(self.client.get("/login/", {"next": target}).url, "/")
+        path = "/codes/?space=teams&page=2"
+        self.assertEqual(self.client.get("/login/", {"next": path}).url, path)

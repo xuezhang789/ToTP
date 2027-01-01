@@ -976,7 +976,7 @@ def external_totp(request):
 
 @never_cache
 @require_safe
-def external_totp_tool(request, legacy=False):
+def external_totp_tool(request, normalize=False):
     """展示一个外部验证码生成工具页面。"""
 
     if not getattr(settings, "EXTERNAL_TOOL_ENABLED", False):
@@ -986,8 +986,8 @@ def external_totp_tool(request, legacy=False):
     periods = ["15", "20", "30", "45", "60", "90", "120"]
     options = {key: value for key, allowed in (("digits", digits), ("period", periods))
                if (value := request.GET.get(key, "").strip()) in allowed}
-    # 旧链接仅转发有效的显示选项。显式开启旧版密钥预填时原地处理，不将密钥写入 Location。
-    if legacy and not (settings.EXTERNAL_TOOL_ALLOW_SECRET_PREFILL and "secret" in request.GET):
+    # 缺少尾斜杠时仅转发有效的显示选项。允许密钥预填时原地处理，不将密钥写入 Location。
+    if normalize and not (settings.EXTERNAL_TOOL_ALLOW_SECRET_PREFILL and "secret" in request.GET):
         return redirect(reverse("totp:external_totp_tool", query=options), permanent=True)
 
     max_secret_length = int(getattr(settings, "EXTERNAL_TOTP_MAX_SECRET_LENGTH", 256) or 256)

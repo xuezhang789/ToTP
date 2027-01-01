@@ -91,7 +91,6 @@
     const importSpaceSelect = document.getElementById('importSpaceSelect');
     const importAssetField = document.getElementById('importAssetField');
     const importAssetSelect = document.getElementById('importAssetSelect');
-    const importAssetUrlTemplate = document.getElementById('teamAssetOptionsUrlForImport');
     const importCancelBtn = document.getElementById('importCancelBtn');
     const importEditBtn = document.getElementById('importEditBtn');
     const importPreviewBtn = document.getElementById('importPreviewBtn');
@@ -131,14 +130,6 @@
       return space.slice(5).trim();
     }
 
-    function buildAssetUrl(teamId) {
-      const template = importAssetUrlTemplate?.value || '';
-      if (!template) {
-        return '';
-      }
-      return template.replace('/0/', `/${teamId}/`);
-    }
-
     function setAssetOptions(items) {
       if (!importAssetSelect) {
         return;
@@ -173,7 +164,7 @@
       importAssetSelect.options[0].textContent = '正在加载资产…';
       const timeout = setTimeout(() => controller.abort(), 10000);
       try {
-        const response = await fetch(buildAssetUrl(teamId), {
+        const response = await fetch(config.teamAssetOptionsUrl(teamId), {
           headers: { 'X-Requested-With': 'fetch' }, signal: controller.signal,
         });
         const data = await response.json();

@@ -1,7 +1,7 @@
 """WebAuthn 注册、登录和当前账号复验。验证码列表不会接触通行密钥材料。"""
 import json
 import secrets
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlsplit
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -34,8 +34,8 @@ from project.utils import client_ip
 
 from . import auth_service
 from .models import AuthAudit, Passkey
+from .navigation import next_url
 from .recovery import remaining_codes
-from .views import _next_url
 
 
 def _recent(request):
@@ -58,7 +58,7 @@ def manage(request):
     if not _recent(request):
         if request.method == "POST":
             messages.warning(request, "身份确认已过期，本次修改未保存。请确认身份后重新操作。")
-        return redirect(reverse("accounts:reauth") + "?" + urlencode({"next": reverse("accounts:passkeys")}))
+        return redirect(reverse("accounts:reauth", query={"next": reverse("accounts:passkeys")}))
     if request.method == "POST":
         pk = request.POST.get("key", "")
         if not pk.isascii() or not pk.isdecimal() or len(pk) > 18:
@@ -154,7 +154,7 @@ def _authenticate(request, mode, rp, verification):
     complete = auth_service.complete_login if mode == "login" else auth_service.complete_reauth
     if not complete(request, key.user, method=AuthAudit.Method.PASSKEY, identifier=key.user.username):
         return _error("无法完成验证。", 403)
-    return JsonResponse({"next": _next_url(request)})
+    return JsonResponse({"next": next_url(request)})
 
 
 @require_POST

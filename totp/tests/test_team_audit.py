@@ -34,7 +34,7 @@ class TeamAuditViewTests(TestCase):
     def test_requires_login(self):
         res = self.client.get(reverse("totp:team_audit", args=[self.team.id]))
         self.assertEqual(res.status_code, 302)
-        self.assertIn("/auth/login/", res.url)
+        self.assertIn(reverse("accounts:login"), res.url)
 
     def test_member_cannot_access_team_audit(self):
         self.client.force_login(self.member)

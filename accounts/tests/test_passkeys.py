@@ -47,7 +47,7 @@ class PasskeyTests(TestCase):
 
     def test_management_requires_fresh_identity_and_ownership(self):
         self.client.force_login(self.user)
-        self.assertRedirects(self.client.get(self.manage), reverse("accounts:reauth") + "?next=%2Fauth%2Fpasskeys%2F")
+        self.assertRedirects(self.client.get(self.manage), reverse("accounts:reauth", query={"next": self.manage}))
         self.assertEqual(self._post("register").status_code, 403)
         self._confirm()
         key = self._register()

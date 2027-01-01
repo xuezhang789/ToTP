@@ -7,21 +7,12 @@
   const groupSelect = document.getElementById('entryGroupSelect');
   const assetField = document.querySelector('[data-asset-field]');
   const assetSelect = document.getElementById('entryAssetSelect');
-  const assetUrlTemplateInput = document.getElementById('teamAssetOptionsUrl');
   const modal = document.getElementById('addModal');
   const modalBody = modal.querySelector('.modal-body');
   const qrInput = document.getElementById('qrFile');
   const pickFromGallery = document.getElementById('pickFromGallery');
   const secretField = document.getElementById('secretInput');
   const nameField = document.getElementById('addEntryName');
-
-  function buildAssetUrl(teamId) {
-    const template = assetUrlTemplateInput?.value || '';
-    if (!template) {
-      return '';
-    }
-    return template.replace('/0/', `/${teamId}/`);
-  }
 
   function setAssetOptions(items) {
     if (!assetSelect) {
@@ -54,10 +45,8 @@
     assetSelect.disabled = true;
     if (!teamId) return;
     assetSelect.options[0].textContent = '正在加载资产…';
-    const url = buildAssetUrl(teamId);
-    if (!url) {
-      return;
-    }
+    const config = window.TotpListConfig;
+    const url = config.teamAssetOptionsUrl(teamId);
     const controller = new AbortController();
     assetRequest = controller;
     const timeout = setTimeout(() => controller.abort(), 10000);
@@ -68,7 +57,6 @@
         if (!data?.ok) throw new Error();
         setAssetOptions(data.assets || []);
         assetSelect.disabled = false;
-        const config = window.TotpListConfig;
         if (config.defaultSpace === 'team:' + teamId && config.defaultAsset && config.defaultAsset !== '0') {
           assetSelect.value = config.defaultAsset;
         }

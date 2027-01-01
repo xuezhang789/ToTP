@@ -18,7 +18,7 @@ from project.utils import client_ip
 
 from . import auth_service, captcha
 from .models import AuthAudit, RecoveryCode
-from .views import _next_url
+from .navigation import next_url
 
 
 def _generation(user):
@@ -82,7 +82,7 @@ def manage(request):
 @sensitive_variables()
 def recover(request):
     # 仅恢复码登录默认进入账号设置。切回普通登录时保留调用方明确指定的目标。
-    requested = _next_url(request, fallback="")
+    requested = next_url(request, fallback="")
     destination = requested or reverse("accounts:profile")
     if request.user.is_authenticated:
         return redirect(destination)

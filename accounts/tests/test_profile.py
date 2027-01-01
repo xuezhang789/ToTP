@@ -26,7 +26,7 @@ class ProfileViewTests(TestCase):
     def test_requires_login(self):
         response = self.client.get(reverse("accounts:profile"))
         self.assertEqual(response.status_code, 302)
-        self.assertIn("/auth/login/", response.url)
+        self.assertRedirects(response, reverse("accounts:login", query={"next": reverse("accounts:profile")}))
 
     def test_confirmation_can_return_to_the_original_settings_section(self):
         self.client.force_login(self.user)
@@ -40,6 +40,13 @@ class ProfileViewTests(TestCase):
                 self.assertEqual(response.context["next"], reverse(name))
                 self.assertContains(response, f'href="{target}"')
                 self.assertContains(response, label)
+
+    def test_confirmation_preserves_destination_but_restores_only_filters_on_cancel(self):
+        self.client.force_login(self.user)
+        target = reverse("totp:list", query={"space": "personal", "page": 2, "open": "import"})
+        response = self.client.get(reverse("accounts:reauth"), {"next": target})
+        self.assertEqual(response.context["next"], target)
+        self.assertEqual(response.context["return_to_list"], reverse("totp:list") + "?space=personal&page=2")
 
     def test_update_profile_success(self):
         self.client.force_login(self.user)

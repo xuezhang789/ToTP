@@ -7,7 +7,8 @@ from django.conf import settings
 def redact_request_url(record):
     """保留请求方法、状态和路由，不在 Django 请求日志中写入查询串或一次性链接。"""
     message = record.getMessage()
-    cleaned = re.sub(r"(/auth/reset/|/totp/link/|\?)[^\s\"']+", r"\1[redacted]", message, flags=re.I)
+    # 已失效的旧链接仍有可能进入 404 日志，同样遮盖其中的凭据。
+    cleaned = re.sub(r"(/reset/|/s/|/totp/link/|\?)[^\s\"']+", r"\1[redacted]", message, flags=re.I)
     if settings.ADMIN_PATH:
         cleaned = re.sub(rf"/{re.escape(settings.ADMIN_PATH)}(?=/|\?|\s|\"|'|$)", "/[redacted]", cleaned)
     if cleaned != message:

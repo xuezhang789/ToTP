@@ -332,7 +332,7 @@ class BrowserLiveServerTestCase(StaticLiveServerTestCase):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.locator("form button[type='submit']").click()
             self._slide(page)
-        self.assertNotIn("/auth/login/", page.url)
+        self.assertNotIn(reverse("accounts:login"), page.url)
 
 
 class BrowserRegressionTests(BrowserLiveServerTestCase):
@@ -732,7 +732,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.wait_for_selector("#appConfirmModal.show")
         link.refresh_from_db()
         self.assertIsNone(link.revoked_at)
-        with page.expect_response("**/invalidate/"):
+        with page.expect_response(self._absolute_url(reverse("totp:one_time_invalidate", args=[link.pk]))):
             page.click("#appConfirmOkBtn")
         link.refresh_from_db()
         self.assertIsNotNone(link.revoked_at)
@@ -1463,12 +1463,12 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.page.select_option("#shareLinkDuration", "30")
         self.page.select_option("#shareLinkMaxViews", "4")
         self.page.fill("#shareLinkNote", "browser regression note")
-        with self.page.expect_response(re.compile(r".*/totp/share/one-time/\d+/create/")):
+        with self.page.expect_response(self._absolute_url(reverse("totp:one_time_create", args=[entry.pk]))):
             self.page.locator("#shareLinkSubmitBtn").click()
 
         self.page.locator("#shareLinkResult:not(.d-none)").wait_for()
         share_url = self.page.locator("#shareLinkUrl").input_value().strip()
-        self.assertRegex(share_url, rf"^{re.escape(self.live_server_url)}/totp/link/")
+        self.assertRegex(share_url, rf"^{re.escape(self.live_server_url)}/s/")
         self.assertEqual(
             self.page.evaluate("() => window.__copiedText"),
             share_url,
@@ -1529,7 +1529,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
 
         self._mock_google_sdk()
         target = reverse("accounts:profile") + "?from=login&tab=profile"
-        self.page.goto(self._absolute_url(reverse("accounts:login")) + "?next=%2Fauth%2Fprofile%2F%3Ffrom%3Dlogin%26tab%3Dprofile")
+        self.page.goto(self._absolute_url(reverse("accounts:login", query={"next": target})))
         self.page.wait_for_function("window.prompted === true")
         self.assertEqual(self.page.evaluate("window.googleConfig.client_id"), "test-web.apps.googleusercontent.com")
         with self.page.expect_navigation(wait_until="domcontentloaded"):
@@ -1628,7 +1628,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         claims = {"sub": "linked-id", "email": user.email, "email_verified": True}
         verify_mock.side_effect = lambda credential, *_: dict(claims, nonce=credential)
         button.click()
-        page.wait_for_url("**/auth/profile/#googleLogin")
+        page.wait_for_url(self._absolute_url(reverse("accounts:profile", fragment="googleLogin")))
         self.assertEqual(page.locator("#googleLogin h3 span").inner_text(), "已绑定")
         self.assertEqual(GoogleIdentity.objects.get(user=user).sub, claims["sub"])
         self.assertNotIn(claims["sub"], page.content())
@@ -1714,7 +1714,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(GoogleIdentity.objects.get(user=user).sub, "original-id")
         claims.update(email="new@example.org", sub="new-id")
         button.click()
-        page.wait_for_url("**/auth/profile/")
+        page.wait_for_url(self._absolute_url(reverse("accounts:profile")))
         self.assertEqual(GoogleIdentity.objects.get(user=user).sub, "new-id")
         page.set_viewport_size({"width": 360, "height": 740})
         page.get_by_role("link", name="解绑", exact=True).click()
@@ -1725,13 +1725,13 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(GoogleIdentity.objects.get(user=user).sub, "new-id")
         page.fill("#reauthPassword", "StrongPass123!")
         page.click(".auth-submit-btn")
-        page.wait_for_url("**/auth/profile/")
+        page.wait_for_url(self._absolute_url(reverse("accounts:profile")))
         page.get_by_role("link", name="绑定 Google 账号").wait_for()
         self.assertFalse(GoogleIdentity.objects.exists())
         page.click(".navbar-toggler")
         page.click("#navbarLogoutButton")
         page.click("#appConfirmOkBtn")
-        page.wait_for_url("**/auth/login/**")
+        page.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         self._login_via_form(page, user.username, "StrongPass123!")
 
     @override_settings(GOOGLE_CLIENT_ID="test-web.apps.googleusercontent.com")
@@ -1763,7 +1763,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         def sign_in(page):
             page.click("#googleButton button")
             self._slide(page)
-            page.wait_for_url("**/auth/profile/")
+            page.wait_for_url(self._absolute_url(reverse("accounts:profile")))
 
         select_identity("old")
         for page in (desktop, phone):
@@ -1783,14 +1783,14 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertLessEqual(phone.evaluate("document.documentElement.scrollWidth"), 390)
         select_identity("new")
         phone.tap("#googleButton button")
-        phone.wait_for_url("**/auth/profile/")
+        phone.wait_for_url(self._absolute_url(reverse("accounts:profile")))
         self.assertEqual(phone.input_value("#id_email"), user.email)
         self.assertEqual(GoogleIdentity.objects.get(user=user).sub, "new-id")
 
         # 从后台恢复时，旧 Google 会话必须退出，密码会话只刷新绑定状态。
         for page in (desktop, tablet):
             page.evaluate("window.dispatchEvent(new Event('online'))")
-        desktop.wait_for_url("**/auth/login/**")
+        desktop.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         self.assertEqual(desktop.locator("#profileUsername").count(), 0)
         tablet.wait_for_function("v => document.querySelector('#googleLogin').dataset.bindingVersion !== v", arg=version)
         tablet.get_by_role("alert").filter(has_text="其他页面或设备已更换 Google 绑定").wait_for()
@@ -1846,7 +1846,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         # 模拟设备恢复联网，立即执行正常的前台会话检查。
         for page in (desktop, tablet):
             page.evaluate("window.dispatchEvent(new Event('online'))")
-        desktop.wait_for_url("**/auth/login/**")
+        desktop.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         desktop.get_by_role("alert").filter(has_text="Google 绑定已变更，此设备已退出").wait_for()
         desktop.locator("#googleButton button").wait_for()
         self.assertTrue(desktop.evaluate("window.autoSelectDisabled && !window.prompted"))
@@ -1877,7 +1877,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         GoogleIdentity.objects.filter(user=user).delete()
         GoogleIdentity.objects.create(user=user, sub=original.sub)
         page.evaluate("window.dispatchEvent(new Event('online'))")
-        page.wait_for_url("**/auth/login/**")
+        page.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         self.assertEqual(page.locator("#tbody").count(), 0)
         page.get_by_role("alert").filter(has_text="Google 绑定已变更，此设备已退出").wait_for()
         page.locator("#googleButton button").wait_for()
@@ -1932,7 +1932,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
             self.assertEqual(self.page.locator("#googleStatus").inner_text(), "")
             self._slide(self.page)
         self.assertEqual(self.page.url, self._absolute_url("/"))
-        self.page.goto(self._absolute_url(reverse("accounts:reauth")) + "?next=/totp/list/")
+        self.page.goto(self._absolute_url(reverse("accounts:reauth", query={"next": reverse("totp:list")})))
         nonce = self.page.locator("#googleAuth").get_attribute("data-nonce")
         verify_mock.side_effect = [dict(claims, sub="other", nonce=nonce), dict(claims, nonce=nonce)]
         button.wait_for()
@@ -1999,14 +1999,14 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertFalse(mail.outbox)
         self.assertTrue(all(url.endswith(reverse("accounts:captcha")) for url in requests))
         self._slide(page)
-        page.wait_for_url("**/auth/password-reset/sent/")
+        page.wait_for_url(self._absolute_url(reverse("accounts:password_reset_done")))
         self.assertEqual(len(mail.outbox), 1)
 
     @override_settings(GOOGLE_CLIENT_ID="")
     def test_access_keyboard_validation_and_captcha_cancel(self):
         page = self.page
         page.set_viewport_size({"width": 360, "height": 740})
-        page.goto(self._absolute_url(reverse("accounts:signup")) + "?next=/auth/profile/")
+        page.goto(self._absolute_url(reverse("accounts:signup", query={"next": reverse("accounts:profile")})))
         page.fill("#signup-username", "invalid name")
         page.press("#signup-username", "Enter")
         self.assertFalse(page.locator("#signup-username").evaluate("el => el.validity.valid"))
@@ -2018,7 +2018,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.keyboard.press("Enter")
         self.assertTrue(page.is_visible("#signup-password:focus"))
         page.click(".auth-panel-foot a")
-        self.assertEqual(page.input_value('input[name="next"]'), "/auth/profile/")
+        self.assertEqual(page.input_value('input[name="next"]'), reverse("accounts:profile"))
         page.fill("#loginUsername", "   ")
         page.fill("#loginPassword", "LocalStrong-123!")
         page.click("#password-toggle")
@@ -2364,7 +2364,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         desktop.goto(login + "?next=" + profile)
         desktop.click("#googleButton button")
         self._slide(desktop)
-        desktop.wait_for_url("**/auth/profile/")
+        desktop.wait_for_url(self._absolute_url(reverse("accounts:profile")))
         self._login_via_form(phone, old, "TestPass123!")
         phone.goto(profile)
         recover(old)
@@ -2392,11 +2392,11 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(visitor.input_value("#profileUsername"), user.username)
         visitor.click("#navbarLogoutButton")
         visitor.click("#appConfirmOkBtn")
-        visitor.wait_for_url("**/auth/login/**")
+        visitor.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         visitor.goto(login + "?next=" + profile)
         visitor.click("#googleButton button")
         self._slide(visitor)
-        visitor.wait_for_url("**/auth/profile/")
+        visitor.wait_for_url(self._absolute_url(reverse("accounts:profile")))
         self.assertEqual(visitor.input_value("#id_email"), new)
         self.assertEqual(visitor.input_value("#profileUsername"), user.username)
         phone.fill("#id_email", "draft@example.org")
@@ -2411,10 +2411,10 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         visitor.fill("#id_new_password1", "RecoveredPass87!")
         visitor.fill("#id_new_password2", "RecoveredPass87!")
         visitor.click(".auth-submit-btn")
-        visitor.wait_for_url("**/auth/login/?reset=1")
+        visitor.wait_for_url(self._absolute_url(reverse("accounts:login", query={"reset": 1})))
         for page in (desktop, phone):
             page.evaluate("window.dispatchEvent(new Event('online'))")
-            page.wait_for_url("**/auth/login/**")
+            page.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
         self._login_via_form(phone, "updated@example.org", "RecoveredPass87!")
         self.assertEqual(self.user_model.objects.count(), 1)
         self.assertEqual(GoogleIdentity.objects.get().sub, identity.sub)
@@ -2446,7 +2446,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
             self.assertEqual(phone.is_visible("#missingEmailAlert"), not address)
             if not address:
                 confirmation.evaluate("window.dispatchEvent(new Event('online'))")
-                confirmation.wait_for_url("**/auth/profile/", timeout=7000)
+                confirmation.wait_for_url(self._absolute_url(reverse("accounts:profile")), timeout=7000)
                 self.assertEqual(confirmation.locator("#reauthPassword").count(), 0)
 
     def test_mobile_password_change_with_google_desktop(self):
@@ -2481,12 +2481,12 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         def google_login():
             google_page.click("#googleButton button")
             self._slide(google_page)
-            google_page.wait_for_url("**/auth/profile/")
+            google_page.wait_for_url(self._absolute_url(reverse("accounts:profile")))
             self.assertEqual(google_page.input_value("#profileUsername"), user.username)
 
         def check_signed_out(page):
             page.evaluate("window.dispatchEvent(new Event('online'))")
-            page.wait_for_url("**/auth/login/**")
+            page.wait_for_url(self._absolute_url(reverse("accounts:login")) + "**")
             self.assertIn("请重新登录", page.locator("main").inner_text())
             page.locator("#googleButton button").wait_for()
             self.assertEqual(page.get_attribute("#googleAuth", "data-logged-out"), "1")
@@ -2525,7 +2525,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         inbox.fill("#id_new_password1", "RecoveredPass87!")
         inbox.fill("#id_new_password2", "RecoveredPass87!")
         inbox.click(".auth-submit-btn")
-        inbox.wait_for_url("**/auth/login/?reset=1")
+        inbox.wait_for_url(self._absolute_url(reverse("accounts:login", query={"reset": 1})))
         self.assertIn("密码已重置", inbox.locator("main").inner_text())
         self.assertFalse(inbox.get_attribute("#googleAuth", "data-prompt"))
         for page in (password_page, google_page):
@@ -2548,7 +2548,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         cache.clear()
         page = self.page
         page.set_viewport_size({"width": 390, "height": 844})
-        page.goto(self._absolute_url(reverse("accounts:signup")) + "?next=/auth/profile/")
+        page.goto(self._absolute_url(reverse("accounts:signup", query={"next": reverse("accounts:profile")})))
         page.fill("#signup-username", "browser_reset")
         page.fill("#signup-email", "first@example.org")
         page.click('[aria-controls="signup-password"]')
@@ -2559,7 +2559,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click(".auth-submit-btn")
             self._slide(page)
-        self.assertIn("/auth/profile/", page.url)
+        self.assertIn(reverse("accounts:profile"), page.url)
         self.assertFalse(page.is_visible("#emailPassword"))
         page.fill("#id_email", "changed@example.org")
         self.assertTrue(page.is_visible("#emailPassword"))
@@ -2617,7 +2617,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with self.page.expect_navigation(wait_until="domcontentloaded"):
             self.page.locator("#appConfirmOkBtn").click()
 
-        self.assertIn("/auth/login/", self.page.url)
+        self.assertIn(reverse("accounts:login"), self.page.url)
         self.assertIn("你已安全退出", self.page.locator("body").text_content())
 
     def test_prevented_and_download_links_do_not_trigger_nav_busy_feedback(self):
@@ -2685,7 +2685,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
 
               const link = document.createElement('a');
               link.id = 'confirm-nav-link';
-              link.href = '/auth/login/?confirmed=1';
+              link.href = '?confirmed=1';
               link.dataset.confirm = '确认前往登录页？';
               link.dataset.confirmTitle = '确认跳转';
               link.textContent = '确认跳转';
