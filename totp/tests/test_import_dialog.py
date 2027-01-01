@@ -88,3 +88,30 @@ class ImportDialogTests(BrowserLiveServerTestCase):
         page.click("#importCancelBtn")
         page.wait_for_function("document.getElementById('importManualText').value === ''")
         self.assertEqual(TOTPEntry.objects.filter(user=user).count(), 1)
+
+    def test_large_preview_pages_rows_and_warnings_but_applies_full_batch(self):
+        password = "StrongPass123!"
+        user = self.user_model.objects.create_user(username="bulk_import", password=password)
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 740})
+        self._login_via_form(page, user.username, password)
+        with page.expect_navigation():
+            page.evaluate("bootstrap.Modal.getOrCreateInstance(document.getElementById('importModal')).show()")
+        page.fill("#reauthPassword", password)
+        with page.expect_navigation():
+            page.click(".auth-submit-btn")
+        page.wait_for_selector("#importModal.show")
+        lines = [f"JBSWY3DPEHPK3PXP|Mail {idx}" for idx in range(500)]
+        page.fill("#importManualText", "\n".join(lines + ["invalid"] * 51))
+        page.click("#importPreviewBtn")
+        page.wait_for_selector("#importApplyBtn:enabled")
+        self.assertEqual(page.locator("#importPreviewBody tr").count(), 50)
+        self.assertEqual(page.locator("#importWarningList li").count(), 50)
+        page.select_option("#importWarningPage", index=1)
+        self.assertIn("551", page.inner_text("#importWarningList"))
+        page.select_option("#importPreviewPage", index=9)
+        self.assertIn("Mail 499", page.inner_text("#importPreviewBody"))
+        self.assertIn("500", page.inner_text("#importApplyBtn"))
+        with page.expect_navigation():
+            page.click("#importApplyBtn")
+        self.assertEqual(TOTPEntry.objects.filter(user=user).count(), 500)

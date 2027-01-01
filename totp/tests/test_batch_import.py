@@ -44,6 +44,21 @@ class BatchImportTests(TestCase):
             follow=False,
         )
 
+    def test_truncation_at_space_matches_preview_duplicate_and_saved_group(self):
+        name = "A" * 63
+        group = "B" * 39
+        secret = "JBSWY3DPEHPK3PXP"
+        TOTPEntry.objects.create(user=self.user, name=name, secret_encrypted=encrypt_str(secret))
+        data = self._preview_manual(
+            f"{secret}|{name} suffix\n{secret}|New|{group} suffix"
+        ).json()
+        self.assertEqual(data["summary"], {"total": 2, "existing": 1, "new": 1})
+        self.assertEqual(data["entries"][0]["name"], name)
+        self.assertEqual(data["entries"][1]["group"], group)
+        result = self._apply_preview_token(data["preview_token"]).json()
+        self.assertEqual((result["created"], result["skipped"]), (1, 1))
+        self.assertEqual(TOTPEntry.objects.get(user=self.user, name="New").group.name, group)
+
     def test_import_otpauth_uri(self):
         secret = "JBSWY3DPEHPK3PXP"
         uri = f"otpauth://totp/Example:alice?secret={secret}"

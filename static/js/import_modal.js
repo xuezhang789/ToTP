@@ -212,7 +212,33 @@
       importErrorAlert.scrollIntoView({ block: 'nearest' });
     }
 
-    function showImportWarnings(warnings) {
+    // 大备份只渲染可见页。翻页不重新请求预览，确认仍使用整批预览凭据。
+    function pagedPreview(id, label, render) {
+      const select = document.getElementById(id);
+      const size = 50;
+      let items = [];
+      function showPage() {
+        const start = Number(select.value);
+        render(items.slice(start, start + size));
+      }
+      select.addEventListener('change', showPage);
+      return values => {
+        items = values;
+        select.hidden = items.length <= size;
+        const options = document.createDocumentFragment();
+        if (!select.hidden) {
+          for (let i = 0; i < items.length; i += size) {
+            const range = (i + 1) + '–' + Math.min(i + size, items.length);
+            options.append(new Option(label + ' ' + range + ' / 共 ' + items.length + ' 条', i));
+          }
+        }
+        select.replaceChildren(options);
+        showPage();
+      };
+    }
+
+    const showPreviewRows = pagedPreview('importPreviewPage', '明细', renderPreviewRows);
+    const showImportWarnings = pagedPreview('importWarningPage', '提示', warnings => {
       importWarningList.replaceChildren();
       for (const text of warnings) {
         const li = document.createElement('li');
@@ -220,7 +246,8 @@
         importWarningList.appendChild(li);
       }
       importWarningAlert.hidden = !warnings.length;
-    }
+      importWarningList.scrollTop = 0;
+    });
 
     // 目的地在预览时仍可修改。返回编辑只撤销本次预览，保留原始文本或文件。
     function clearPreviewState() {
@@ -234,7 +261,7 @@
       importErrorAlert.textContent = '';
       importSource.hidden = false;
       importPreviewWrapper.hidden = true;
-      importPreviewBody.replaceChildren();
+      showPreviewRows([]);
       importPreviewTarget.textContent = '';
       importPreviewAccess.textContent = '';
       importPreviewCounts.textContent = '';
@@ -274,8 +301,7 @@
       importBody.scrollTop = 0;
     }
 
-    function renderImportPreview(entries, summary) {
-      window.appHideSensitiveFields(modalEl);
+    function renderPreviewRows(entries) {
       const personal = state.targetSpace === 'personal';
       importGroupHeading.hidden = !personal;
       const rows = document.createDocumentFragment();
@@ -304,6 +330,13 @@
         rows.appendChild(tr);
       }
       importPreviewBody.replaceChildren(rows);
+      importPreviewBody.closest('.table-responsive').scrollTop = 0;
+    }
+
+    function renderImportPreview(entries, summary) {
+      window.appHideSensitiveFields(modalEl);
+      const personal = state.targetSpace === 'personal';
+      showPreviewRows(entries);
       importPreviewTarget.textContent = '导入到 ' + state.targetLabel;
       importPreviewAccess.textContent = personal ? '仅自己可用' : '可用范围 · ' + state.assetAccess;
       importPreviewCounts.textContent = config.summaryFormatter(summary, state);

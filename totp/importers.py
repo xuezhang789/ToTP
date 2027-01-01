@@ -330,8 +330,9 @@ def _append_entry(
 
     if len(name) > MAX_NAME_LEN or len(group) > MAX_GROUP_LEN:
         warnings.append(f"第 {position} 项名称或分组过长，已截短，请核对预览")
-    name = name[:MAX_NAME_LEN]
-    group = group[:MAX_GROUP_LEN]
+    # 截断恰好落在空格上时，预览判重与确认写入也必须使用相同的名称。
+    name = name[:MAX_NAME_LEN].rstrip()
+    group = group[:MAX_GROUP_LEN].rstrip()
 
     if name in seen_names:
         warnings.append(f"名称“{name}”出现多次，仅保留首次出现")
