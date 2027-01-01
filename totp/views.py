@@ -38,7 +38,13 @@ from .models import (
     log_team_audit,
 )
 from .preferences import back_to_list, personal_order, with_preferences
-from .querysets import creator_links, entries_queryset_for_list, personal_page, team_page
+from .querysets import (
+    creator_links,
+    entries_queryset_for_list,
+    list_asset_choices,
+    personal_page,
+    team_page,
+)
 from .utils import (
     encrypt_str,
     normalize_google_secret,
@@ -297,12 +303,7 @@ def list_view(request):
         asset_id=asset_id,
     )
     entry_qs, groups = entries_queryset_for_list(**filters)
-    available_team_assets = []
-    if selected_team is not None:
-        available_team_assets = list(
-            TeamAsset.objects.visible_to(request.user).filter(team=selected_team)
-            .only("name", "access", "updated_at").order_by("name")
-        )
+    available_team_assets = list_asset_choices(selected_team, request.user) if selected_team else []
 
     categories = available_team_assets if selected_team else groups
     missing_category = category_id not in ("", "0") and not any(

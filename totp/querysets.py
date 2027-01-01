@@ -1,8 +1,47 @@
+from datetime import datetime
+from typing import NamedTuple
+
 from django.core.paginator import Page, Paginator
-from django.db.models import Count, Exists, FilteredRelation, OuterRef, Q, Window
+from django.db import connection
+from django.db.models import (
+    Aggregate,
+    Count,
+    Exists,
+    FilteredRelation,
+    Func,
+    JSONField,
+    OuterRef,
+    Q,
+    Window,
+)
 
 from .details import DETAIL_FIELDS
-from .models import EntryPreference, Group, OneTimeLink, Team, TOTPEntry
+from .models import EntryPreference, Group, OneTimeLink, Team, TeamAsset, TOTPEntry
+
+
+class _AssetOption(NamedTuple):
+    pk: int
+    name: str
+    access: str
+    updated_at: datetime
+
+
+def list_asset_choices(team, user):
+    """每次按当前成员权限取筛选项，减少大量资产逐行跨越 SQLite 驱动的开销。"""
+    assets = TeamAsset.objects.visible_to(user).filter(team=team)
+    if connection.vendor != "sqlite":
+        return list(assets.only("name", "access", "updated_at").order_by("name"))
+    # 项目已有 JSONField，SQLite 必须支持 JSON。直接使用 JSON_ARRAY，避免
+    # Django 在各线程首次检测 JSON 支持时开启 IMMEDIATE 事务。
+    row = Func("pk", "name", "access", "updated_at", function="JSON_ARRAY", output_field=JSONField())
+    rows = assets.aggregate(items=Aggregate(row, function="JSON_GROUP_ARRAY"))["items"]
+    # SQLite 保存连接时区的无偏移时间。与 Django DateTimeField 读取结果一致，
+    # 以便筛选器的版本号仍可用于提交时复核。聚合本身不保证顺序。
+    tz = connection.timezone
+    return [
+        _AssetOption(pk, name, access, datetime.fromisoformat(stamp).replace(tzinfo=tz))
+        for pk, name, access, stamp in sorted(rows, key=lambda row: row[1])
+    ]
 
 
 def creator_links(user):

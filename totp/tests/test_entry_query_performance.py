@@ -10,6 +10,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from totp.models import EntryPreference, Group, Team, TeamAsset, TOTPEntry
+from totp.querysets import list_asset_choices
 from totp.views import _purge_trash_throttled
 
 
@@ -155,6 +156,24 @@ class EntryQueryTests(TestCase):
         self.assertEqual(self.client.get(reverse("totp:list"), **headers).status_code, 204)
         entry.shared_teams.clear()
         self.assertContains(self.client.get(reverse("totp:list"), **headers), 'data-shared=""')
+
+    def test_asset_choices_keep_order_versions_and_current_grants(self):
+        items = TeamAsset.objects.bulk_create([
+            TeamAsset(team=self.team, name=name) for name in ('运维 "A"', 'a,b', 'A', '开发组')
+        ])
+        private = TeamAsset.objects.create(team=self.team, name="Private", access="selected")
+        membership = self.team.memberships.get(user=self.user)
+        private.viewers.add(membership)
+        with self.assertNumQueries(1):
+            choices = list_asset_choices(self.team, self.user)
+        self.assertEqual(
+            [(c.pk, c.name, c.access, c.updated_at.isoformat()) for c in choices],
+            [(a.pk, a.name, a.access, a.updated_at.isoformat()) for a in sorted([*items, private], key=lambda a: a.name)],
+        )
+        private.viewers.clear()
+        self.assertNotIn(private.pk, [c.pk for c in list_asset_choices(self.team, self.user)])
+        membership.delete()
+        self.assertEqual(list_asset_choices(self.team, self.user), [])
 
     def test_purge_batches_expired_entries_and_skips_other_teams(self):
         expired = timezone.now() - timedelta(days=31)
