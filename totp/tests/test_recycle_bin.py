@@ -1,6 +1,7 @@
 import json
 from datetime import timedelta
 from unittest.mock import patch
+from urllib.parse import urlencode
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
@@ -8,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from accounts.models import GoogleIdentity
-from totp.models import OneTimeLink, Team, TeamMembership, TOTPEntry
+from totp.models import Group, OneTimeLink, Team, TeamAsset, TeamMembership, TOTPEntry
 from totp.utils import encrypt_str
 
 
@@ -238,6 +239,91 @@ class RecycleBinTests(TestCase):
         self.assertFalse(TOTPEntry.all_objects.filter(pk=expired.pk).exists())
         # 页面提示回收站为空
         self.assertIn("回收站为空", response.content.decode())
+
+    def _trashed(self, name, age=timedelta(days=24), **fields):
+        return TOTPEntry.all_objects.create(
+            user=self.user, name=name, secret_encrypted=self.secret,
+            is_deleted=True, deleted_at=timezone.now() - age, **fields,
+        )
+
+    def test_search_matches_names_and_assignments_but_not_account_details(self):
+        group = Group.objects.create(user=self.user, name="财务")
+        personal = self._trashed("Mail", group=group)
+        self._trashed("Docs", service="Mail", account="Mail", tags="Mail", notes="Mail")
+        team = Team.objects.create(owner=self.user, name="开发部")
+        team.memberships.create(user=self.user, role="owner")
+        asset = TeamAsset.objects.create(team=team, name="生产环境")
+        shared = self._trashed("Mail", team=team, asset=asset)
+        self._trashed("Wiki", team=team, notes="生产环境")
+        url = reverse("totp:trash")
+
+        for query in ("mail", "财务"):
+            result = self.client.get(url, {"q": query})
+            self.assertEqual(list(result.context["entries"]), [personal])
+        result = self.client.get(url, {"space": "team", "q": "开发部"})
+        self.assertCountEqual([e.name for e in result.context["entries"]], ["Mail", "Wiki"])
+        result = self.client.get(url, {"space": "team", "team": team.pk, "q": "生产环境"})
+        self.assertEqual(list(result.context["entries"]), [shared])
+
+    def test_expiring_search_filters_before_pagination_in_deletion_order(self):
+        now = timezone.now()
+        TOTPEntry.all_objects.bulk_create([
+            TOTPEntry(user=self.user, name=f"Mail {i}", secret_encrypted=self.secret, is_deleted=True,
+                      deleted_at=now - timedelta(days=23, hours=i + 1))
+            for i in range(15)
+        ])
+        self._trashed("Mail later", timedelta(days=22, hours=23))
+        self._trashed("Other", timedelta(days=25))
+        self._trashed("Mail expired", timedelta(days=30, hours=1))
+        last = self._trashed("Mail last", timedelta(days=29, hours=23))
+        filters = {"q": "Mail", "expiring": "1"}
+        url = reverse("totp:trash")
+        first = self.client.get(url, filters).context["entries"]
+        self.assertEqual(first.paginator.count, 16)
+        self.assertEqual([e.name for e in first], [f"Mail {i}" for i in range(15)])
+        second = self.client.get(url, {**filters, "page": "2"}).context["entries"]
+        self.assertEqual(list(second), [last])
+
+    def test_restore_review_and_return_url_retain_both_filters(self):
+        entry = self._trashed("研发 & Mail")
+        filters = {"q": "研发 & Mail", "expiring": "1"}
+        url = reverse("totp:trash")
+        filtered_url = url + "?" + urlencode(filters)
+        payload = {**filters, "action": "restore", "selected": [entry.pk]}
+        session = self.client.session
+        session.pop("reauth_at")
+        session.save()
+        prompt = self.client.post(reverse("totp:trash_bulk"), payload)
+        self.assertIn(reverse("accounts:reauth"), prompt.url)
+        verified = self.client.post(prompt.url, {"password": "password"})
+        self.assertRedirects(verified, filtered_url, fetch_redirect_response=False)
+        # 两种不同的筛选也能看到该记录，但不能提前取走原页面的待确认选择。
+        for other in ({"q": entry.name}, {"q": "Mail", "expiring": "1"}):
+            self.assertEqual(self.client.get(url, other).context["selected"], [])
+        self.assertEqual(self.client.get(verified.url).context["selected"], [entry.pk])
+        self.assertFalse(TOTPEntry.objects.filter(pk=entry.pk).exists())
+        self.assertRedirects(self.client.post(reverse("totp:trash_bulk"), payload), filtered_url)
+        self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
+
+    def test_team_bulk_actions_recheck_filters_before_changing_any_selection(self):
+        team = Team.objects.create(owner=self.user, name="Ops")
+        team.memberships.create(user=self.user, role="owner")
+        match = self._trashed("Mail", team=team)
+        wrong_name = self._trashed("Docs", team=team)
+        too_recent = self._trashed("Mail new", timedelta(days=22), team=team)
+        filters = {"space": "team", "team": str(team.pk), "q": "Mail", "expiring": "1"}
+        url = reverse("totp:trash_bulk")
+        for action, other in (("restore", wrong_name), ("delete", too_recent)):
+            payload = {**filters, "action": action, "selected": [match.pk, other.pk], "password": "password"}
+            response = self.client.post(url, payload, HTTP_X_REQUESTED_WITH="fetch")
+            self.assertEqual(response.status_code, 409)
+            self.assertEqual(TOTPEntry.all_objects.filter(is_deleted=True).count(), 3)
+        response = self.client.post(url, {
+            **filters, "action": "delete", "selected": [match.pk], "password": "password",
+        }, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertTrue(response.json()["ok"])
+        self.assertURLEqual(response.json()["redirect"], reverse("totp:trash") + "?" + urlencode(filters))
+        self.assertFalse(TOTPEntry.all_objects.filter(pk=match.pk).exists())
 
     def test_restore_review_is_scoped_and_never_partially_preselected(self):
         team = Team.objects.create(owner=self.user, name="Work")

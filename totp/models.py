@@ -364,6 +364,8 @@ class AllTOTPEntryManager(models.Manager):
 class TOTPEntry(models.Model):
     """存储用户的 TOTP 密钥信息，同时支持回收站机制。"""
 
+    TRASH_RETENTION = timedelta(days=30)
+
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="totp_entries")
     team = models.ForeignKey(
         Team,
@@ -459,7 +461,7 @@ class TOTPEntry(models.Model):
             user: 可选的用户对象，仅清理该用户可访问的回收站。
         """
 
-        cutoff = timezone.now() - timedelta(days=30)
+        cutoff = timezone.now() - cls.TRASH_RETENTION
         qs = cls.all_objects.filter(is_deleted=True, deleted_at__lt=cutoff)
         if user is not None:
             team_ids = TeamMembership.objects.filter(
@@ -482,7 +484,7 @@ class TOTPEntry(models.Model):
         if not self.is_deleted or not self.deleted_at:
             return None
         elapsed = timezone.now() - self.deleted_at
-        remaining_seconds = 30 * 24 * 60 * 60 - int(elapsed.total_seconds())
+        remaining_seconds = int(self.TRASH_RETENTION.total_seconds()) - int(elapsed.total_seconds())
         if remaining_seconds <= 0:
             return 0
         # 向上取整，避免出现“还有 0 天”但实际上还有几个小时的情况。

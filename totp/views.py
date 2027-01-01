@@ -813,7 +813,18 @@ def _record_space(params):
     return "team", str(int(team)) if team else ""
 
 
-def _trash_entries(user, space, team_id):
+def _trash_filters(params):
+    """列表、复验返回和批量操作使用相同的筛选条件。"""
+    filters = {}
+    q = params.get("q", "").strip()[:80]
+    if q:
+        filters["q"] = q
+    if params.get("expiring") == "1":
+        filters["expiring"] = "1"
+    return filters
+
+
+def _trash_entries(user, space, team_id, filters):
     managed = TeamMembership.objects.filter(
         user=user, role__in=TEAM_MANAGER_ROLES, team__dissolved_at__isnull=True,
     ).values("team_id")
@@ -824,11 +835,20 @@ def _trash_entries(user, space, team_id):
         entries = entries.filter(team_id__in=managed)
         if team_id:
             entries = entries.filter(team_id=team_id)
-    return (
-        entries
-        .exclude(deleted_at__lt=timezone.now() - timedelta(days=30))
-        .order_by("-deleted_at", "-pk")
-    )
+    cutoff = timezone.now() - TOTPEntry.TRASH_RETENTION
+    entries = entries.exclude(deleted_at__lt=cutoff)
+    if "expiring" in filters:
+        entries = entries.filter(deleted_at__lte=cutoff + timedelta(days=7))
+    if q := filters.get("q"):
+        match = Q(name__icontains=q)
+        # 只检索列表上可见的名称。使用子查询，提交时无需锁定可为空的关联表。
+        if space == "team":
+            match |= Q(team_id__in=Team.objects.filter(name__icontains=q))
+            match |= Q(asset_id__in=TeamAsset.objects.filter(name__icontains=q))
+        else:
+            match |= Q(group_id__in=Group.objects.filter(name__icontains=q))
+        entries = entries.filter(match)
+    return entries.order_by("-deleted_at", "-pk")
 
 
 def _trash_version(entry):
@@ -845,16 +865,21 @@ def trash_view(request):
         TOTPEntry.purge_expired_trash(user=request.user)
 
     space, team_id = _record_space(request.GET)
+    filters = _trash_filters(request.GET)
     teams = [m for m in _team_memberships_for_user(request.user) if m.can_manage_entries] if space == "team" else []
-    entry_qs = _trash_entries(request.user, space, team_id).select_related("group", "team", "asset").defer("secret_encrypted")
+    entry_qs = _trash_entries(request.user, space, team_id, filters).select_related("group", "team", "asset").only(
+        "name", "is_deleted", "deleted_at", "group__name", "team__name", "asset__name",
+    )
     paginator = Paginator(entry_qs, 15)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
     rows = []
     for entry in page_obj:
         entry.trash_version = _trash_version(entry)
+        entry.days_left = entry.recycle_remaining_days
+        entry.expires_at = entry.deleted_at + TOTPEntry.TRASH_RETENTION if entry.deleted_at else None
         rows.append((
-            entry.trash_version, entry.recycle_remaining_days,
+            entry.trash_version, entry.days_left,
             entry.team and entry.team.name, entry.asset and entry.asset.name, entry.group and entry.group.name,
         ))
     access = _page_revision(request.user.pk, request.user.has_usable_password(), space, team_id, [(m.team_id, m.team.name) for m in teams])
@@ -867,9 +892,9 @@ def trash_view(request):
         return HttpResponse(status=204, headers=headers)
 
     selected = []
-    # 个人、团队和分页分别保留待核对的恢复选择，其他标签页不能提前取走。
+    # 不同空间、分页或筛选下的标签页不能提前取走待核对的恢复选择。
     pending = request.session.get("trash_reviews", {})
-    scope = _page_revision(space, team_id, page_obj.number)
+    scope = _page_revision(space, team_id, page_obj.number, filters)
     if scope in pending and _has_recent_reauth(request):
         selection = pending.pop(scope)
         request.session["trash_reviews"] = pending
@@ -888,6 +913,8 @@ def trash_view(request):
             "page_obj": page_obj,
             "page_range": paginator.get_elided_page_range(page_obj.number, on_each_side=1, on_ends=1),
             "selected": selected,
+            "filters": filters,
+            "retention_days": TOTPEntry.TRASH_RETENTION.days,
             "trash_access": access,
             "revision": revision,
             "space": space,
@@ -922,15 +949,17 @@ def _apply_trash_action(request, action, selected_ids):
 
     page = request.POST.get("page", "")
     space, team_id = _record_space(request.POST)
+    filters = _trash_filters(request.POST)
     params = {"space": "team"} if space == "team" else {}
     if team_id:
         params["team"] = team_id
+    params.update(filters)
     if page.isdecimal() and len(page) <= 9 and int(page) > 1:
         params["page"] = int(page)
     trash_url = reverse("totp:trash") + ("?" + urlencode(params) if params else "")
 
     entries = list(
-        _trash_entries(request.user, space, team_id).select_for_update().filter(pk__in=selected_ids)
+        _trash_entries(request.user, space, team_id, filters).select_for_update().filter(pk__in=selected_ids)
         .only("pk", "team_id", "name", "deleted_at", "asset_id", "group_id")
     )
     if len(entries) != len(selected_ids) or any(
@@ -942,7 +971,7 @@ def _apply_trash_action(request, action, selected_ids):
     if action == "restore":
         if not _has_recent_reauth(request):
             pending = request.session.get("trash_reviews", {})
-            scope = _page_revision(space, team_id, params.get("page", 1))
+            scope = _page_revision(space, team_id, params.get("page", 1), filters)
             pending.pop(scope, None)
             pending[scope] = {str(e.pk): _trash_version(e) for e in entries}
             request.session["trash_reviews"] = dict(list(pending.items())[-4:])
@@ -1068,7 +1097,7 @@ def restore_entry(request, pk: int):
             return redirect(f"{reverse('totp:list')}?space=team:{entry.team_id}")
         return redirect("totp:list")
 
-    if entry.deleted_at and entry.deleted_at < timezone.now() - timedelta(days=30):
+    if entry.deleted_at and entry.deleted_at < timezone.now() - TOTPEntry.TRASH_RETENTION:
         messages.info(request, "已超过 30 天保留期，无法恢复。")
         return redirect("totp:trash")
 

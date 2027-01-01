@@ -1,0 +1,93 @@
+(function () {
+  const form = document.getElementById('trashForm');
+  if (!form) return;
+  form.querySelectorAll('.entry-name').forEach(window.appFormatEntryName);
+  document.querySelectorAll('#trashTeam, #trashExpiring').forEach(field => {
+    field.addEventListener('change', () => field.form.requestSubmit());
+  });
+
+  const selectAll = document.getElementById('trashSelectAll');
+  const actionButtons = form.querySelectorAll('.trash-action-btn');
+  const restoreBtn = form.querySelector('.trash-action-btn[value="restore"]');
+  const boxes = Array.from(form.querySelectorAll('.trash-checkbox'));
+  const count = document.getElementById('trashCount');
+
+  function syncControls() {
+    if (!selectAll) return;
+    const checked = boxes.filter(cb => cb.checked).length;
+    selectAll.checked = checked === boxes.length;
+    selectAll.indeterminate = checked > 0 && checked < boxes.length;
+    form.toggleAttribute('data-has-selection', checked > 0);
+    count.textContent = checked ? '已选 ' + checked + ' 项' : '全选当前页';
+    actionButtons.forEach(btn => { btn.disabled = !checked; });
+  }
+
+  boxes.forEach(cb => cb.addEventListener('change', syncControls));
+  selectAll?.addEventListener('change', () => {
+    boxes.forEach(cb => { cb.checked = selectAll.checked; });
+    syncControls();
+  });
+
+  // 自动刷新只在当前历史记录中暂存版本摘要，不保存名称、密钥或验证凭据。
+  const versionOf = cb => form.elements['version_' + cb.value].value;
+  const review = history.state?.trashReview;
+  if (review) {
+    const { trashReview, ...rest } = history.state;
+    history.replaceState(rest, '');
+    const matched = boxes.filter(cb => review.versions.includes(versionOf(cb)));
+    const intact = review.access === form.dataset.access && matched.length === review.versions.length;
+    if (intact) {
+      matched.forEach(cb => { cb.checked = true; });
+    }
+    if (!intact || review.confirming) {
+      window.appToast('warning', '所选密钥或权限已变化，请重新核对。');
+    }
+  }
+  syncControls();
+  let checking = false;
+  let deferred = false;
+  const modal = document.getElementById('deleteEntryModal');
+  async function syncTrash() {
+    if (checking || document.hidden || form.dataset.appSubmitting) return;
+    checking = true;
+    try {
+      const response = await fetch(location.href, {
+        headers: { 'X-Requested-With': 'trash-sync', 'X-Trash-Revision': form.dataset.revision },
+        cache: 'no-store', signal: AbortSignal.timeout(10000),
+      });
+      if (response.redirected) return location.reload();
+      if (response.status !== 204 || response.headers.get('X-Trash-Revision') === form.dataset.revision) return;
+      if (form.dataset.appSubmitting || modal.querySelector('[aria-busy="true"]')) return;
+      const confirming = modal.classList.contains('show');
+      const allowed = response.headers.get('X-Trash-Access') === form.dataset.access;
+      const current = new Set((response.headers.get('X-Trash-Versions') || '').split(','));
+      if (confirming && allowed && modal.dataset.versions?.split(',').every(v => current.has(v))) {
+        deferred = true;
+        return;
+      }
+      const versions = boxes.filter(cb => cb.checked).map(versionOf);
+      if (versions.length || confirming) {
+        history.replaceState({ ...history.state, trashReview: { access: form.dataset.access, versions, confirming } }, '');
+      }
+      location.reload();
+    } catch {
+      // 恢复网络后重新核对，提交时服务端也会校验权限与记录版本。
+    } finally {
+      checking = false;
+    }
+  }
+  modal.addEventListener('hidden.bs.modal', () => {
+    if (deferred) syncTrash();
+    deferred = false;
+  });
+  window.addEventListener('pageshow', syncControls);
+  window.appPollVisible(syncTrash);
+
+  form.addEventListener('click', event => {
+    const restore = event.target.closest('.restore-single-btn');
+    if (!restore) return;
+    for (const cb of boxes) cb.checked = cb.value === restore.dataset.entryId;
+    syncControls();
+    form.requestSubmit(restoreBtn);
+  });
+})();

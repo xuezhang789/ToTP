@@ -1,0 +1,176 @@
+.trash-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+}
+.trash-filters .record-scopes { margin: 0; gap: .7rem 1rem; }
+.trash-filters .space-picker { flex-basis: 16rem; }
+.trash-filters .form-select { flex: 1 1 12rem; text-overflow: ellipsis; }
+.trash-search { flex: 2 1 18rem; display: flex; min-width: 0; gap: .5rem; }
+.trash-search > input { min-width: 0; }
+.trash-search .btn { flex: none; }
+.trash-filters .record-scopes > a, .trash-check {
+  display: inline-flex;
+  align-items: center;
+  gap: .55rem;
+  min-height: 44px;
+  font-size: .9rem;
+  cursor: pointer;
+}
+.trash-filters .record-scopes > a { text-decoration: none; }
+.trash-filters .record-scopes > a:hover { text-decoration: underline; }
+.trash-check { color: var(--app-text-color); white-space: nowrap; }
+.trash-filters .btn, .trash-results .btn { font-size: .925rem; }
+.trash-check .form-check-input, .trash-select .form-check-input {
+  margin: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  cursor: pointer;
+}
+.trash-check .form-check-input:not(:checked, :indeterminate), .trash-checkbox:not(:checked) {
+  border-color: color-mix(in srgb, var(--app-muted-color) 70%, var(--app-surface));
+}
+.trash-toolbar { padding-block: .5rem; margin: -.5rem 0 .5rem; background: var(--app-surface); }
+.trash-toolbar h2 { margin-right: auto; }
+.trash-toolbar .trash-check { min-width: 6.25rem; }
+.trash-toolbar .trash-action-btn:disabled {
+  color: var(--app-muted-color-soft);
+  background: var(--app-surface-alt);
+  border-color: var(--app-border-color);
+  opacity: 1;
+}
+.trash-results .alert { font-size: .9rem; }
+@media (min-height: 540px) {
+  #trashForm[data-has-selection] .trash-toolbar {
+    position: sticky;
+    top: calc(4rem + 1px);
+    z-index: 5;
+    box-shadow: 0 1px var(--app-border-color), 0 .5rem var(--app-surface);
+  }
+  .trash-table :is(input, button) { scroll-margin-top: 12rem; }
+}
+
+/* 一份表格兼顾宽屏列对齐和窄屏逐条核对。 */
+.trash-table { width: 100%; table-layout: fixed; font-size: .91rem; }
+.trash-table th, .trash-table td { padding: .95rem .6rem; vertical-align: middle; }
+.trash-table th {
+  padding-block: .7rem;
+  color: var(--app-muted-color);
+  background: var(--app-surface-alt);
+  font-size: .85rem;
+  font-weight: 550;
+}
+.trash-table th:first-child { width: 3rem; border-radius: var(--app-radius-md) 0 0 var(--app-radius-md); }
+.trash-table th:nth-child(3) { width: 18%; }
+.trash-table th:nth-child(4) { width: 14%; }
+.trash-table th:nth-child(5) { width: 17%; }
+.trash-table th:last-child { width: 11rem; text-align: center; border-radius: 0 var(--app-radius-md) var(--app-radius-md) 0; }
+.trash-table tbody tr { border-bottom: 1px solid var(--app-border-color); }
+@media (hover: hover) {
+  .trash-table tbody tr:hover { background: var(--app-surface-alt); }
+}
+.trash-table tbody tr:has(.trash-checkbox:checked) { background: var(--app-primary-soft); }
+.trash-table .trash-select { padding: 0; }
+.trash-select label { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
+.trash-table .token-identity { display: flex; align-items: center; gap: .75rem; }
+.trash-table .token-initial { display: grid; }
+.trash-table tr:has(.trash-checkbox:checked) .token-initial { background: var(--app-surface); }
+.trash-table .entry-name, .trash-owner { overflow-wrap: anywhere; white-space: normal; }
+.trash-table .entry-name > span { display: block; margin-top: .15rem; }
+.trash-table .entry-separator, .trash-time-label { display: none; }
+.trash-table small, .trash-time-label {
+  color: var(--app-muted-color);
+  font-size: .82rem;
+}
+.trash-table small { display: block; margin-top: .18rem; }
+.trash-owner > .entry-space-badge {
+  display: block;
+  background: none;
+  border: none;
+  padding: 0;
+  min-height: 0;
+  white-space: normal;
+  font: inherit;
+  color: inherit;
+}
+.trash-owner i { color: var(--app-muted-color); margin-right: .4rem; }
+.trash-actions div { display: flex; gap: .4rem; justify-content: center; }
+.trash-actions .btn { min-height: 38px; padding-inline: .65rem; white-space: nowrap; font-size: .875rem; }
+.trash-actions .delete-single-btn {
+  --bs-btn-color: var(--app-danger);
+  --bs-btn-hover-color: var(--app-danger);
+  --bs-btn-hover-bg: color-mix(in srgb, var(--app-danger) 9%, transparent);
+  --bs-btn-active-color: var(--app-danger);
+  --bs-btn-active-bg: color-mix(in srgb, var(--app-danger) 15%, transparent);
+}
+.trash-results #entryListPagination { border: 0; padding-block: 0; }
+
+@media (max-width: 1199.98px) {
+  .trash-filters .record-scopes .form-select { flex-basis: calc(100% - 17rem); }
+  .trash-filters .trash-search { flex-basis: 13rem; }
+  .trash-filters .record-scopes { column-gap: .7rem; }
+}
+@media (max-width: 991.98px) {
+  .trash-table, .trash-table tbody { display: block; }
+  .trash-table thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .trash-table tbody { border-top: 1px solid var(--app-border-color); }
+  .trash-table tbody tr {
+    display: grid;
+    grid-template-columns: 2.75rem minmax(0, 1fr) minmax(0, 1fr) auto;
+    grid-template-areas: "select name name actions" "select owner owner actions" "select deleted expiry actions";
+    align-items: center;
+    padding: .9rem .5rem .9rem 0;
+    gap: .4rem .65rem;
+  }
+  .trash-table td { padding: 0; }
+  .trash-select { grid-area: select; align-self: start; }
+  .trash-name { grid-area: name; }
+  .trash-table .token-identity { gap: .55rem; }
+  .trash-owner { grid-area: owner; color: var(--app-muted-color); font-size: .85rem; }
+  .trash-owner > .entry-space-badge, .trash-owner small { display: inline; }
+  .trash-owner small { margin-left: .65rem; }
+  .trash-deleted { grid-area: deleted; }
+  .trash-time-label { display: block; line-height: 1.95; }
+  .trash-deleted time, .trash-deleted time small { font-size: .82rem; color: var(--app-muted-color); }
+  .trash-deleted time small { display: inline; }
+  .trash-expiry { grid-area: expiry; }
+  .trash-actions { grid-area: actions; }
+  .trash-actions .btn { min-height: 44px; }
+}
+@media (max-width: 768px) and (min-height: 540px) {
+  #trashForm[data-has-selection] .trash-toolbar { top: calc(3.5rem + 1px + var(--app-safe-top)); }
+}
+@media (max-width: 719.98px) {
+  .trash-filters .record-scopes { row-gap: .55rem; }
+  .trash-filters .space-picker, .trash-filters .record-scopes .form-select, .trash-filters .trash-search {
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .trash-filters .record-scopes > a { margin-left: auto; }
+  .trash-toolbar { gap: .35rem; }
+  .trash-toolbar .settings-actions, .trash-actions div { display: grid; width: 100%; grid-template-columns: repeat(2, minmax(0,1fr)); gap: .5rem; }
+  .trash-toolbar .btn { padding-inline: .25rem; }
+  .trash-toolbar h2 { font-size: 1rem; gap: .38rem; }
+  .trash-toolbar .trash-check { font-size: .84rem; min-width: auto; gap: .4rem; }
+  .trash-table tbody tr {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "name name" "owner owner" "deleted expiry" "actions actions";
+    padding: 1rem .25rem;
+    gap: .55rem 0;
+  }
+  .trash-table .token-initial { width: 2.25rem; height: 2.25rem; }
+  .trash-table .trash-name { padding-right: 2.75rem; }
+  .trash-expiry { justify-self: end; text-align: right; }
+  .trash-select { grid-area: 1 / 2; justify-self: end; width: 2.75rem; z-index: 1; }
+  .trash-select label { justify-items: end; }
+  .trash-actions .delete-single-btn { border-color: var(--app-border-strong); }
+  .trash-results .settings-note { font-size: .82rem; }
+}
