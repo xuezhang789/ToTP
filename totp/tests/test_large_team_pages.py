@@ -52,6 +52,21 @@ class LargeTeamBrowserTests(BrowserLiveServerTestCase):
         self.team.memberships.create(user=self.owner, role="owner")
         self._login_via_form(self.page, self.owner.username, password)
 
+    def test_small_team_long_member_names_can_be_distinguished_on_mobile(self):
+        prefix = "same-prefix-" * 4
+        people = self.user_model.objects.bulk_create([self.user_model(username=prefix + tail) for tail in ("aa", "bb")])
+        TeamMembership.objects.bulk_create([TeamMembership(team=self.team, user=u) for u in people])
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.goto(reverse("totp:team_asset_create", args=[self.team.pk]))
+        page.fill("#assetOwnersSearch", "bb")
+        options = page.locator(".asset-picker:has(#assetOwnersSearch) .asset-picker-list")
+        self.assertEqual(options.locator("input").count(), 1)
+        self.assertIn(people[-1].username, options.inner_text())
+        self.assertTrue(options.evaluate("list => list.scrollWidth <= list.clientWidth"))
+        options.locator("input").check()
+        self.assertEqual(page.locator("#assetOwners").input_value(), str(people[-1].pk))
+
     def test_member_search_and_filtered_assignment_preserve_other_choices(self):
         people = self.user_model.objects.bulk_create([self.user_model(username=f"member{i:02}") for i in range(20)])
         TeamMembership.objects.bulk_create([TeamMembership(team=self.team, user=u) for u in people])

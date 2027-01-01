@@ -6,6 +6,7 @@
   const entryForm = document.getElementById('assetEntryDetails');
   let saving = false;
   let assetRequest;
+  let syncWarning = false;
   // 资产同步会整块替换面板。仅在当前面板内复用行和名称，避免每次输入重复查询 DOM。
   const entryIndexes = new WeakMap();
   function entryRows(panel) {
@@ -73,7 +74,11 @@
           'X-Asset-Revision': detail.dataset.assetRevision },
         signal: controller.signal, cache: 'no-store',
       });
-      if (controller !== assetRequest || response.status === 204) return;
+      if (controller !== assetRequest) return;
+      if (response.status === 204) {
+        syncWarning = false;
+        return;
+      }
       if (response.redirected) return location.reload();
       if (response.status === 404) return location.replace('/?space=personal');
       if (response.status === 410) return location.replace(detail.dataset.directory);
@@ -84,18 +89,20 @@
       if (!next) throw new Error();
       const active = document.activeElement;
       const scrollPositions = new Map();
-      let focusedSearch;
+      let focusTarget;
       let lostSelection = false;
       for (const panel of next.querySelectorAll('[data-side]')) {
         const old = detail.querySelector('[data-side="' + panel.dataset.side + '"]');
         // 按侧建立勾选索引，只恢复同侧、同版本的条目。避免每个勾选项都扫描一次新列表。
         const selected = new Map(Array.from(old.querySelectorAll('[name=entry_ids]:checked'), box => [box.value, box]));
-        if (selected.size) {
+        const focusedBox = old.contains(active) && active.matches('[name=entry_ids]') ? active : null;
+        if (selected.size || focusedBox) {
           for (const { box } of entryRows(panel)) {
-            const previous = box && selected.get(box.value);
+            const previous = box && (box.value === focusedBox?.value ? focusedBox : selected.get(box.value));
             if (previous && box.dataset.version === previous.dataset.version
                 && box.form.elements.asset_version.value === previous.form.elements.asset_version.value) {
-              box.checked = true;
+              box.checked = previous.checked;
+              if (previous === focusedBox) focusTarget = box;
               selected.delete(box.value);
             }
           }
@@ -105,7 +112,8 @@
         const previousSearch = old.querySelector('.asset-filter input');
         if (search && previousSearch) {
           search.value = previousSearch.value;
-          if (active === previousSearch) focusedSearch = search;
+          if (active === previousSearch) focusTarget = search;
+          if (active === old.querySelector('.asset-filter button')) focusTarget = panel.querySelector('.asset-filter button');
           const top = old.querySelector('.asset-entry-list').scrollTop;
           if (top) scrollPositions.set(panel.querySelector('.asset-entry-list'), top);
         }
@@ -116,12 +124,18 @@
       detail.dataset.assetRevision = next.dataset.assetRevision;
       detail.replaceChildren(...next.children);
       for (const [list, top] of scrollPositions) list.scrollTop = top;
-      if (focusedSearch) {
-        focusedSearch.focus({ preventScroll: true });
-        focusedSearch.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
+      if (focusTarget) {
+        focusTarget.focus({ preventScroll: true });
+        if (focusTarget.type === 'search') {
+          focusTarget.setSelectionRange(active.selectionStart, active.selectionEnd, active.selectionDirection);
+        }
       }
+      syncWarning = false;
     } catch {
-      if (assetRequest === controller) window.appToast('warning', '资产同步失败，请检查网络后刷新。');
+      if (assetRequest === controller && !syncWarning) {
+        syncWarning = true;
+        window.appToast('warning', '资产暂时无法同步，将自动重试。');
+      }
     } finally {
       clearTimeout(timeout);
       if (assetRequest === controller) assetRequest = null;
@@ -164,7 +178,7 @@
       window.appSetButtonLoading(button, true, { label: '处理中' });
       try {
         const response = await fetch(form.action, {
-          method: 'POST', body, signal: AbortSignal.timeout?.(15000),
+          method: 'POST', body, signal: window.appTimeoutSignal(15000),
           headers: { 'X-Requested-With': 'fetch', 'X-Team-Viewer': scope.viewer },
         });
         if (response.redirected) return location.reload();
@@ -197,7 +211,7 @@
       if (entryForm) {
         const check = await fetch(location.href, {
           headers: { 'X-Requested-With': 'asset-entry-access', 'X-Team-Viewer': scope.viewer },
-          cache: 'no-store', signal: AbortSignal.timeout(10000),
+          cache: 'no-store', signal: window.appTimeoutSignal(10000),
         });
         if (check.redirected || check.status === 404) location.replace('/?space=personal');
         return;
@@ -206,7 +220,7 @@
       if (audit) headers['X-Audit-Latest'] = audit.dataset.auditLatest;
       const response = await fetch(workspace ? location.href : scope.home, {
         headers,
-        cache: 'no-store', signal: AbortSignal.timeout(10000),
+        cache: 'no-store', signal: window.appTimeoutSignal(10000),
       });
       if (response.status === 404) return location.replace('/?space=personal');
       if (response.redirected) return location.reload();
@@ -287,28 +301,45 @@
     const controller = new AbortController();
     current = controller;
     const timeout = setTimeout(() => controller.abort(), 10000);
-    panel.textContent = '加载中…';
+    const retrying = panel.contains(document.activeElement);
+    panel.setAttribute('aria-busy', 'true');
+    const status = document.createElement('p');
+    status.className = 'settings-note';
+    status.setAttribute('role', 'status');
+    status.textContent = '正在加载分享与安全信息…';
+    panel.replaceChildren(status);
+    if (retrying) {
+      status.tabIndex = -1;
+      status.focus();
+    }
     try {
       const response = await fetch(panel.dataset.url, { cache: 'no-store', signal: controller.signal });
       if (!response.ok || response.redirected) throw new Error();
       const html = await response.text();
       if (current !== controller) return;
+      const restoreFocus = document.activeElement === status;
       panel.innerHTML = html;
       const summary = panel.querySelector('details');
       if (resumeRevoke && summary) {
         summary.open = true;
         summary.scrollIntoView({ block: 'nearest' });
+      } else if (restoreFocus) {
+        panel.querySelector('a, summary')?.focus();
       }
       resumeRevoke = false;
     } catch {
       if (current !== controller) return;
+      status.textContent = '暂时无法加载分享与安全信息，请检查网络后重试。';
       const retry = document.createElement('button');
-      retry.className = 'btn btn-outline-secondary';
-      retry.textContent = '加载失败，点击重试';
+      retry.className = 'btn btn-outline-primary mt-3';
+      retry.type = 'button';
+      retry.textContent = '重新加载';
       retry.addEventListener('click', loadSecurity);
-      panel.replaceChildren(retry);
+      panel.append(retry);
+      if (document.activeElement === status) retry.focus();
     } finally {
       clearTimeout(timeout);
+      if (current === controller) panel.removeAttribute('aria-busy');
     }
   }
 
@@ -319,6 +350,7 @@
   drawer.addEventListener('hidden.bs.offcanvas', () => {
     current?.abort();
     current = null;
+    panel.removeAttribute('aria-busy');
     panel.replaceChildren();
   });
   if (resumeRevoke) {

@@ -863,11 +863,13 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.evaluate("window.originalBody = document.body")
         for entry in (first, second):
             page.check(f'#asset-assign input[value="{entry.pk}"]')
+        page.focus(f'#asset-assign input[value="{second.pk}"]')
         self.client.post(reverse("totp:team_asset_assign_entries", args=args), {"entry_ids": [first.pk]})
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_selector(f'#asset-remove input[value="{first.pk}"]')
         self.assertFalse(page.is_checked(f'#asset-remove input[value="{first.pk}"]'))
         self.assertTrue(page.is_checked(f'#asset-assign input[value="{second.pk}"]'))
+        self.assertTrue(page.is_visible(f'#asset-assign input[value="{second.pk}"]:focus'))
         page.click('button[form="asset-assign"]')
         page.wait_for_selector(f'#asset-remove input[value="{second.pk}"]')
         self.assertTrue(page.evaluate("window.originalBody === document.body"))
@@ -2821,9 +2823,13 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
             wait_until="domcontentloaded",
         )
 
+        panel_url = self._absolute_url(reverse("totp:team_actions_panel", args=[team.id]))
+        self.page.route(panel_url, lambda route: route.fulfill(status=503), times=1)
         self.page.locator('[data-bs-target="#teamActionsOffcanvas"]').click()
         sidebar = self.page.locator("#teamSidebarPanel")
-        sidebar.wait_for()
+        sidebar.get_by_role("button", name="重新加载").click()
+        sidebar.locator("a:focus").wait_for()
+        self.assertIsNone(sidebar.get_attribute("aria-busy"))
         self.page.wait_for_function(
             "() => {"
             "  const panel = document.querySelector('#teamSidebarPanel');"

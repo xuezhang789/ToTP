@@ -29,9 +29,9 @@
         <button class="btn btn-outline-primary" type="submit">搜索</button>
     </form>
     {% endif %}
-    {% if q %}
+    {% if q and assets %}
     <div class="team-panel-heading">
-        <p class="settings-note">{% if assets %}找到 {{ page_obj.paginator.count }} 个资产{% else %}未找到匹配的资产{% endif %}</p>
+        <p class="settings-note">找到 {{ page_obj.paginator.count }} 个资产</p>
         <a href="{% url 'totp:team_assets' team.id %}">重置搜索</a>
     </div>
     {% endif %}
@@ -62,7 +62,13 @@
         {% endfor %}
     </ul>
         {% include 'totp/_pagination.html' with pagination_label='资产分页' %}
-    {% elif not q %}
+    {% elif q %}
+    <div class="settings-empty">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <strong>未找到匹配的资产</strong>
+        <a href="{% url 'totp:team_assets' team.id %}">查看全部资产</a>
+    </div>
+    {% else %}
     <div class="settings-empty">
         <i class="bi bi-collection" aria-hidden="true"></i>
         {% if can_manage %}

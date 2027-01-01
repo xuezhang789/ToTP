@@ -37,7 +37,7 @@
   font-weight: 500;
   padding-inline: .8rem;
 }
-.space-identity .team-rename { width: 44px; flex: none; margin-left: -.45rem; }
+.space-identity .team-rename { width: 44px; flex: none; margin-left: -.45rem; padding-inline: 0; }
 .space-nav { flex: none; gap: .25rem; }
 .space-nav :is(a, button) { white-space: nowrap; }
 .space-nav a[aria-current], .space-nav :is(a, button):is(:hover, :focus-visible),
@@ -141,7 +141,8 @@
 .member-list .team-monogram { border-radius: 50%; color: var(--app-muted-color); background: var(--app-surface-alt); }
 .member-list .settings-row:has(.team-self) .team-monogram { color: var(--team-ink); background: var(--team-soft); }
 .member-list .settings-row + .settings-row { margin-top: .85rem; padding-top: .85rem; }
-.team-self { color: var(--app-primary); font-size: .82rem; }
+.member-list .member-info .settings-inline { flex-wrap: nowrap; align-items: baseline; }
+.team-self { color: var(--app-primary); font-size: .82rem; flex: none; }
 .member-list .team-member-menu { width: 44px; border-color: transparent; }
 .member-list .team-member-menu::after { display: none; }
 .member-list .team-member-menu:is(:hover, :focus-visible, .show) { color: var(--team-ink); background: var(--team-soft); }
@@ -181,9 +182,19 @@
 .team-controls > .settings-actions .btn { flex: 1 1 auto; white-space: nowrap; }
 
 /* 分享与安全侧栏 */
-#teamActionsOffcanvas { --bs-offcanvas-width: 27rem; --bs-offcanvas-bg: var(--app-surface); }
+#teamActionsOffcanvas {
+  --bs-offcanvas-width: 27rem;
+  --bs-offcanvas-bg: var(--app-surface);
+  overflow-wrap: anywhere;
+}
 #teamActionsOffcanvas .offcanvas-header { justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--app-border-color); }
-#teamActionsOffcanvas .offcanvas-header .btn-close { flex: none; }
+#teamActionsOffcanvas .offcanvas-header .btn-close {
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+}
+#teamSidebarPanel > .btn { min-height: 44px; }
 #teamSidebarPanel { display: block; padding-bottom: max(1rem, var(--app-safe-bottom)); }
 #teamActionsOffcanvas h2, #teamSidebarPanel h3 { font-weight: 650; font-size: 1.1rem; margin: 0 0 .3rem; }
 #teamActionsOffcanvas h2 i { margin-right: .5rem; color: var(--team-ink); }
@@ -222,7 +233,7 @@
   .space-context { padding-inline: .65rem; }
   .space-identity { gap: .5rem; }
   .space-identity strong { font-size: .95rem; }
-  .space-identity .team-rename { margin-right: -.4rem; }
+  .space-identity .team-rename { margin-left: 0; }
   .space-nav { gap: .15rem; }
   .space-nav i, .space-nav .space-nav-extra { display: none; }
   .space-nav :is(a, button) { font-size: .88rem; padding-inline: .1rem; }

@@ -16,11 +16,11 @@
         </div>
         <nav class="audit-shortcuts mb-0" aria-label="快速筛选">
             <a class="btn btn-sm {% if risk == 'high' %}btn-primary{% else %}btn-outline-primary{% endif %}"
-               href="{{ quick_links.high_risk }}">只看高风险</a>
+               {% if risk == 'high' %}href="{{ request.path }}{% querystring risk=None page=None %}" aria-label="只看高风险，已启用，点击取消"{% else %}href="{{ quick_links.high_risk }}"{% endif %}>只看高风险</a>
             <a class="btn btn-sm {% if days == 7 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-               href="{{ quick_links.last7 }}">最近 7 天</a>
+               {% if days == 7 %}href="{{ request.path }}{% querystring days=None page=None %}" aria-label="最近 7 天，已启用，点击取消"{% else %}href="{{ quick_links.last7 }}"{% endif %}>最近 7 天</a>
             <a class="btn btn-sm {% if days == 30 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-               href="{{ quick_links.last30 }}">最近 30 天</a>
+               {% if days == 30 %}href="{{ request.path }}{% querystring days=None page=None %}" aria-label="最近 30 天，已启用，点击取消"{% else %}href="{{ quick_links.last30 }}"{% endif %}>最近 30 天</a>
         </nav>
     </div>
     {% if filter_chips %}
@@ -139,7 +139,8 @@
     <div class="settings-empty">
         <i class="bi bi-clock-history" aria-hidden="true"></i>
         {% if is_filtered %}
-        <strong>未找到匹配的审计记录</strong>请尝试调整筛选条件。
+        <strong>未找到匹配的审计记录</strong>
+        <a href="{% url 'totp:team_audit' team.id %}">清除筛选并查看全部记录</a>
         {% else %}
         <strong>暂无审计记录</strong>
         {% endif %}

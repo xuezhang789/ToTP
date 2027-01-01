@@ -1,6 +1,10 @@
 (() => {
   const access = document.getElementById('assetAccess');
   const members = Array.from(access.form.querySelectorAll('select[multiple]'));
+  // 原生多选框无法可靠换行。按窄屏可容纳的字符宽度判断，避免同前缀成员被截成相同的名字。
+  const usePicker = members.some(list => list.length > 8 || Array.from(list.options).some(option =>
+    option.text.replace(/[^\x00-\xff]/g, 'xx').length > 24
+  ));
   const pickers = members.map(list => {
     const label = list.labels[0];
     const count = document.createElement('span');
@@ -12,7 +16,7 @@
       count.textContent = '已选 ' + list.selectedOptions.length;
     }
     list.addEventListener('change', updateCount);
-    if (list.length <= 8) return updateCount;
+    if (!usePicker || !list.length) return updateCount;
 
     // 保留原生选项作为唯一的表单值。搜索、翻阅或临时切换权限都不清空选择。
     const panel = document.createElement('fieldset');
@@ -45,6 +49,7 @@
       if (!filtered.length) {
         const empty = document.createElement('p');
         empty.className = 'settings-note';
+        empty.setAttribute('role', 'status');
         empty.textContent = query ? '未找到匹配的成员' : '尚未选择成员';
         choices.append(empty);
       }

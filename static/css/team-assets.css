@@ -197,7 +197,7 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
 }
 .asset-picker button:focus-visible { outline-offset: -3px; }
 .asset-picker button[aria-pressed="true"] { color: var(--team-ink); background: var(--team-soft); }
-.asset-picker-list { max-height: 11rem; overflow-y: auto; scrollbar-gutter: stable; }
+.asset-picker-list { max-height: 11rem; overflow-y: auto; overflow-wrap: anywhere; scrollbar-gutter: stable; }
 .asset-picker-list label {
   display: flex;
   gap: .55rem;
