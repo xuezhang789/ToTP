@@ -7,6 +7,7 @@
   });
 
   const selectAll = document.getElementById('trashSelectAll');
+  const clearSelection = document.getElementById('clearTrashSelection');
   const actionButtons = form.querySelectorAll('.trash-action-btn');
   const restoreBtn = form.querySelector('.trash-action-btn[value="restore"]');
   const boxes = Array.from(form.querySelectorAll('.trash-checkbox'));
@@ -17,6 +18,7 @@
     const checked = boxes.filter(cb => cb.checked).length;
     selectAll.checked = checked === boxes.length;
     selectAll.indeterminate = checked > 0 && checked < boxes.length;
+    clearSelection.disabled = !checked;
     form.toggleAttribute('data-has-selection', checked > 0);
     count.textContent = checked ? '已选 ' + checked + ' 项' : '全选当前页';
     actionButtons.forEach(btn => { btn.disabled = !checked; });
@@ -26,6 +28,11 @@
   selectAll?.addEventListener('change', () => {
     boxes.forEach(cb => { cb.checked = selectAll.checked; });
     syncControls();
+  });
+  clearSelection?.addEventListener('click', () => {
+    boxes.forEach(cb => { cb.checked = false; });
+    syncControls();
+    selectAll.focus();
   });
 
   // 自动刷新只在当前历史记录中暂存版本摘要，不保存名称、密钥或验证凭据。
@@ -85,7 +92,7 @@
 
   form.addEventListener('click', event => {
     const restore = event.target.closest('.restore-single-btn');
-    if (!restore) return;
+    if (!restore || form.dataset.appSubmitting) return;
     for (const cb of boxes) cb.checked = cb.value === restore.dataset.entryId;
     syncControls();
     form.requestSubmit(restoreBtn);
