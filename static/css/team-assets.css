@@ -129,7 +129,7 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
 .asset-filter:not(:has(button)) input { grid-column: 1 / -1; }
 .asset-filter input:not(:focus) { background: var(--app-surface-alt); }
 .asset-filter p { grid-column: 1 / -1; }
-.asset-filter p:empty, .asset-entry-list li[hidden] { display: none; }
+.asset-filter p:empty { display: none; }
 .asset-filter ~ form .asset-entry-list, .asset-filter ~ .asset-entry-list {
   max-height: clamp(16rem, 50vh, 30rem);
   max-height: clamp(12rem, 50dvh, 30rem);
@@ -244,4 +244,22 @@ label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(-
   .asset-row .asset-actions .btn { font-size: .85rem; padding-inline: .25rem; }
   .asset-entry-panel .team-panel-heading:has(button) { gap: .55rem; }
   .asset-entry-panel .team-panel-heading button { width: 100%; }
+}
+
+.asset-pages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .65rem;
+  justify-content: center;
+  align-items: center;
+  margin-block-start: .85rem;
+}
+.asset-pages .settings-note { margin: 0; }
+.asset-entry-panel { scroll-margin-block-start: 6rem; }
+.asset-detail .asset-search { display: flex; flex-wrap: wrap; }
+.asset-detail .asset-search input { flex: 1 1 12rem; }
+.asset-detail .asset-search .btn { min-height: 44px; }
+@media (max-width: 480px) {
+  .asset-detail .asset-search input { flex-basis: 100%; }
+  .asset-detail .asset-search .btn { flex: 1; }
 }

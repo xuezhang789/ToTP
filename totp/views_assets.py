@@ -23,8 +23,10 @@ from .models import (
 )
 from .views import TEAM_ASSET_NAME_MAX_LENGTH, _get_team_membership, _page_revision
 
+ASSET_BATCH_LIMIT = 200
 
-def _parse_int_list(values, *, limit=200):
+
+def _parse_int_list(values, *, limit=ASSET_BATCH_LIMIT):
     ids: list[int] = []
     for item in values or []:
         try:
@@ -317,16 +319,48 @@ def team_asset_detail(request, team_id: int, asset_id: int):
         if sync:
             return HttpResponse(status=410)
         raise Http404
-    # 同一查询读取两侧列表，避免并发分配时同一条密钥重复显示或暂时消失。
-    rows = list(_asset_entries(team, request.user, visible).order_by("name", "pk").values_list(
-        "id", "asset_id", "name", "updated_at", named=True,
-    ))
+    # 每侧一页恰好对应一次批量操作。删除确认始终绑定全部关联条目，不能随筛选、翻页而变化。
+    source = _asset_entries(team, request.user, visible)
+    q = request.GET.get("q", "").strip()[:64]
+    assigned = Q(asset_id=asset.pk)
+    available = Q(asset_id__isnull=True)
+    aggregates = {
+        "entry_total": Count("pk", filter=assigned),
+        "unassigned_total": Count("pk", filter=available),
+        "latest": Max("updated_at", filter=assigned),
+    }
+    ordered = source.order_by("name", "pk")
+    if q:
+        match = Q(name__icontains=q)
+        ordered = ordered.filter(match)
+        aggregates.update(
+            assigned_matches=Count("pk", filter=assigned & match),
+            available_matches=Count("pk", filter=available & match),
+        )
+    stats = source.aggregate(**aggregates)
+    assigned_count = stats.get("assigned_matches", stats["entry_total"])
+    available_count = stats.get("available_matches", stats["unassigned_total"])
+    # 统计已包含两侧总数。用同一条 SQL 取两个分页的内容，避免并发改动时重复列出同一条目。
+    assigned_page = Paginator(range(assigned_count), ASSET_BATCH_LIMIT).get_page(request.GET.get("assigned_page"))
+    available_page = Paginator(range(available_count), ASSET_BATCH_LIMIT).get_page(request.GET.get("available_page"))
+    if assigned_page.has_other_pages() or available_page.has_other_pages():
+        scope = Q()
+        for page, side in ((assigned_page, assigned), (available_page, available)):
+            if page.has_other_pages():
+                keys = ordered.filter(side).values("pk")[page.start_index() - 1:page.end_index()]
+                scope |= Q(pk__in=keys)
+            else:
+                scope |= side
+        ordered = ordered.filter(scope)
+    rows = list(ordered.values_list("id", "asset_id", "name", "updated_at", named=True))
     entries, unassigned = [], []
     for entry in rows:
         (entries if entry.asset_id else unassigned).append(entry)
-    asset.delete_revision = _delete_revision(asset, len(entries), max((e.updated_at for e in entries), default=None))
+    asset.delete_revision = _delete_revision(asset, stats["entry_total"], stats["latest"])
+    can_edit_details = asset.can_edit_details(membership)
     revision = _page_revision(
         membership.pk, membership.role, team.name, asset.delete_revision, asset.delete_blocked,
+        can_edit_details, q, stats, assigned_page.number, available_page.number,
         [(e.id, e.asset_id, e.name, e.updated_at) for e in rows],
         [u.username for u in asset.owners.all()], [u.username for u in asset.watchers.all()],
     )
@@ -341,12 +375,16 @@ def team_asset_detail(request, team_id: int, asset_id: int):
             "membership": membership,
             "can_manage": membership.can_manage_entries,
             "asset": asset,
-            "can_edit_details": asset.can_edit_details(membership),
+            "can_edit_details": can_edit_details,
+            "q": q,
+            "paged": bool(q) or assigned_page.has_other_pages() or available_page.has_other_pages(),
+            "assigned_page": assigned_page,
+            "available_page": available_page,
             "entries": entries,
             "unassigned_entries": unassigned,
             "detail_summary": {
-                "entry_total": len(entries),
-                "unassigned_total": len(unassigned),
+                "entry_total": stats["entry_total"],
+                "unassigned_total": stats["unassigned_total"],
             },
         },
     )
@@ -460,8 +498,8 @@ def _change_entries(request, team_id, asset_id, *, assign):
     if request.POST.get("asset_version", "" if ajax else version) != version:
         return result("资产已变更，请核对后重新选择。", messages.WARNING)
     ids = _parse_int_list(request.POST.getlist("entry_ids"), limit=None)
-    if not ids or len(ids) > 200:
-        return result("请选择密钥，每次最多处理 200 条。", messages.ERROR)
+    if not ids or len(ids) > ASSET_BATCH_LIMIT:
+        return result(f"请选择密钥，每次最多处理 {ASSET_BATCH_LIMIT} 条。", messages.ERROR)
     old, new = (None, asset) if assign else (asset, None)
     eligible = TOTPEntry.objects.filter(team=team, asset=old, pk__in=ids)
     # 即使密钥已回到原位置，旧勾选也不能覆盖中途发生的变更。

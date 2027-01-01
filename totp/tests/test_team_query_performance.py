@@ -74,8 +74,43 @@ class TeamQueryPerformanceTests(TestCase):
         }
         with patch.object(TOTPEntry, "from_db", side_effect=AssertionError("不应实例化密钥对象")):
             self.assertEqual(self.client.get(url, **headers).status_code, 204)
+        self.asset.editors.add(self.membership)
+        changed = self.client.get(url, **headers)
+        self.assertContains(changed, "编辑资料 Portal")
+        self.asset.editors.clear()
         self.asset.viewers.clear()
         self.assertEqual(self.client.get(url, **headers).status_code, 410)
+
+    def test_asset_page_limits_both_lists_and_keeps_full_delete_revision(self):
+        self.client.force_login(self.owner)
+        TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.owner, team=self.team, asset=asset, name=f"{label}-{i:03}")
+            for label, asset in (("Linked", self.asset), ("Available", None))
+            for i in range(205)
+        ])
+        url = reverse("totp:team_asset_detail", args=[self.team.pk, self.asset.pk])
+        first = self.client.get(url)
+        self.assertEqual(first.context["detail_summary"], {"entry_total": 206, "unassigned_total": 205})
+        self.assertEqual(len(first.context["entries"]), 200)
+        self.assertEqual(len(first.context["unassigned_entries"]), 200)
+        self.assertNotContains(first, "Linked-204")
+        revision = first.context["asset"].delete_revision
+        last = self.client.get(url, {"assigned_page": "2", "available_page": "20"})
+        self.assertEqual(len(last.context["entries"]), 6)
+        self.assertEqual(len(last.context["unassigned_entries"]), 5)
+        self.assertEqual(last.context["asset"].delete_revision, revision)
+        filtered = self.client.get(url, {"q": "204"})
+        self.assertContains(filtered, "Linked-204")
+        self.assertContains(filtered, "Available-204")
+        self.assertEqual(filtered.context["asset"].delete_revision, revision)
+        self.assertEqual(filtered.context["detail_summary"], first.context["detail_summary"])
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "asset-sync", "HTTP_X_TEAM_VIEWER": str(self.owner.pk),
+            "HTTP_X_ASSET_REVISION": first.context["revision"],
+        }
+        self.assertEqual(self.client.get(url, **headers).status_code, 204)
+        TOTPEntry.objects.create(user=self.owner, team=self.team, name="Zebra")
+        self.assertEqual(self.client.get(url, **headers).status_code, 200)
 
     def test_editor_probe_uses_only_reads_and_skips_details(self):
         self.asset.editors.add(self.membership)

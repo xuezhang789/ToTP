@@ -1,9 +1,9 @@
-<section class="account-panel asset-entry-panel" data-side="{% if assigned %}assigned{% else %}available{% endif %}">
+<section class="account-panel asset-entry-panel" id="{% if assigned %}assigned{% else %}available{% endif %}" data-side="{% if assigned %}assigned{% else %}available{% endif %}">
     <div class="team-panel-heading">
         <h2>
             <i class="bi {% if assigned %}bi-link-45deg{% else %}bi-inbox{% endif %}" aria-hidden="true"></i>
             {% if assigned %}已关联{% else %}待分配{% endif %}密钥
-            <span class="account-count">{{ entries|length }}</span>
+            <span class="account-count">{{ page.paginator.count }}</span>
         </h2>
         {% if entries and can_manage %}
         <button class="btn {% if assigned %}btn-outline-secondary{% else %}btn-primary{% endif %}" type="submit"
@@ -13,7 +13,7 @@
     {% if entries %}
         {% if entries|length > 8 %}
         <div class="asset-filter" hidden>
-            <input class="form-control" type="search" placeholder="搜索密钥名称" autocomplete="off"
+            <input class="form-control" type="search" placeholder="{% if page.has_other_pages %}筛选本页密钥{% else %}搜索密钥名称{% endif %}" autocomplete="off"
                    aria-label="搜索{% if assigned %}已关联{% else %}待分配{% endif %}密钥">
             {% if can_manage %}<button type="button" class="btn btn-outline-secondary">全选</button>{% endif %}
             <p class="settings-note" role="status"></p>
@@ -47,6 +47,17 @@
         </ul>
         {% if can_manage %}</form>{% endif %}
     {% else %}
-        <p class="settings-empty">{% if assigned %}此资产暂未关联密钥。{% else %}没有待分配的密钥。{% endif %}</p>
+        <p class="settings-empty">{% if q %}没有匹配的密钥。{% elif assigned %}此资产暂未关联密钥。{% else %}没有待分配的密钥。{% endif %}</p>
+    {% endif %}
+    {% if page.has_other_pages %}
+    <nav class="asset-pages" aria-label="{% if assigned %}已关联{% else %}待分配{% endif %}密钥分页">
+        {% if page.has_previous %}
+        <a class="btn btn-outline-secondary" href="{% if assigned %}{% querystring assigned_page=page.previous_page_number %}#assigned{% else %}{% querystring available_page=page.previous_page_number %}#available{% endif %}">上一页</a>
+        {% endif %}
+        <span class="settings-note">第 {{ page.number }} / {{ page.paginator.num_pages }} 页</span>
+        {% if page.has_next %}
+        <a class="btn btn-outline-secondary" href="{% if assigned %}{% querystring assigned_page=page.next_page_number %}#assigned{% else %}{% querystring available_page=page.next_page_number %}#available{% endif %}">下一页</a>
+        {% endif %}
+    </nav>
     {% endif %}
 </section>

@@ -95,6 +95,28 @@ class LargeTeamBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(asset.entries.count(), 11)
         self.assertEqual(panel.locator('input[type="search"]').input_value(), "Mail-2")
 
+    def test_mobile_asset_paging_and_cross_page_search(self):
+        asset = TeamAsset.objects.create(name="Cloud", team=self.team)
+        TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.owner, team=self.team, name=f"Mail-{n:03}") for n in range(205)
+        ])
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.goto(reverse("totp:team_asset_detail", args=[self.team.pk, asset.pk]))
+        self.assertEqual(page.locator("#available .asset-filter button").inner_text(), "全选本页")
+        page.click("#available .asset-pages a")
+        page.wait_for_selector("#available .asset-entry-card:has-text('Mail-204')")
+        self.assertEqual(page.locator("#asset-assign li").count(), 5)
+        page.fill("#assetSearchAll", "Mail-123")
+        page.press("#assetSearchAll", "Enter")
+        page.wait_for_selector("#available .asset-entry-card:has-text('Mail-123')")
+        self.assertEqual(page.locator("#asset-assign li").count(), 1)
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        page.locator("#asset-assign input[type=checkbox]").check()
+        page.click('button[form="asset-assign"]')
+        page.wait_for_selector("#asset-remove")
+        self.assertEqual(asset.entries.get().name, "Mail-123")
+
     def test_asset_sync_preserves_search_caret_and_list_scroll(self):
         asset = TeamAsset.objects.create(name="Cloud", team=self.team)
         TOTPEntry.objects.bulk_create([

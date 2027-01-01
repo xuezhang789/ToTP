@@ -2,6 +2,7 @@
   const workspace = document.querySelector('.teams-workspace');
   const scope = document.currentScript.dataset;
   const detail = document.querySelector('[data-asset-revision]');
+  const batchLimit = Number(detail?.dataset.batchLimit);
   const audit = document.querySelector('[data-audit-latest]');
   const entryForm = document.getElementById('assetEntryDetails');
   let saving = false;
@@ -41,15 +42,15 @@
     if (retained) note += '，另显示已选 ' + retained + ' 条';
     if (button) {
       let all = count && matches.every(box => box.checked);
-      if (toggle && count && (all || count + retained <= 200)) {
+      if (toggle && count && (all || count + retained <= batchLimit)) {
         all = !all;
         matches.forEach(box => { box.checked = all; });
       }
-      const label = (all ? '取消全选' : '全选') + (query ? '匹配项' : '');
+      const label = (all ? '取消全选' : '全选') + (query ? '匹配项' : panel.querySelector('.asset-pages') ? '本页' : '');
       if (button.textContent !== label) button.textContent = label;
-      const disabled = !count || (!all && count + retained > 200);
+      const disabled = !count || (!all && count + retained > batchLimit);
       if (button.disabled !== disabled) button.disabled = disabled;
-      if (count + retained > 200) note += ' 每次最多处理 200 条，请缩小搜索范围。';
+      if (count + retained > batchLimit) note += ' 每次最多处理 ' + batchLimit + ' 条，请缩小搜索范围。';
     }
     const hint = tools.querySelector('p');
     if (hint.textContent !== note) hint.textContent = note;
@@ -58,9 +59,9 @@
     const button = panel.querySelector('button[type="submit"]');
     if (!button) return;
     const count = panel.querySelectorAll(':checked').length;
-    button.disabled = !count || count > 200;
+    button.disabled = !count || count > batchLimit;
     button.querySelector('span').textContent = count ? ' · ' + count : '';
-    if (count === 201) window.appToast('warning', '每次最多处理 200 条密钥。');
+    if (count === batchLimit + 1) window.appToast('warning', '每次最多处理 ' + batchLimit + ' 条密钥。');
   }
 
   async function syncAsset() {
@@ -90,6 +91,12 @@
       const active = document.activeElement;
       const scrollPositions = new Map();
       let focusTarget;
+      const currentSearch = detail.querySelector('#assetSearchAll');
+      const nextSearch = next.querySelector('#assetSearchAll');
+      if (currentSearch && nextSearch) {
+        nextSearch.value = currentSearch.value;
+        if (active === currentSearch) focusTarget = nextSearch;
+      }
       let lostSelection = false;
       for (const panel of next.querySelectorAll('[data-side]')) {
         const old = detail.querySelector('[data-side="' + panel.dataset.side + '"]');
@@ -167,7 +174,7 @@
       if (!form.closest('[data-side]')) return;
       event.preventDefault();
       const boxes = form.querySelectorAll(':checked');
-      if (saving || !boxes.length || boxes.length > 200) return;
+      if (saving || !boxes.length || boxes.length > batchLimit) return;
       const body = new FormData(form);
       for (const box of boxes) body.set('version_' + box.value, box.dataset.version);
       saving = true;

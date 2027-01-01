@@ -1,4 +1,5 @@
-<div class="asset-detail" data-asset-revision="{{ revision }}" data-directory="{% url 'totp:team_assets' team.id %}">
+<div class="asset-detail" data-asset-revision="{{ revision }}" data-batch-limit="{{ assigned_page.paginator.per_page }}"
+     data-directory="{% url 'totp:team_assets' team.id %}">
     {% include 'totp/_team_header.html' with title='资产详情' active='assets' %}
     <section class="account-panel">
         <div class="team-panel-heading">
@@ -20,9 +21,18 @@
         {% if can_manage and asset.delete_blocked %}
         <p class="settings-note">删除受限资产前，请先处理所有关联密钥，包括回收站中的条目。</p>
         {% endif %}
+        {% if paged %}
+        <form method="get" class="asset-search mt-3" role="search">
+            <input id="assetSearchAll" type="search" class="form-control" name="q" maxlength="64" value="{{ q }}"
+                   placeholder="跨页搜索密钥名称" aria-label="跨页搜索密钥名称" autocomplete="off">
+            <button class="btn btn-primary" type="submit">搜索全部</button>
+            {% if q %}<a href="{{ request.path }}" class="btn btn-outline-secondary">清除</a>{% endif %}
+        </form>
+        {% if can_manage %}<p class="settings-note">每页最多 {{ assigned_page.paginator.per_page }} 条。翻页或搜索全部前，请先提交本页勾选。</p>{% endif %}
+        {% endif %}
     </section>
     <div class="asset-columns">
-        {% include 'totp/_asset_entries.html' with assigned=True %}
-        {% include 'totp/_asset_entries.html' with assigned=False entries=unassigned_entries %}
+        {% include 'totp/_asset_entries.html' with assigned=True page=assigned_page %}
+        {% include 'totp/_asset_entries.html' with assigned=False page=available_page entries=unassigned_entries %}
     </div>
 </div>
