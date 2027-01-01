@@ -1,1 +1,46 @@
-{% include "_error.html" with status="404" heading="找不到这个页面" guidance="链接可能已失效，或该内容对当前账号不可见。请核对网址。" only %}
+{% load static %}
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="color-scheme" content="light dark">
+    <meta name="robots" content="noindex, nofollow, nosnippet">
+    <meta name="referrer" content="no-referrer">
+    <title>404 · 找不到这个页面 · TOTP.PRO</title>
+    {% include "_favicon.html" only %}
+    <link rel="stylesheet" href="{% static 'css/foundation.css' %}">
+    <link rel="stylesheet" href="{% static 'css/not-found.css' %}">
+</head>
+<body class="not-found">
+<main>
+    {% include "_wordmark.html" only %}
+    <picture>
+        <source media="(prefers-color-scheme: dark)" sizes="(max-width: 768px) 100vw, 768px"
+                srcset="{% static 'brand/404-dark-768.webp' %} 768w, {% static 'brand/404-dark-1536.webp' %} 1536w">
+        <img width="768" height="320" alt="404" fetchpriority="high"
+             src="{% static 'brand/404-light-768.webp' %}"
+             sizes="(max-width: 768px) 100vw, 768px"
+             srcset="{% static 'brand/404-light-768.webp' %} 768w, {% static 'brand/404-light-1536.webp' %} 1536w">
+    </picture>
+    <h1>找不到这个页面</h1>
+    <p><span>请检查网址是否正确，</span><span>或向分享者确认链接是否有效。</span></p>
+    <nav aria-label="快捷入口">
+        <a class="btn btn-primary" href="{% url 'dashboard' %}">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
+                <path d="M2 10.5 12 2l10 8.5M4.5 8.5V20a1 1 0 0 0 1 1H10v-7h4v7h4.5a1 1 0 0 0 1-1V8.5"/>
+            </svg>
+            返回首页
+        </a>
+        {% if external_tool_enabled %}
+        <a class="btn btn-tool" href="{% url 'totp:external_totp_tool' %}">
+            {% static 'img/welcome-icons.svg' as icons %}
+            {% include 'totp/_welcome_icon.html' with icon='lightning-charge' icons=icons only %}
+            临时验证码
+        </a>
+        {% endif %}
+    </nav>
+</main>
+</body>
+</html>

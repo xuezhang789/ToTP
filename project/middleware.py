@@ -1,9 +1,33 @@
 import secrets
 
 from django.conf import settings
+from django.core.exceptions import MiddlewareNotUsed
+from django.http import Http404
 from django.utils.cache import patch_cache_control
+from django.views.defaults import page_not_found
 
 from .seo import public_metadata
+
+
+def development_not_found(get_response):
+    """调试模式下也为未匹配的网页地址展示正式 404，保留已有视图和接口的响应。"""
+    if not settings.DEBUG:
+        raise MiddlewareNotUsed
+
+    def middleware(request):
+        response = get_response(request)
+        if (
+            response.status_code == 404
+            and request.resolver_match is None
+            and request.method in {"GET", "HEAD"}
+            and not request.path_info.startswith("/api/")
+            and not request.headers.get("X-Requested-With")
+            and request.get_preferred_type(["text/html", "application/json", "text/plain"]) == "text/html"
+        ):
+            return page_not_found(request, Http404())
+        return response
+
+    return middleware
 
 
 class CSPNonceMiddleware:

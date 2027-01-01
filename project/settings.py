@@ -135,6 +135,7 @@ MIDDLEWARE = [
     "accounts.privacy.idle_guard",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "project.middleware.development_not_found",
 ]
 
 # 根路由负责将请求分发到首页、后台、验证码和账号模块。
