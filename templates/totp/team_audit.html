@@ -51,10 +51,8 @@
             <label class="form-label small text-muted mb-1" for="auditActor">操作人</label>
             <select class="form-select" name="actor" id="auditActor">
                 <option value="">全部</option>
-                {% for row in actor_options %}
-                <option value="{{ row.actor_id }}" {% if selected_actor == row.actor_id|stringformat:'s' %}selected{% endif %}>
-                    {{ row.actor__username }}{% if row.actor__email %}（{{ row.actor__email }}）{% endif %}
-                </option>
+                {% for value, label in actor_options.items %}
+                <option value="{{ value }}" {% if selected_actor == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </div>
@@ -62,10 +60,8 @@
             <label class="form-label small text-muted mb-1" for="auditTarget">目标用户</label>
             <select class="form-select" name="target" id="auditTarget">
                 <option value="">全部</option>
-                {% for row in target_options %}
-                <option value="{{ row.target_user_id }}" {% if selected_target == row.target_user_id|stringformat:'s' %}selected{% endif %}>
-                    {{ row.target_user__username }}{% if row.target_user__email %}（{{ row.target_user__email }}）{% endif %}
-                </option>
+                {% for value, label in target_options.items %}
+                <option value="{{ value }}" {% if selected_target == value %}selected{% endif %}>{{ label }}</option>
                 {% endfor %}
             </select>
         </div>

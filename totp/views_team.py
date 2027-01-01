@@ -107,6 +107,8 @@ def team_home(request, team_id: int):
         .select_related("user").only("role", "user__username", "user__email")
         .order_by(Case(When(role="owner", then=0), When(role="admin", then=1), default=2), "user__username")
     )
+    if not membership.can_manage_entries:
+        members = members.defer("user__email")
     if q:
         lookup = Q(user__username__icontains=q)
         if membership.can_manage_entries:
@@ -626,6 +628,17 @@ def _filtered_audits(team, params):
     return queryset, filters
 
 
+def _audit_people(team, field):
+    # 先按团队筛出用户 ID，再按主键读取用户信息。避免为每条历史记录关联并排序姓名、邮箱。
+    # 历史操作人可能已经离队，不能用当前成员名单替代。
+    ids = team.audits.filter(**{f"{field}__isnull": False}).order_by().values(field)
+    people = UserModel.objects.filter(pk__in=ids).order_by("username").values_list("pk", "username", "email")
+    return {
+        str(pk): f"{name}（{email}）" if email else name
+        for pk, name, email in people
+    }
+
+
 @login_required
 @never_cache
 def team_audit(request, team_id: int):
@@ -641,6 +654,9 @@ def team_audit(request, team_id: int):
     paginator = Paginator(queryset.only(
         "action", "created_at", "metadata", "old_value", "new_value", "actor__username", "target_user__username",
     ), 30)
+    # 全部和仅高风险的数量已在上方取得，其余筛选仍由分页器精确计数。
+    if not (action or q or actor_raw or target_raw or days_value):
+        paginator.count = totals["high" if risk == "high" else "total"]
     page_obj = paginator.get_page(request.GET.get("page"))
     roles = dict(TeamMembership.Role.choices)
     for record in page_obj.object_list:
@@ -652,18 +668,8 @@ def team_audit(request, team_id: int):
         elif record.action == TeamAudit.Action.ASSET_CHANGED:
             record.old_value = record.old_value or "未归属"
             record.new_value = record.new_value or "未归属"
-    actor_options = (
-        TeamAudit.objects.filter(team=team, actor__isnull=False)
-        .values("actor_id", "actor__username", "actor__email")
-        .distinct()
-        .order_by("actor__username")
-    )
-    target_options = (
-        TeamAudit.objects.filter(team=team, target_user__isnull=False)
-        .values("target_user_id", "target_user__username", "target_user__email")
-        .distinct()
-        .order_by("target_user__username")
-    )
+    actor_options = _audit_people(team, "actor_id")
+    target_options = _audit_people(team, "target_user_id")
     params = request.GET.copy()
     params.pop("page", None)
     querystring = params.urlencode()
@@ -675,22 +681,6 @@ def team_audit(request, team_id: int):
     end = min(total_pages, current_page + 2)
     page_window = list(range(start, end + 1))
 
-    actor_label_map = {
-        str(row["actor_id"]): (
-            f'{row["actor__username"]}（{row["actor__email"]}）'
-            if row.get("actor__email")
-            else row["actor__username"]
-        )
-        for row in actor_options
-    }
-    target_label_map = {
-        str(row["target_user_id"]): (
-            f'{row["target_user__username"]}（{row["target_user__email"]}）'
-            if row.get("target_user__email")
-            else row["target_user__username"]
-        )
-        for row in target_options
-    }
     action_label_map = dict(TeamAudit.Action.choices)
 
     def build_remove_url(keys):
@@ -716,17 +706,17 @@ def team_audit(request, team_id: int):
                 "remove_url": build_remove_url(["action"]),
             }
         )
-    if actor_raw and actor_raw in actor_label_map:
+    if actor_raw in actor_options:
         filter_chips.append(
             {
-                "label": f"操作人：{actor_label_map.get(actor_raw)}",
+                "label": f"操作人：{actor_options[actor_raw]}",
                 "remove_url": build_remove_url(["actor"]),
             }
         )
-    if target_raw and target_raw in target_label_map:
+    if target_raw in target_options:
         filter_chips.append(
             {
-                "label": f"目标：{target_label_map.get(target_raw)}",
+                "label": f"目标：{target_options[target_raw]}",
                 "remove_url": build_remove_url(["target"]),
             }
         )
@@ -786,7 +776,7 @@ def team_audit_export(request, team_id: int):
     team = membership.team
 
     queryset, _ = _filtered_audits(team, request.GET)
-    queryset = queryset.only(
+    queryset = queryset.values_list(
         "created_at", "action", "actor__username", "target_user__username", "old_value", "new_value", "metadata",
     )
     export_limit = 20000
@@ -818,20 +808,17 @@ def team_audit_export(request, team_id: int):
                 "",
             ]
         )
-    for idx, record in enumerate(queryset.iterator(chunk_size=1000)):
-        if idx >= export_limit:
-            break
-        actor_label = record.actor.username if record.actor_id else "系统"
-        target_label = record.target_user.username if record.target_user_id else ""
+    actions = dict(TeamAudit.Action.choices)
+    for created_at, action, actor, target, old, new, metadata in queryset[:export_limit].iterator(chunk_size=1000):
         writer.writerow(
             [
-                timezone.localtime(record.created_at).strftime("%Y-%m-%d %H:%M:%S"),
-                record.get_action_display(),
-                csv_text(actor_label),
-                csv_text(target_label),
-                csv_text(record.old_value),
-                csv_text(record.new_value),
-                json.dumps(record.metadata or {}, ensure_ascii=False),
+                timezone.localtime(created_at).strftime("%Y-%m-%d %H:%M:%S"),
+                actions.get(action, action),
+                csv_text(actor if actor is not None else "系统"),
+                csv_text(target or ""),
+                csv_text(old),
+                csv_text(new),
+                json.dumps(metadata or {}, ensure_ascii=False),
             ]
         )
     return response
