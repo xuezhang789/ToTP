@@ -545,8 +545,6 @@ textarea.form-control {
 @media (max-width: 399px) {
   .account-panel .access-input:has(#id_email) > i { display: none; }
   .account-panel .access-input #id_email { padding-inline: .65rem; }
-  .guest-actions { gap: .25rem; }
-  .guest-actions .btn { min-width: 3.8rem; padding-inline: .55rem; }
 }
 .token-panel button:focus-visible,
 .form-select:focus-visible { outline: 2px solid var(--app-primary); }

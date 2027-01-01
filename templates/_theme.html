@@ -1,0 +1,42 @@
+{# 样式表前读取偏好。只保存显示模式，不读写账号和会话。 #}
+<script nonce="{{ csp_nonce }}">
+(() => {
+    const key = 'totp.theme';
+    const system = window.matchMedia('(prefers-color-scheme: dark)');
+    const root = document.documentElement;
+    const tint = document.querySelector('meta[name="theme-color"]');
+    let button, preference;
+    function apply() {
+        const dark = preference ? preference === 'dark' : system.matches;
+        root.dataset.bsTheme = dark ? 'dark' : 'light';
+        tint.content = dark ? '#0b1426' : '#f3f7fc';
+        if (!button) return;
+        button.setAttribute('aria-pressed', String(dark));
+        button.title = dark ? '切换到浅色模式' : '切换到深色模式';
+    }
+    function readPreference() {
+        try {
+            const value = localStorage.getItem(key);
+            preference = value === 'light' || value === 'dark' ? value : null;
+        } catch { /* 禁止存储时仍可切换当前页面。 */ }
+        apply();
+    }
+    readPreference();
+    if (system.addEventListener) system.addEventListener('change', apply);
+    else system.addListener?.(apply);
+    window.addEventListener('storage', event => {
+        if (event.key === key || event.key === null) readPreference();
+    });
+    window.addEventListener('pageshow', event => { if (event.persisted) readPreference(); });
+    document.addEventListener('DOMContentLoaded', () => {
+        button = document.getElementById('themeToggle');
+        if (!button) return;
+        apply();
+        button.addEventListener('click', () => {
+            preference = root.dataset.bsTheme === 'dark' ? 'light' : 'dark';
+            apply();
+            try { localStorage.setItem(key, preference); } catch {}
+        });
+    }, { once: true });
+})();
+</script>

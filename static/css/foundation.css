@@ -209,6 +209,40 @@ a:where(:hover, :focus) {
   color: var(--app-primary);
 }
 
+.theme-toggle {
+  display: inline-grid;
+  place-items: center;
+  align-self: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface-alt);
+  color: var(--app-muted-color);
+  cursor: pointer;
+}
+.theme-toggle:not([aria-pressed]) { visibility: hidden; }
+.theme-toggle svg {
+  width: 21px;
+  height: 21px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.theme-toggle[aria-pressed="true"] .theme-moon,
+.theme-toggle:not([aria-pressed="true"]) .theme-sun { display: none; }
+.theme-toggle[aria-pressed="true"] { color: #ffd585; }
+.theme-toggle:is(:hover, :focus-visible) {
+  color: var(--app-primary);
+  border-color: var(--app-border-strong);
+  background: var(--app-primary-soft);
+}
+.theme-toggle:active { box-shadow: var(--app-shadow-focus); }
+
 .guest-actions { display: flex; margin-left: auto; gap: .65rem; }
 /* 登录、注册页面只显示一个入口，导航仍与首页居中对齐。 */
 @media (min-width: 769px) {
@@ -249,7 +283,10 @@ a:where(:hover, :focus) {
 .app-navbar-toggler[aria-expanded="true"] { background: var(--app-primary-soft); }
 
 @media (max-width: 991.98px) {
+  .app-navbar-shell > .theme-toggle { margin-left: auto; }
+  .app-navbar-toggler { order: 1; }
   .app-navbar-collapse {
+    order: 2;
     max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
     max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
     overflow-y: auto;
@@ -572,10 +609,12 @@ main.app-main {
   .guest-actions { gap: .25rem; }
   .guest-actions .btn { min-width: 44px; padding-inline: .55rem; min-height: 44px; }
 }
-@media (max-width: 360px) {
+@media (max-width: 379px) {
   .app-team-shortcut { gap: .2em; padding-inline: .25rem; font-size: min(.9rem, 4.4vw); }
-  .app-navbar-shell:has(.guest-nav) { column-gap: .15rem; }
-  .guest-actions .btn { padding-inline: .35rem; }
+  .app-navbar-shell, .app-navbar-shell:has(.guest-nav) { column-gap: .15rem; }
+  .app-navbar-shell .app-navbar-brand { font-size: min(1.15rem, 4.9vw); }
+  .app-navbar-shell .guest-actions { gap: .12rem; }
+  .app-navbar-shell .guest-actions .btn { min-width: 44px; padding-inline: .32rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-navbar, .btn, .app-nav-progress { transition: none; }

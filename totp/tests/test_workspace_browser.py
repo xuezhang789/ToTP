@@ -18,6 +18,20 @@ class WorkspaceBrowserTests(BrowserLiveServerTestCase):
         self._login_via_form(self.page, self.user.username, "StrongPass123!")
         self.page.wait_for_selector(".copy-btn:enabled")
 
+    def test_mobile_theme_button_does_not_hide_codes_or_reset_search(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.emulate_media(color_scheme="light")
+        page.wait_for_selector('#themeToggle[aria-pressed="false"]')
+        page.fill("#q", "GitHub")
+        page.click("#themeToggle")
+        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "dark")
+        self.assertEqual(page.input_value("#q"), "GitHub")
+        self.assertTrue(page.is_hidden("#nav"))
+        self.assertTrue(page.is_visible(".copy-btn"))
+        page.goto(self._absolute_url(reverse("accounts:profile")))
+        self.assertEqual(page.locator("#themeToggle").get_attribute("aria-pressed"), "true")
+
     def test_mobile_workspace_navigation_returns_focus_and_closes_outside(self):
         page = self.page
         page.set_viewport_size({"width": 390, "height": 660})

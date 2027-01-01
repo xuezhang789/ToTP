@@ -7,7 +7,7 @@
            {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' or is_team_audit %}aria-current="location"{% endif %}>
             <i class="bi bi-people" aria-hidden="true"></i>团队空间
         </a>
-        <button class="navbar-toggler app-navbar-toggler ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
+        <button class="navbar-toggler app-navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
                 aria-expanded="false" aria-label="切换导航">
             <span class="navbar-toggler-icon"></span>
         </button>
@@ -31,6 +31,7 @@
                 </form>
             </div>
         </div>
+        {% include '_theme_toggle.html' only %}
         {% endwith %}
         {% else %}
         <button type="button" class="guest-toggle" aria-expanded="false" aria-controls="guestLinks" aria-label="切换导航" hidden>
@@ -44,6 +45,7 @@
             {% if request.resolver_match.url_name != 'signup' %}
             <a class="btn btn-primary" href="{% url 'accounts:signup' %}{% if next and next != '/' %}?next={{ next|urlencode }}{% endif %}">注册</a>
             {% endif %}
+            {% include '_theme_toggle.html' only %}
         </div>
         {% endif %}
     </div>

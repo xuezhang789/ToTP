@@ -98,6 +98,45 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         self.assertEqual(page.inner_text(".guide-code"), page.inner_text(".welcome-demo strong"))
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
 
+    def test_theme_follows_system_until_manually_changed_and_syncs_tabs(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.emulate_media(color_scheme="dark")
+        page.goto(self._absolute_url(reverse("dashboard")))
+        toggle = page.locator("#themeToggle")
+        self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
+        self.assertEqual(toggle.get_attribute("title"), "切换到浅色模式")
+        self.assertTrue(toggle.evaluate("el => el.offsetWidth >= 44 && el.offsetHeight >= 44"))
+        page.emulate_media(color_scheme="light")
+        page.wait_for_selector('#themeToggle[aria-pressed="false"]')
+        toggle.press("Space")
+        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "dark")
+        self.assertEqual(page.locator('meta[name="theme-color"]').get_attribute("content"), "#0b1426")
+        page.reload()
+        self.assertEqual(toggle.get_attribute("aria-pressed"), "true")
+
+        other = self.context.new_page()
+        other.emulate_media(color_scheme="light")
+        other.goto(self._absolute_url(reverse("accounts:login")))
+        self.assertEqual(other.locator("#themeToggle").get_attribute("aria-pressed"), "true")
+        other.click("#themeToggle")
+        page.wait_for_selector('#themeToggle[aria-pressed="false"]')
+        page.emulate_media(color_scheme="dark")
+        page.reload()
+        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "light")
+
+    def test_theme_works_when_browser_blocks_storage(self):
+        page = self.page
+        page.emulate_media(color_scheme="light")
+        page.add_init_script("""Object.defineProperty(window, 'localStorage', {
+            get() { throw new DOMException('Storage unavailable', 'SecurityError'); }
+        })""")
+        page.goto(self._absolute_url(reverse("dashboard")))
+        page.click("#themeToggle")
+        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "dark")
+        page.click("#themeToggle")
+        self.assertEqual(page.locator("html").get_attribute("data-bs-theme"), "light")
+
     def test_shared_ui_timeout_and_visible_focus_fallback(self):
         page = self.page
         page.add_init_script("Object.defineProperty(AbortSignal, 'timeout', { value: undefined })")

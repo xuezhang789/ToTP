@@ -34,7 +34,7 @@ body:has(.access-art) .app-footer {
 }
 body:has(.access-art) .app-footer-shell { border-top: 0; }
 body:has(.access-art) .app-navbar { box-shadow: none; }
-body:has(.access-art) .guest-actions .btn:only-child:not(.btn-primary) {
+body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   border-color: var(--app-border-strong);
   color: var(--app-primary);
 }

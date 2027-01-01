@@ -5,16 +5,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <meta name="color-scheme" content="light dark">
-    <meta name="theme-color" content="#f3f7fc" media="(prefers-color-scheme: light)">
-    <meta name="theme-color" content="#0b1426" media="(prefers-color-scheme: dark)">
-    <script nonce="{{ csp_nonce }}">
-        const systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
-        function applyTheme() {
-            document.documentElement.dataset.bsTheme = systemTheme.matches ? 'dark' : 'light';
-        }
-        applyTheme();
-        systemTheme.addEventListener?.('change', applyTheme);
-    </script>
+    <meta name="theme-color" content="#f3f7fc">
+    {% include '_theme.html' with csp_nonce=csp_nonce only %}
     <meta name="format-detection" content="telephone=no, date=no, email=no, address=no">
     {% if request.public_page %}
     {% include "_public_meta.html" with page=request.public_page nonce=csp_nonce welcome=welcome only %}
