@@ -1,0 +1,67 @@
+import json
+from pathlib import Path
+
+from django.contrib.staticfiles import finders
+from django.test import RequestFactory, SimpleTestCase
+from django.urls import reverse
+from django.views import csrf, defaults
+
+from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+
+
+class BrandPageTests(SimpleTestCase):
+    def test_homepage_has_responsive_art_and_local_icons(self):
+        response = self.client.get(reverse("dashboard"))
+        self.assertContains(response, "一处管理，随时取用")
+        self.assertContains(response, 'fetchpriority="high"', count=1)
+        self.assertNotContains(response, "bootstrap.min.css")
+        self.assertNotContains(response, "authenticator.svg")
+        self.assertContains(response, 'rel="apple-touch-icon"', count=1)
+        self.assertContains(response, 'rel="manifest"', count=1)
+        manifest = json.loads(Path(finders.find("brand/app.webmanifest")).read_text())
+        self.assertEqual(manifest["start_url"], "/")
+        for icon in manifest["icons"]:
+            self.assertTrue(finders.find("brand/" + icon["src"]))
+        for size in ("small", "mobile", "1280", "1860"):
+            self.assertTrue(finders.find(f"brand/vault-{size}.webp"))
+
+    def test_branded_errors_do_not_echo_request_or_exception(self):
+        request = RequestFactory().get("/private-test-path/")
+        for handler, status in (
+            (defaults.bad_request, 400), (defaults.permission_denied, 403),
+            (defaults.page_not_found, 404), (defaults.server_error, 500), (csrf.csrf_failure, 403),
+        ):
+            with self.subTest(status=status, handler=handler.__name__):
+                args = () if handler == defaults.server_error else (Exception("test-debug-reason"),)
+                if handler == csrf.csrf_failure:
+                    args = ("test-debug-reason",)
+                response = handler(request, *args)
+                self.assertContains(response, "返回首页", status_code=status)
+                self.assertNotContains(response, "private-test-path", status_code=status)
+                self.assertNotContains(response, "test-debug-reason", status_code=status)
+                self.assertNotContains(response, "<script", status_code=status)
+
+
+class BrandNavigationTests(BrowserLiveServerTestCase):
+    def test_guest_menu_keyboard_escape_and_guide(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.goto(self._absolute_url(reverse("dashboard")))
+        toggle = page.locator(".guest-toggle")
+        self.assertTrue(page.is_hidden("#guestLinks"))
+        toggle.press("ArrowDown")
+        self.assertTrue(page.is_visible("#guestLinks a:focus"))
+        page.keyboard.press("Escape")
+        self.assertTrue(page.is_hidden("#guestLinks"))
+        self.assertTrue(toggle.evaluate("el => document.activeElement === el"))
+        toggle.click()
+        toggle.evaluate("el => el.blur()")
+        page.keyboard.press("Escape")
+        self.assertTrue(page.is_hidden("#guestLinks"))
+        toggle.click()
+        page.click('#guestLinks a[href="#guide"]')
+        self.assertTrue(page.is_hidden("#guestLinks"))
+        self.assertTrue(page.url.endswith("#guide"))
+        page.set_viewport_size({"width": 1200, "height": 840})
+        self.assertTrue(page.is_visible("#guestLinks"))
+        self.assertTrue(toggle.is_hidden())
