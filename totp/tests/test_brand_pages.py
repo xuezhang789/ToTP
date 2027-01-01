@@ -57,6 +57,26 @@ class BrandPageTests(SimpleTestCase):
 
 
 class BrandNavigationTests(BrowserLiveServerTestCase):
+    def test_mobile_guide_keyboard_and_demo_refresh(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 740})
+        page.clock.install(time="2026-01-01T12:00:00Z")
+        page.clock.pause_at("2026-01-01T12:00:28Z")
+        page.goto(self._absolute_url(reverse("dashboard")))
+        page.locator('input[name="guide-step"]:checked').focus()
+        for step in ("enable", "add", "verify"):
+            if step != "enable":
+                page.keyboard.press("ArrowDown")
+            self.assertTrue(page.locator(f"#guide-{step}").is_checked())
+            self.assertEqual(page.locator(".guide-window:visible").count(), 1)
+            self.assertTrue(page.is_visible(f".guide-window.guide-{step}"))
+        code = page.inner_text(".guide-code")
+        self.assertEqual(code, page.inner_text(".welcome-demo strong"))
+        page.clock.fast_forward(2000)
+        self.assertNotEqual(page.inner_text(".guide-code"), code)
+        self.assertEqual(page.inner_text(".guide-code"), page.inner_text(".welcome-demo strong"))
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
     def test_guest_menu_keyboard_escape_and_guide(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})

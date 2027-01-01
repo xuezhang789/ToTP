@@ -193,32 +193,183 @@
 .welcome-link:is(:hover, :focus-visible) i:last-child { color: inherit; transform: translateX(.2em); }
 .welcome-link:active { background: color-mix(in srgb, var(--icon-bg) 48%, var(--app-surface)); }
 
+/* 指南保留完整的有序步骤。原生单选框让键盘、触摸和无脚本访问共用同一套交互。 */
 .welcome-guide {
-  text-align: center;
-  border-top: 1px solid var(--app-border-color);
-  padding-block: clamp(3rem, 5.3vw, 6rem);
+  display: grid;
+  grid-template-columns: 1fr 1.12fr;
+  gap: clamp(1.35rem, 2vw, 2.2rem) clamp(1.8rem, 5.25vw, 6rem);
+  padding-block: clamp(3.4rem, 5vw, 6rem) clamp(4rem, 6vw, 7rem);
   scroll-margin-top: var(--app-nav-height);
 }
-.welcome-guide h2 { font-size: clamp(1.42rem, 2.15vw, 2.4rem); letter-spacing: -.035em; }
+.welcome-guide h2 { align-self: center; font-size: clamp(1.55rem, 2.2vw, 2.5rem); letter-spacing: -.025em; line-height: 1.4; }
+.welcome-guide a {
+  grid-area: 1 / 2;
+  justify-self: end;
+  display: inline-flex;
+  align-items: center;
+  gap: .65rem;
+  font-weight: 600;
+  min-height: 44px;
+  border-radius: .25rem;
+}
+.welcome-guide a:hover { text-decoration: underline; text-underline-offset: .28em; }
 .welcome-guide ol {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
   list-style: none;
-  margin-block: 2.4rem;
-  gap: 2rem;
-  text-align: left;
+  gap: .65rem;
 }
-.welcome-guide li { position: relative; padding: .2rem .45rem .2rem 3.6rem; color: var(--app-muted-color); line-height: 1.7; }
-.welcome-guide li::before {
-  content: counter(list-item, decimal-leading-zero);
+.welcome-guide label {
+  display: grid;
+  position: relative;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: clamp(.85rem, 1.3vw, 1.55rem);
+  height: 100%;
+  padding: clamp(1rem, 1.4vw, 1.6rem);
+  cursor: pointer;
+  background: var(--app-surface);
+  border-radius: var(--app-radius-lg);
+  border: 1px solid transparent;
+  color: var(--app-muted-color);
+  font-size: clamp(.93rem, 1.07vw, 1.08rem);
+  line-height: 1.7;
+  text-wrap: pretty;
+}
+.welcome-guide label:hover { background: var(--app-surface-alt); }
+.welcome-guide input {
   position: absolute;
-  left: 0;
-  top: .25rem;
-  font: 700 1.8rem/1.2 var(--app-code-font);
-  color: var(--app-primary);
+  inset: 0;
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: inherit;
 }
-.welcome-guide b { display: block; font-size: 1.15em; margin-bottom: .4rem; color: var(--app-text-color); }
-.welcome-guide a { display: inline-flex; align-items: center; gap: .65rem; font-weight: 600; min-height: 44px; }
+.guide-number {
+  align-self: start;
+  display: grid;
+  place-items: center;
+  width: 2.2em;
+  height: 2.2em;
+  font: 600 1em var(--app-code-font);
+  border-radius: 50%;
+  background: var(--app-surface-alt);
+  color: var(--app-muted-color);
+}
+.welcome-guide label b {
+  display: block;
+  margin-bottom: .28em;
+  font-size: 1.22em;
+  line-height: 1.55;
+  color: var(--app-text-color);
+}
+.welcome-guide label i { font-size: .88em; }
+.welcome-guide label:has(:focus-visible) { outline: 3px solid var(--app-primary); outline-offset: 2px; }
+.welcome-guide label:has(:checked) {
+  background: color-mix(in srgb, var(--app-primary-soft) 62%, var(--app-surface));
+  border-color: color-mix(in srgb, var(--app-primary) 25%, var(--app-border-color));
+}
+.welcome-guide label:has(:checked) :is(b, i) { color: var(--app-primary); }
+.welcome-guide input:checked + .guide-number { background: var(--app-primary); color: var(--app-surface); }
+
+/* 插图随所选步骤切换，占用相同网格区域，文字换行时不会推移页面。 */
+.guide-stage {
+  --dial-color: rgb(78 148 240 / 18%);
+  --dial-mark: rgb(48 103 208 / 40%);
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  padding: 3.25rem 1rem;
+  border-radius: var(--app-radius-xl);
+  background:
+    radial-gradient(circle, var(--dial-color) .8px, transparent 1px) center / 17px 17px,
+    linear-gradient(120deg, #eaf3ff 4%, #dceaff 54%, #d7f5f6);
+  overflow: hidden;
+  font-size: clamp(.9rem, 1.17vw, 1.2rem);
+}
+[data-bs-theme="dark"] .guide-stage {
+  --dial-mark: rgb(131 188 255 / 46%);
+  background-color: #173051;
+  background-blend-mode: normal, multiply;
+}
+.guide-stage::before, .guide-stage::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  width: 76%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+}
+.guide-stage::before {
+  border: 1px solid var(--dial-color);
+  outline: 1px solid var(--dial-color);
+  outline-offset: 2.5em;
+  background:
+    radial-gradient(circle at 9% 26%, var(--app-primary) .3em, transparent .36em),
+    radial-gradient(circle at 91% 74%, var(--app-aqua) .36em, transparent .42em);
+}
+.guide-stage::after {
+  background: repeating-conic-gradient(var(--dial-mark) 0 .35deg, transparent .35deg 6deg);
+  mask-image: radial-gradient(closest-side, transparent 86%, black 86.5% 90%, transparent 90.5%);
+}
+.guide-caption {
+  position: absolute;
+  top: 1.25rem;
+  left: 1.5rem;
+  font-size: .81rem;
+  font-weight: 550;
+  letter-spacing: .08em;
+  color: var(--app-muted-color);
+}
+.guide-window {
+  grid-area: 1 / 1;
+  width: min(20em, 94%);
+  background: var(--app-surface);
+  color: var(--app-text-color);
+  border: 1px solid var(--app-border-color);
+  box-shadow: 0 1.1em 2.7em -.75em rgb(19 66 152 / 22%), 0 .3em .72em rgb(19 66 152 / 4%);
+  border-radius: 1em;
+  visibility: hidden;
+}
+.welcome-guide:has(#guide-enable:checked) .guide-enable,
+.welcome-guide:has(#guide-add:checked) .guide-add,
+.welcome-guide:has(#guide-verify:checked) .guide-verify { visibility: visible; }
+.guide-bar, .guide-body > span {
+  display: flex;
+  align-items: center;
+  gap: .6em;
+  font-weight: 600;
+  font-size: .9em;
+}
+.guide-bar {
+  border-bottom: 1px solid var(--app-border-color);
+  padding: 1.1em 1.4em;
+}
+.guide-bar i, .guide-bar .brand-icon { font-size: 1.55em; width: 1em; height: 1.08em; color: var(--app-primary); }
+.guide-body { padding: 1.45em 1.35em; display: grid; gap: .8em; }
+.guide-body b { font-size: 1.06em; }
+.guide-body i { font-size: 1.38em; }
+.guide-choice, .guide-secret {
+  padding: .85em .8em;
+  border: 1px solid var(--app-primary);
+  border-radius: .58em;
+  color: var(--app-primary);
+  background: var(--app-primary-soft);
+}
+.guide-choice .bi-checked { margin-left: auto; }
+.guide-body .guide-hint { color: var(--app-muted-color); font-size: .84em; font-weight: 500; }
+.guide-secret { background: var(--app-surface-alt); border-color: var(--app-border-color); color: var(--app-muted-color); }
+.guide-qr { color: var(--app-primary); }
+.guide-verify .guide-body { justify-items: center; }
+.guide-body .guide-code {
+  font: 700 2.2em/1.3 var(--app-code-font);
+  color: var(--app-primary);
+  letter-spacing: .035em;
+  white-space: pre;
+}
+.guide-success { color: var(--app-success); }
+
 [data-bs-theme="dark"] .welcome-hero { background: #0e1d38; }
 [data-bs-theme="dark"] .welcome-orbit img { filter: invert(.94) hue-rotate(180deg) saturate(1.2); }
 [data-bs-theme="dark"] .welcome-demo {
@@ -246,6 +397,7 @@
   .welcome-link { padding: 1.35rem 1rem; gap: .8rem; }
   .welcome-link i:first-child { font-size: 1.22rem; }
   .welcome-link small { font-size: .84rem; }
+  .welcome-guide { column-gap: 2rem; grid-template-columns: 1fr 1fr; }
 }
 @media (min-width: 761px) and (max-width: 990px) {
   .welcome-hero { min-height: 28rem; padding-block: 2.5rem; }
@@ -259,6 +411,7 @@
   .welcome-link i:first-child { font-size: 1rem; }
   .welcome-link i:last-child { grid-area: 1 / 3; }
   .welcome-link small { grid-column: 1 / -1; margin: 0; }
+  .welcome-guide label { gap: .7rem; font-size: .9rem; padding: .9rem .75rem; }
 }
 @media (max-width: 768px) {
   .landing .guest-actions .btn { padding-inline: .56rem; }
@@ -291,8 +444,12 @@
   .welcome-link { padding: 1.05rem; border-radius: var(--app-radius-lg); }
   .welcome-link h2 { font-size: 1.03rem; }
   .welcome-link small { margin-top: .16rem; }
-  .welcome-guide ol { grid-template-columns: 1fr; gap: 1.6rem; margin-block: 1.9rem; }
-  .welcome-guide li { font-size: .95rem; padding-left: 3rem; }
+  .welcome-guide { grid-template-columns: minmax(0, 1fr); padding-block: 2.6rem; gap: 1.15rem; }
+  .welcome-guide a { grid-area: auto; justify-self: center; }
+  .welcome-guide ol { gap: .35rem; }
+  .welcome-guide label { font-size: .89rem; padding: .88rem .7rem; gap: .7rem; }
+  .guide-stage { font-size: clamp(.78rem, 3.55vw, .94rem); padding-block: 2.9rem 1.85rem; }
+  .guide-caption { top: .85rem; left: 1.1rem; font-size: .75rem; }
 }
 @media (min-width: 541px) and (max-width: 760px) {
   .welcome-orbit { mask-image: var(--art-fade), linear-gradient(90deg,transparent,black 14%, black 86%, transparent); mask-composite: intersect; }
@@ -305,5 +462,13 @@
   .welcome-orbit { display: none; }
   .welcome-hero { min-height: 0; padding-block: 2.35rem 4.5rem; }
   .welcome-demo { position: static; transform: none; margin: 2rem auto 0; border-color: CanvasText; }
-  .welcome-link { border-color: CanvasText; }
+  .guide-window, .welcome-link { border-color: CanvasText; }
+  .welcome-guide label:has(:checked) { border: 1px solid Highlight; }
+  .welcome-guide label:has(:checked) b { text-decoration: underline; }
+}
+@supports not selector(:has(*)) {
+  .welcome-guide { grid-template-columns: 1fr; }
+  .welcome-guide a { grid-area: auto; justify-self: start; }
+  .welcome-guide label { cursor: auto; grid-template-columns: auto 1fr; }
+  .welcome-guide :is(input, i.bi-chevron-right, .guide-stage) { display: none; }
 }

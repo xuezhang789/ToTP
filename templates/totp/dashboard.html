@@ -48,15 +48,7 @@
         </a>
         {% endif %}
     </nav>
-    <section class="welcome-guide" id="guide" aria-labelledby="guide-title">
-        <h2 id="guide-title">如何使用动态验证码？</h2>
-        <ol>
-            <li><b>开启双重验证</b>在需要保护的网站或应用中，选择使用身份验证器。</li>
-            <li><b>添加账号</b>登录 TOTP.PRO，上传验证二维码图片，或手动输入密钥。</li>
-            <li><b>复制验证码</b>在倒计时结束前，将验证码填回原网站，完成验证。</li>
-        </ol>
-        <a href="{% url 'accounts:signup' %}">创建账号，开始使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
-    </section>
+    {% include 'totp/_welcome_guide.html' with icons=icons only %}
 </section>
 {% endblock %}
 
@@ -67,6 +59,7 @@
     const examples = ['482 716', '369 152', '824 603'];
     const demo = document.querySelector('.welcome-demo');
     const ring = demo.querySelector('.token-life');
+    const readouts = document.querySelectorAll('.welcome-demo strong, .guide-code');
     const timer = window.appCodeTimer(seconds => {
         ring.firstElementChild.textContent = seconds;
         ring.style.setProperty('--life', (seconds / 30 * 100) + '%');
@@ -76,7 +69,8 @@
     function refresh() {
         if (document.hidden) return timer.stop();
         const now = Date.now();
-        demo.querySelector('strong').textContent = examples[Math.floor(now / 30000) % examples.length];
+        const code = examples[Math.floor(now / 30000) % examples.length];
+        readouts.forEach(readout => { readout.textContent = code; });
         timer.start(30000 - now % 30000);
     }
 
