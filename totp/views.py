@@ -38,7 +38,7 @@ from .models import (
     log_team_audit,
 )
 from .preferences import back_to_list, personal_order
-from .querysets import creator_links, entries_queryset_for_list, team_page
+from .querysets import creator_links, entries_queryset_for_list, personal_page, team_page
 from .utils import (
     encrypt_str,
     normalize_google_secret,
@@ -293,8 +293,6 @@ def list_view(request):
         group_id=group_id,
         asset_id=asset_id,
     )
-    if space == "personal" and writable:
-        entry_qs = entry_qs.prefetch_related(Prefetch("shared_teams", queryset=Team.objects.only("pk")))
     available_team_assets = []
     if selected_team is not None:
         available_team_assets = list(
@@ -316,15 +314,22 @@ def list_view(request):
     ordered, sort_mode, favorites = personal_order(request, entry_qs)
     number = request.GET.get("page")
     if space == "personal":
-        paginator = Paginator(ordered, 10)
-        # 仅“只看收藏”会改变结果范围，其他排序无需为统计总数逐一关联偏好表。
-        if not favorites:
-            paginator.count = entry_qs.count()
-        page_obj = paginator.get_page(number)
+        page_obj = personal_page(
+            entry_qs, ordered, number, user=request.user, favorites=favorites, per_page=10,
+            newest=sort_mode == "new" and not q and not group_id,
+        )
     else:
         page_obj = team_page(ordered, number, per_page=10)
-        paginator = page_obj.paginator
-    if space == "teams":
+    paginator = page_obj.paginator
+    if space == "personal" and writable:
+        # 个人列表仅需共享目标 ID。直接读取当前页的关联表，不实例化团队和逐行的关联管理器。
+        shared_ids = {entry.pk: [] for entry in page_obj}
+        pairs = TOTPEntry.shared_teams.through.objects.filter(totpentry_id__in=shared_ids).values_list(
+            "totpentry_id", "team_id",
+        )
+        for entry_id, team_id in pairs:
+            shared_ids[entry_id].append(team_id)
+    elif space == "teams":
         # 团队自有条目已经带有来源，仅共享的个人条目需要查询可见团队。
         prefetch_related_objects(
             [entry for entry in page_obj if entry.team_id is None],
@@ -347,9 +352,9 @@ def list_view(request):
     rows = []
     for entry in page_obj:
         if space == "personal" and writable:
-            shares = entry.shared_teams.all()
+            share_ids = entry.shared_team_ids = sorted(shared_ids[entry.pk])
         else:
-            shares = getattr(entry, "visible_teams", ())
+            share_ids = sorted(t.pk for t in getattr(entry, "visible_teams", ()))
         if space == "teams":
             # 关键词仅命中团队名时，进入单个团队后应清除。共享账号仅按名称匹配。
             # 初次渲染和复用旧行都返回相同的来源链接参数。
@@ -360,7 +365,7 @@ def list_view(request):
         entry.row_revision = _page_revision(
             request.user.pk, space, options, entry.pk, entry.name, entry.updated_at, entry.team_id,
             entry.is_favorite, entry.is_pinned, entry.personal_rank,
-            entry.group_id if space == "personal" else entry.asset_id, source, sorted(t.pk for t in shares),
+            entry.group_id if space == "personal" else entry.asset_id, source, share_ids,
         )
         entry.unchanged = entry.row_revision in known_rows
         rows.append(entry.row_revision)
@@ -375,6 +380,7 @@ def list_view(request):
         "totp/_results.html" if fragment else "totp/list.html",
         {
             "entries": page_obj,
+            "list_query": request.GET.urlencode(),
             "favorites": favorites, "sort_mode": sort_mode,
             "fragment": fragment,
             "pagination_key": pagination_key,

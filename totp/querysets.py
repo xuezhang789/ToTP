@@ -1,8 +1,8 @@
 from django.core.paginator import Page, Paginator
-from django.db.models import Count, Exists, OuterRef, Q, Window
+from django.db.models import Count, Exists, FilteredRelation, OuterRef, Q, Window
 
 from .details import DETAIL_FIELDS
-from .models import Group, OneTimeLink, Team, TOTPEntry
+from .models import EntryPreference, Group, OneTimeLink, Team, TOTPEntry
 
 
 def creator_links(user):
@@ -32,6 +32,24 @@ def team_page(queryset, number, *, per_page):
     return Page(rows, page, paginator)
 
 
+def personal_page(entries, ordered, number, *, user, favorites, newest, per_page):
+    """个人列表按原筛选统计。默认排序的前几页只需对最新条目和置顶项排序。"""
+    paginator = Paginator(ordered, per_page)
+    if not favorites:
+        paginator.count = entries.count()
+    page = paginator.get_page(number)
+    end = page.number * per_page
+    if newest and not favorites and end * 2 < paginator.count:
+        # 第 N 位之后的非置顶项不可能因前面的条目被置顶而前移。按创建时间、主键
+        # 取前 N 个候选，并入全部置顶 ID，外层仍按原账号、可见性和偏好过滤排序。
+        # SQLite 的 UNION 分支不能直接带 LIMIT，用嵌套的 IN 保留索引截取。
+        recent = entries.values("pk")[:end]
+        pinned = EntryPreference.objects.filter(user=user, pinned=True).values("entry_id")
+        candidates = pinned.union(TOTPEntry.objects.filter(pk__in=recent).values("pk"), all=True)
+        page.object_list = ordered.filter(pk__in=candidates)[end - per_page:end]
+    return page
+
+
 def entries_queryset_for_list(
     *, user, space: str, selected_team: Team | None, can_manage: bool, q: str, group_id: str, asset_id: str = "",
 ):
@@ -56,7 +74,10 @@ def entries_queryset_for_list(
         groups = (
             Group.objects.filter(user=user)
             .only("pk", "name")
-            .annotate(entry_count=Count("entries", filter=Q(entries__user=user, entries__is_deleted=False)))
+            .annotate(live_entries=FilteredRelation(
+                "entries", condition=Q(entries__user=user, entries__is_deleted=False),
+            ))
+            .annotate(entry_count=Count("live_entries"))
             .order_by("name")
         )
         entry_qs = TOTPEntry.objects.filter(user=user, team__isnull=True).select_related("group").only(

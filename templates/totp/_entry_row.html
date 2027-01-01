@@ -1,6 +1,6 @@
 <tr data-id="{{ e.id }}" data-rev="{{ e.row_revision }}"{% if selected_team or all_teams %} data-team-id="{% firstof e.team_id selected_team.id %}"{% endif %}{% if can_manage and not borrowed %}
-    data-update-url="{% url 'totp:update_group' e.id %}"
-    data-update-asset-url="{% url 'totp:update_asset' e.id %}"
+    {% if e.team_id %}data-update-asset-url="{% url 'totp:update_asset' e.id %}"
+    {% else %}data-update-url="{% url 'totp:update_group' e.id %}"{% endif %}
     data-rename-url="{% url 'totp:rename_entry' e.id %}"{% endif %}>
     <td class="token-identity">
         <span class="token-initial" aria-hidden="true">{{ e.name|first|upper }}</span>
@@ -21,10 +21,10 @@
             {% elif borrowed %}
             <small class="shared-by"><i class="bi bi-people" aria-hidden="true"></i> {{ e.user.username }} 共享</small>
             {% else %}
-            {% if not e.team_id and writable_teams and e.shared_teams.all %}
-            <small class="shared-count" title="已共享至 {{ e.shared_teams.all|length }} 个团队"><i class="bi bi-people" aria-hidden="true"></i> 已共享<span>至 {{ e.shared_teams.all|length }} 个团队</span></small>
+            {% if e.shared_team_ids %}
+            <small class="shared-count" title="已共享至 {{ e.shared_team_ids|length }} 个团队"><i class="bi bi-people" aria-hidden="true"></i> 已共享<span>至 {{ e.shared_team_ids|length }} 个团队</span></small>
             {% endif %}
-            {% if e.team %}
+            {% if e.team_id %}
             <button type="button" class="entry-category-filter" data-filter-asset="{{ e.asset_id|default:'' }}" aria-pressed="{% if asset_id and asset_id == e.asset_id|stringformat:'s' %}true{% else %}false{% endif %}"
                     title="按此资产筛选或取消筛选">
                 <i class="bi bi-folder2" aria-hidden="true"></i><span class="token-category">{{ e.asset.name }}</span>
@@ -56,7 +56,7 @@
     </td>
     <td class="token-manage" id="manage-{{ e.id }}">
         {% if borrowed %}
-        <form method="post" data-team-share data-app-no-nav action="{% url 'totp:team_share' %}?{{ request.GET.urlencode }}">
+        <form method="post" data-team-share data-app-no-nav action="{% url 'totp:team_share' %}?{{ list_query }}">
             {% csrf_token %}
             <input type="hidden" name="entry_id" value="{{ e.pk }}">
             <input type="hidden" name="team_id" value="{{ selected_team.pk }}">
@@ -67,8 +67,8 @@
         </form>
         {% else %}
         <label class="token-assignment">
-            <span>{% if e.team %}资产{% else %}分组{% endif %}</span>
-            {% if e.team %}
+            <span>{% if e.team_id %}资产{% else %}分组{% endif %}</span>
+            {% if e.team_id %}
             <select class="form-select form-select-sm asset-select" aria-label="{{ e.name }} 的资产" data-current="{{ e.asset_id|default_if_none:'' }}">
                 <option value="">未归属资产</option>
                 {% if e.asset_id %}<option value="{{ e.asset_id }}" selected>{{ e.asset.name }}</option>{% endif %}
@@ -84,17 +84,17 @@
             <i class="bi bi-pencil" aria-hidden="true"></i>重命名
         </button>
         {% if not e.team_id and writable_teams %}
-        <button type="button" class="team-share-btn" data-shared="{% for team in e.shared_teams.all %}{{ team.pk }},{% endfor %}"
-                title="管理团队共享" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-people" aria-hidden="true"></i><span>{% if e.shared_teams.all %}管理共享{% else %}团队共享{% endif %}</span></button>
+        <button type="button" class="team-share-btn" data-shared="{{ e.shared_team_ids|join:',' }}"
+                title="管理团队共享" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-people" aria-hidden="true"></i><span>{% if e.shared_team_ids %}管理共享{% else %}团队共享{% endif %}</span></button>
         {% endif %}
         <button class="share-link-btn" type="button" aria-haspopup="dialog" data-entry-id="{{ e.id }}" data-entry-name="{{ e.name }}"
                 title="生成限时分享链接" aria-label="生成限时分享链接" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-link-45deg" aria-hidden="true"></i>分享链接</button>
-        <form method="post" action="{% url 'totp:delete' e.id %}?{{ request.GET.urlencode }}">
+        <form method="post" action="{% url 'totp:delete' e.id %}?{{ list_query }}">
             {% csrf_token %}
             <input type="hidden" name="previous" value="{{ e.name }}">
             <input type="hidden" name="version" value="{{ e.updated_at.isoformat }}">
             <button type="button" title="移入回收站" aria-haspopup="dialog" aria-label="删除 {{ e.name }}"
-                    data-team="{{ e.team.name }}" data-delete-entry="密钥可在 30 天内恢复。分享链接{% if not e.team_id and writable_teams and e.shared_teams.all %}和团队共享{% endif %}将立即失效。"><i class="bi bi-trash" aria-hidden="true"></i>删除</button>
+                    data-team="{% if e.team_id %}{{ e.team.name }}{% endif %}" data-delete-entry="密钥可在 30 天内恢复。分享链接{% if e.shared_team_ids %}和团队共享{% endif %}将立即失效。"><i class="bi bi-trash" aria-hidden="true"></i>删除</button>
         </form>
         {% endif %}
     </td>
