@@ -38,6 +38,7 @@ from totp.models import OneTimeLink, TOTPEntry
 from totp.querysets import creator_links
 
 from . import auth_service, captcha
+from .backends import email_matches
 from .forms import (
     PasswordSetForm,
     PasswordStateChanged,
@@ -835,7 +836,7 @@ def _get_or_create_google_user(email, subject):
                 if identity:
                     return identity.user, False
 
-                users = list(User.objects.select_for_update().filter(email__iexact=email)[:2])
+                users = list(User.objects.select_for_update().filter(email_matches(email))[:2])
                 if len(users) > 1:
                     raise ValueError("email_not_unique")
                 if users:

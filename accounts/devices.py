@@ -29,6 +29,7 @@ from .privacy import idle_remaining
 _activity = LocMemCache("login-device-touch", {"MAX_ENTRIES": 4096, "TIMEOUT": 300})
 _COOKIE = "totp_device_notice"
 _COOKIE_AGE = 90 * 86400
+_METHOD_LABELS = dict(AuthAudit.Method.choices)
 
 
 def device_name(agent):
@@ -118,7 +119,7 @@ def update_activity(request, previous_key, response):
 
 
 def _describe(record):
-    record.method_label = dict(AuthAudit.Method.choices).get(record.method, record.method)
+    record.method_label = _METHOD_LABELS.get(record.method, record.method)
     return record
 
 
@@ -132,7 +133,8 @@ def device_list(request):
     devices = []
     active = user.login_devices.filter(session__expire_date__gt=timezone.now()).select_related("session")
     auth_hash = user.get_session_auth_hash()
-    for device in active:
+    # 未过期的会话也可能已失效。分批读取，避免 QuerySet 留住所有已排除的设备及会话数据。
+    for device in active.iterator(chunk_size=100):
         # 密码重置和 Google 换绑会使旧会话逻辑失效，不能继续显示为已登录。
         data = device.session.get_decoded()
         remaining = idle_remaining(user, data)
@@ -144,9 +146,11 @@ def device_list(request):
         device.current = device.session_id == request.session.session_key
         devices.append(_describe(device))
     devices.sort(key=lambda device: not device.current)
-    history = user.auth_audits.filter(
-        action=AuthAudit.Action.LOGIN, created_at__gte=timezone.now() - timedelta(days=30),
-    ).order_by("-created_at", "-pk")[:20]
+    history = (
+        user.auth_audits.filter(action=AuthAudit.Action.LOGIN, created_at__gte=timezone.now() - timedelta(days=30))
+        .only("user_id", "method", "status", "ip_address", "user_agent", "created_at")
+        .order_by("-created_at", "-pk")[:20]
+    )
     for event in history:
         event.name = device_name(event.user_agent)
         _describe(event)

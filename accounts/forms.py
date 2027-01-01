@@ -15,6 +15,8 @@ from django.views.decorators.debug import sensitive_variables
 
 from project.mail import send_message
 
+from .backends import email_matches
+
 User = get_user_model()
 
 COMMON_WEAK_PASSWORDS = {
@@ -83,13 +85,15 @@ class SignupForm(forms.Form):
 
     def clean_username(self):
         username = self.cleaned_data["username"]
-        if User.objects.filter(username=username).exists() or User.objects.filter(email__iexact=username).exists():
+        if User.objects.filter(username=username).exists() or User.objects.filter(email_matches(username)).exists():
             raise forms.ValidationError(self.conflict_message)
         return username
 
     def clean_email(self):
         email = self.cleaned_data["email"]
-        if email and (User.objects.filter(email__iexact=email).exists() or User.objects.filter(username__iexact=email).exists()):
+        if email and (
+            User.objects.filter(email_matches(email)).exists() or User.objects.filter(username__iexact=email).exists()
+        ):
             raise forms.ValidationError(self.conflict_message)
         return email
 
@@ -129,7 +133,7 @@ class ProfileForm(forms.ModelForm):
         if not email or email == self.instance.email:
             return email
         others = User.objects.exclude(pk=self.instance.pk)
-        if others.filter(email__iexact=email).exists() or others.filter(username__iexact=email).exists():
+        if others.filter(email_matches(email)).exists() or others.filter(username__iexact=email).exists():
             raise forms.ValidationError("该邮箱已被其他账号使用")
         return email
 

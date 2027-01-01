@@ -57,8 +57,8 @@ def configure(request):
             # 长期未访问的设备还没有机会执行 idle_guard。放宽策略前先按旧策略处理。
             sessions = Session.objects.select_for_update().filter(
                 device__user=request.user, expire_date__gt=now,
-            ).exclude(pk=request.session.session_key)
-            stale = [s.pk for s in sessions if _remaining(policy, s.get_decoded()) <= 0]
+            ).exclude(pk=request.session.session_key).only("session_data")
+            stale = [s.pk for s in sessions.iterator(chunk_size=100) if _remaining(policy, s.get_decoded()) <= 0]
             if stale:
                 Session.objects.filter(pk__in=stale).delete()
         policy.mask_codes = request.POST.get("mask") == "1"

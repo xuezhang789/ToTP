@@ -1,5 +1,20 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
+from django.db import connection
+from django.db.models import BooleanField, Func, Q, Value
+from django.db.models.functions import Lower
+from django.db.models.lookups import Exact
+
+
+def email_matches(value: str) -> Q:
+    """保留原有 iexact 匹配，并在 SQLite 上利用已有的非空邮箱索引。"""
+    match = Q(email__iexact=value)
+    if connection.vendor != "sqlite" or not value or "\x00" in value:
+        return match
+    # SQLite 无法将 exclude(email="") 生成的 NOT (email = '') 识别为
+    # 0001 迁移的部分索引条件。两边都用数据库 LOWER，避免 Python 改写非 ASCII 字符。
+    nonempty = Func("email", template="%(expressions)s <> ''", output_field=BooleanField())
+    return match & Q(nonempty, Exact(Lower("email"), Lower(Value(value))))
 
 
 def find_login_user(identifier):
@@ -10,7 +25,7 @@ def find_login_user(identifier):
         return manager.get_by_natural_key(identifier)
     except model.DoesNotExist:
         try:
-            return manager.get(email__iexact=identifier)
+            return manager.get(email_matches(identifier))
         except (model.DoesNotExist, model.MultipleObjectsReturned):
             return None
 
