@@ -55,7 +55,7 @@
   margin: auto;
   max-width: 112rem;
 }
-.welcome-orbit img { object-fit: cover; object-position: 73% 46%; }
+.welcome-orbit img { object-fit: cover; object-position: 62% 46%; }
 .welcome-copy {
   width: var(--inner);
   margin-inline: auto;
@@ -94,7 +94,7 @@
   font-size: clamp(1rem, 1.28vw, 1.35rem);
   margin-top: 1.3em;
   line-height: 1.85;
-  text-wrap: pretty;
+  text-wrap: balance;
 }
 .welcome-actions { display: flex; gap: 1rem; margin-top: clamp(1.75rem, 2.6vw, 3.5rem); }
 .welcome-actions .btn {
@@ -107,11 +107,11 @@
 .welcome-actions .btn-primary { box-shadow: 0 9px 23px -7px rgb(20 75 204 / 40%); }
 .welcome-actions .btn-primary:hover { box-shadow: 0 7px 16px -6px rgb(20 75 204 / 54%); }
 
-/* 验证码置于盾牌左下方，保持 T 形留白完整。 */
+/* 让示例卡贴在计时环左下方，留出盾牌和下方入口的位置。 */
 .welcome-demo {
   position: absolute;
   left: calc(50% + var(--art) * .06);
-  top: 74%;
+  top: 70%;
   transform: translate(-50%, -50%);
   font-size: clamp(.77rem, 1.11vw, 1.24rem);
   padding: 1.3em 1.55em 1.45em;
@@ -234,7 +234,7 @@
   .welcome h1, .welcome .welcome-tagline { font-size: 4.35vw; }
   .welcome .welcome-intro { font-size: 1.64vw; }
   .welcome .welcome-actions .btn { min-width: 7.35em; }
-  .welcome-demo { left: 58%; top: 76%; }
+  .welcome-demo { left: 57%; top: 72%; }
   .welcome-links { gap: .6rem; }
   .welcome-link { padding-inline: .65rem; }
   .welcome-link i:first-child { font-size: 1rem; }
@@ -249,7 +249,11 @@
 }
 @media (max-width: 760px) {
   .welcome { --inner: min(91vw, 33rem); --art: min(100vw, 540px); }
-  .welcome-hero { padding-block: 2.35rem calc(var(--art) * .79); background: #eff5fe; text-align: center; }
+  .welcome-hero {
+    padding-block: 2.35rem calc(var(--art) * .87 + 3rem);
+    background: linear-gradient(#eff5fe 33%, #cfe5fc 70%, #edf5ff);
+    text-align: center;
+  }
   .welcome .welcome-copy > * { margin-inline: auto; }
   .welcome-kicker { font-size: .8rem; }
   .welcome h1, .welcome .welcome-tagline { font-size: min(9.15vw, 3rem); }
@@ -258,12 +262,13 @@
   .welcome-actions { gap: .65rem; margin-top: 1.35rem; }
   .landing .welcome-actions .btn { min-width: min(38vw, 10rem); padding-inline: .5rem; min-height: 46px; }
   .welcome-orbit {
-    inset: auto 0 0;
+    inset: auto 0 2.5rem;
     width: var(--art);
-    height: calc(var(--art) * .76);
-    mask-image: linear-gradient(transparent, black 18%, black 92%, transparent);
+    height: calc(var(--art) * .833);
+    --art-fade: linear-gradient(transparent, black 11%, black 83%, transparent);
+    mask-image: var(--art-fade);
   }
-  .welcome-demo { top: auto; bottom: calc(var(--art) * .094); left: 50%; transform: translate(-50%, 50%); font-size: clamp(.73rem, calc(var(--art) * .032), .96rem); padding: .92em 1.25em; }
+  .welcome-demo { top: auto; bottom: calc(var(--art) * .13 + 1.95rem); left: 50%; transform: translate(-50%, 50%); font-size: clamp(.73rem, calc(var(--art) * .032), .96rem); padding: .92em 1.25em; }
   .welcome-links { grid-auto-flow: row; padding-block: 1.05rem .55rem; }
   .welcome-link, .welcome-link:first-child, .welcome-link:last-child { padding: .95rem .55rem; gap: 1rem; }
   .welcome-link + .welcome-link { border-left: none; border-top: 1px solid var(--app-border-color); }
@@ -273,13 +278,13 @@
   .welcome-guide li { font-size: .95rem; padding-left: 3rem; }
 }
 @media (min-width: 541px) and (max-width: 760px) {
-  .welcome-orbit { mask-image: linear-gradient(transparent, black 18%, black 92%, transparent), linear-gradient(90deg,transparent,black 14%, black 86%, transparent); mask-composite: intersect; }
-
+  .welcome-orbit { mask-image: var(--art-fade), linear-gradient(90deg,transparent,black 14%, black 86%, transparent); mask-composite: intersect; }
 }
 @media (prefers-reduced-motion: reduce) {
   .landing .btn, .welcome-link { transition: none; }
 }
 @media (forced-colors: active) {
   .welcome-orbit { display: none; }
-  .welcome-demo { border-color: CanvasText; }
+  .welcome-hero { min-height: 0; padding-block: 2.35rem 4.5rem; }
+  .welcome-demo { position: static; transform: none; margin: 2rem auto 0; border-color: CanvasText; }
 }

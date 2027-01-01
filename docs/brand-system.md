@@ -8,7 +8,7 @@
 - `static/brand/totp-pro.svg` 用于浅色背景，`totp-pro-dark.svg` 用于深色背景，`totp-pro-mono.svg` 用于单色输出。图形版使用 `shield` 同名系列。每版都提供带透明通道的 PNG。横版保持 5∶1，盾牌保持 11∶12，周围尽量留出至少半个字高。
 - 网站通过 `templates/_brand.html` 共用可随主题着色的 SVG 和大写字标，通过 `_wordmark.html` 定义首页链接。替换时同步更新独立导出版本和离线包，保持镂空、圆点和图形比例。在 16、32、48 像素下检查边缘。离线文件内嵌图标，无需联网。
 - 网站沿用 `/favicon.svg` 和原有 ICO 地址跳转，另提供多尺寸 ICO、PNG 回退图标、180 像素 Apple Touch Icon 和 192、512 像素桌面图标。应用清单从根地址启动，不包含用户路径、查询参数或分享链接。清单不提供离线缓存。
-- `vault-1280.webp` 和 `vault-1860.webp` 为桌面通栏背景，`vault-small.webp` 和 `vault-mobile.webp` 是手机裁切。主视觉的 T 字及圆点区域留空，真实文案和示例码单独排版。登录类页面仅在至少 992 像素的双栏布局中加载插图。`social.png` 为 1200 × 630 分享图。
+- 访客首页使用盾牌与倒计时刻度盘。桌面用 `dial-1280.webp`、`dial-1860.webp`，760 像素及以下切换为居中裁切的 `dial-small.webp`、`dial-mobile.webp`。背景不含文案或验证码。登录类页面保留 `vault-mobile.webp`，仅在至少 992 像素的双栏布局中加载。`social.png` 为 1200 × 630 分享图。
 - 保留已有 Bootstrap Icons 与服务图标。品牌标志、服务标志、操作图标分别使用各自的资产，不以品牌图标代替操作按钮。
 
 ## 设计变量与组件

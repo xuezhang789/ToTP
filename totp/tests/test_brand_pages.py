@@ -2,6 +2,7 @@ import json
 from pathlib import Path
 
 from django.contrib.staticfiles import finders
+from django.templatetags.static import static
 from django.test import RequestFactory, SimpleTestCase
 from django.urls import reverse
 from django.views import csrf, defaults
@@ -23,7 +24,9 @@ class BrandPageTests(SimpleTestCase):
         for icon in manifest["icons"]:
             self.assertTrue(finders.find("brand/" + icon["src"]))
         for size in ("small", "mobile", "1280", "1860"):
-            self.assertTrue(finders.find(f"brand/vault-{size}.webp"))
+            image = f"brand/dial-{size}.webp"
+            self.assertTrue(finders.find(image))
+            self.assertContains(response, static(image))
 
     def test_branded_errors_do_not_echo_request_or_exception(self):
         request = RequestFactory().get("/private-test-path/")
