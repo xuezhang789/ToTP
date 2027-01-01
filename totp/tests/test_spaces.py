@@ -369,6 +369,38 @@ class WorkspaceTests(TestCase):
         result = self.client.get("/", {"space": "teams", "q": self.team.name})
         self.assertContains(result, f'href="{url}"')
 
+    def test_reused_team_sources_receive_the_current_query(self):
+        self.login(self.member)
+        self.entry.shared_teams.add(self.team)
+        TOTPEntry.objects.create(user=self.owner, team=self.team, name="Shared Login · Work")
+        initial = self.client.get("/", {"space": "teams"})
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "entry-search",
+            "HTTP_X_LIST_ROWS": ",".join(row.row_revision for row in initial.context["entries"]),
+            "HTTP_X_LIST_REVISION": initial.context["list_revision"],
+        }
+        for query, encoded in [("Shared Login", "Shared%20Login"), ("engineering", "")]:
+            delta = self.client.get("/", {"space": "teams", "q": query}, **headers)
+            self.assertContains(delta, "data-keep=", count=2)
+            self.assertContains(delta, f'data-source-query="{encoded}"', count=2)
+            self.assertNotContains(delta, "copy-btn")
+
+    def test_team_pages_handle_removed_last_page_and_invalid_page_numbers(self):
+        self.login(self.member)
+        rows = TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.owner, team=self.team, name=f"Row {n:02}") for n in range(21)
+        ])
+        params = {"space": self.space, "sort": "name"}
+        page = self.client.get("/", {**params, "page": 3}).context["entries"]
+        self.assertEqual([entry.pk for entry in page], [rows[-1].pk])
+        rows[-1].delete()
+        for value, expected in [(3, 2), (0, 2), ("invalid", 1), (2**63, 2)]:
+            page = self.client.get("/", {**params, "page": value}).context["entries"]
+            self.assertEqual(page.number, expected)
+            self.assertEqual(page.paginator.count, 20)
+        empty = self.client.get("/", {**params, "q": "no match"}).context["entries"]
+        self.assertEqual((empty.number, empty.paginator.count), (1, 0))
+
     def test_list_check_uses_current_access_and_detects_share_changes(self):
         self.login(self.admin)
         personal = self.client.get("/", {"space": "personal"})

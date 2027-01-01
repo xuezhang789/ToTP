@@ -41,9 +41,10 @@
             <input id="q" name="q" value="{{ q }}" class="form-control" type="search"
                    placeholder="{% if all_teams %}账号、团队或资产{% else %}搜索账号或{% if selected_team %}资产{% else %}分组{% endif %}{% endif %}" aria-label="搜索密钥" aria-keyshortcuts="/"
                    autocomplete="off" enterkeyhint="search" spellcheck="false" maxlength="80">
+            <kbd class="search-shortcut" aria-hidden="true">/</kbd>
             <button class="btn btn-outline-secondary d-none" id="clearBtn" type="button" aria-label="清除筛选" title="清除筛选"><i class="bi bi-x-lg"></i></button>
             <button class="btn btn-outline-secondary" type="submit" id="searchBtn" aria-label="搜索" title="搜索">
-                <i class="bi bi-search"></i>
+                <i class="bi bi-search" aria-hidden="true"></i>
             </button>
         </div>
         {% if can_manage %}
@@ -112,7 +113,7 @@
             <option value="0" {% if group_id == '0' %}selected{% endif %}>未分组</option>
             {% if missing_category %}<option selected disabled>分组已不可用</option>{% endif %}
             {% for item in groups %}
-            <option value="{{ item.pk }}" {% if item.pk|stringformat:'s' == group_id %}selected{% endif %}>{{ item.name }}</option>
+            <option value="{{ item.pk }}" data-rename-url="{% url 'totp:rename_group' item.pk %}" data-delete-url="{% url 'totp:delete_group' item.pk %}"{% if item.pk|stringformat:'s' == group_id %} selected{% endif %}>{{ item.name }}</option>
             {% endfor %}
         </select>
         {% elif selected_team and team_assets or asset_id %}

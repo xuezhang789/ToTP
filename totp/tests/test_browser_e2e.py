@@ -607,6 +607,34 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(page.inner_text("#personalGroupCount"), "0")
         self.assertFalse(page.is_visible("#group"))
 
+    def test_group_directory_loads_on_demand_and_filters_saved_names(self):
+        entry = self._open_entries()
+        groups = Group.objects.bulk_create([
+            Group(user=entry.user, name=f"Office {i}") for i in range(8)
+        ])
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 720})
+        page.reload()
+        self.assertEqual(page.locator("#groupManageList .group-edit-row").count(), 0)
+        page.click(".token-toggle")
+        page.select_option(".group-select", str(groups[3].pk))
+        page.wait_for_selector(".group-select.is-valid")
+        opener = page.locator('.personal-nav [data-bs-target="#addGroupModal"]')
+        opener.click()
+        page.fill("#groupManageSearch", "office 3")
+        self.assertEqual(page.locator(".group-edit-row:visible").count(), 1)
+        self.assertIn("1 条", page.inner_text(".group-edit-row:visible .group-count"))
+        page.fill(".group-edit-row:visible input", "Changed")
+        page.fill("#groupManageSearch", "Not found")
+        self.assertTrue(page.is_visible("#groupManageEmpty"))
+        page.click("#addGroupModal .btn-close")
+        page.wait_for_selector("#addGroupModal", state="hidden")
+        opener.click()
+        page.wait_for_selector("#addGroupModal.show")
+        self.assertEqual(page.input_value("#groupManageSearch"), "")
+        self.assertEqual(page.locator(".group-edit-row:visible").count(), 8)
+        self.assertEqual(page.input_value(f"#groupName-{groups[3].pk}"), "Office 3")
+
     def test_mobile_filtered_pagination_and_category_change(self):
         entry = self._open_entries()
         group = Group.objects.create(user=entry.user, name="Work")

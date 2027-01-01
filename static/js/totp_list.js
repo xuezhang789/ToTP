@@ -22,6 +22,30 @@
   const resetFilters = panel.querySelector('.reset-filters');
   const favorites = document.getElementById('favoritesFilter');
 
+  // 只根据已加载的页码更新快捷翻页条。列表轮询和翻页不重复构造选项。
+  const pager = panel.querySelector('.entry-pager');
+  const jump = document.getElementById('entryPageTop');
+  function updatePager() {
+    const [current, pages] = tbody.dataset.page.split('/').map(Number);
+    pager.hidden = pages <= 1;
+    if (pager.hidden) return;
+    const status = pager.querySelector('span');
+    jump.hidden = pages > 100;
+    status.hidden = !jump.hidden;
+    if (jump.hidden) {
+      status.textContent = current + ' / ' + pages;
+    } else {
+      if (jump.options.length !== pages) {
+        jump.replaceChildren(...Array.from({ length: pages }, (_, i) => new Option((i + 1) + ' / ' + pages, i + 1)));
+      }
+      jump.value = current;
+    }
+    pager.querySelector('[data-shift-page="-1"]').disabled = current <= 1;
+    pager.querySelector('[data-shift-page="1"]').disabled = current >= pages;
+  }
+  updatePager();
+  tbody.addEventListener('entrieschange', updatePager);
+
   // 输入防抖期间也以当前控件为准，避免收藏、排序带回上次的关键词和页码。
   function filterParams() {
     const params = new URLSearchParams(new FormData(form));
@@ -35,13 +59,16 @@
     sortForm.action = sortForm.action.split('?')[0] + '?' + filterParams();
     sortForm.requestSubmit();
   });
+  function focusResults() {
+    const heading = panel.querySelector('.token-heading h2');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start', behavior: 'instant' });
+  }
   currentCodeLink?.addEventListener('click', event => {
     if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
         || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    const heading = panel.querySelector('.token-heading h2');
-    heading.focus({ preventScroll: true });
-    heading.scrollIntoView({ block: 'start' });
+    focusResults();
   });
   prefDialog.querySelector('button[type=button]').addEventListener('click', () => prefDialog.close());
   tbody.addEventListener('click', event => {
@@ -122,10 +149,12 @@
   });
   let searchTimer;
   let searchRequest;
+  let pendingPage;
   function cancelSearch() {
     clearTimeout(searchTimer);
     searchRequest?.abort();
     searchRequest = null;
+    pendingPage = null;
     panel.removeAttribute('aria-busy');
   }
   let syncPending = false;
@@ -138,6 +167,7 @@
   // 只移动或替换有变化的行。保留原节点可同时保留焦点、展开状态和有效验证码。
   function mergeRows(nextBody, sync, url, pageChanged) {
     const old = new Map(Array.from(tbody.rows, row => [row.dataset.id, row]));
+    const sourceQueries = new Map();
     const rows = Array.from(nextBody.rows, row => {
       if (!row.dataset.keep) {
         const label = row.querySelector('.entry-name');
@@ -146,12 +176,22 @@
       }
       const current = old.get(row.dataset.id);
       if (current?.dataset.rev !== row.dataset.keep) throw new Error('stale_row');
+      if (!sync && row.hasAttribute('data-source-query')) sourceQueries.set(current, row.dataset.sourceQuery);
       old.delete(row.dataset.id);
       return current;
     });
     const expanded = tbody.querySelector('tr.is-open');
     for (const row of old.values()) row.remove();
     rows.forEach((row, index) => {
+      // 跨团队搜索中，服务端判断是否把关键词带到来源团队，复用行时只需更新链接。
+      if (sourceQueries.has(row)) {
+        const query = sourceQueries.get(row);
+        for (const source of row.querySelectorAll('a.token-source, .token-source a')) {
+          const href = source.getAttribute('href');
+          const next = href.split('&q=')[0] + (query ? '&q=' + query : '');
+          if (href !== next) source.setAttribute('href', next);
+        }
+      }
       if (pageChanged || (!sync && row.parentNode === tbody)) {
         // 取消共享按钮名为 action，会遮蔽 form.action 属性。
         const rowForm = row.querySelector('form[action]');
@@ -170,6 +210,7 @@
     if (searchRequest) cancelSearch();
     const controller = new AbortController();
     searchRequest = controller;
+    pendingPage = pageUrl?.href;
     const url = pageUrl || new URL(window.location.href);
     const restoring = pageUrl?.href === location.href;
     if (sync) url.searchParams.set('space', tbody.dataset.space);
@@ -181,8 +222,7 @@
       if (tbody.dataset.revision) headers['X-List-Revision'] = tbody.dataset.revision;
       headers['X-List-Page'] = tbody.dataset.page;
     }
-    // 全部团队的来源链接包含关键词，切换搜索条件时由服务端重新生成。
-    if ((sync || tbody.dataset.space !== 'teams') && !editingModal()) {
+    if (!editingModal()) {
       headers['X-List-Rows'] = Array.from(tbody.rows, row => row.dataset.rev).filter(Boolean).join(',');
     }
     if (!quiet) panel.setAttribute('aria-busy', 'true');
@@ -272,6 +312,7 @@
       const pageNumber = nextBody.dataset.page.split('/')[0];
       const pageChanged = url.searchParams.has('page') && url.searchParams.get('page') !== pageNumber;
       if (pageChanged) url.searchParams.set('page', pageNumber);
+      const topControl = panel.querySelector('#entryPageTop:focus, [data-shift-page]:focus');
       mergeRows(nextBody, sync, url, pageChanged);
       syncPending = false;
       tbody.dataset.revision = nextBody.dataset.revision;
@@ -287,7 +328,6 @@
       if (pageUrl) qInput.value = url.searchParams.get('q') || '';
       if (pageUrl && !restoring && !pageChanged) {
         history.pushState(null, '', url);
-        window.scrollTo({ top: 0, behavior: 'instant' });
       } else if (!quiet || pageChanged) {
         history.replaceState(history.state, '', url);
       }
@@ -302,6 +342,14 @@
       qInput.defaultValue = qInput.value;
       updateSearchControls();
       tbody.dispatchEvent(new Event('entrieschange'));
+      if (topControl) {
+        // 连续翻页时保留操作焦点，页数减少或到达首尾页时再退回列表标题。
+        if (!topControl.isConnected || topControl.disabled || topControl.closest('[hidden]')) {
+          panel.querySelector('.token-heading h2').focus({ preventScroll: true });
+        }
+      } else if (pageUrl && !restoring && !editingModal() && document.activeElement !== qInput) {
+        focusResults();
+      }
     } catch {
       if (!controller.signal.aborted || controller.signal.reason === 'timeout') {
         if (restoring) window.location.reload();
@@ -313,19 +361,32 @@
       clearTimeout(timeout);
       if (searchRequest === controller) {
         searchRequest = null;
+        pendingPage = null;
         panel.removeAttribute('aria-busy');
       }
     }
   }
   // 仅在当前空间和筛选范围内翻页。浏览器新标签页和无脚本访问仍沿用原有链接。
   function turnPage(number) {
-    cancelSearch();
-    if (qInput.value !== qInput.defaultValue) return searchEntries();
+    if (qInput.value !== qInput.defaultValue) {
+      if (searchRequest && panel.hasAttribute('aria-busy') && !pendingPage) return;
+      clearTimeout(searchTimer);
+      return searchEntries();
+    }
     const url = new URL(location.href);
     url.searchParams.set('page', number);
+    for (const key of ['modal', 'share', 'remove', 'revoke']) url.searchParams.delete(key);
+    if (url.href === pendingPage) return;
+    cancelSearch();
     if (url.href !== location.href) searchEntries({ pageUrl: url });
   }
   panel.addEventListener('click', event => {
+    const button = event.target.closest('[data-shift-page]');
+    if (button && !button.disabled) {
+      event.preventDefault();
+      turnPage(Number(tbody.dataset.page.split('/')[0]) + Number(button.dataset.shiftPage));
+      return;
+    }
     const link = event.target.closest('#entryListPagination a.page-link');
     if (!link || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
         || event.shiftKey || event.altKey) return;
@@ -333,19 +394,22 @@
     turnPage(new URL(link.href).searchParams.get('page'));
   });
   panel.addEventListener('change', event => {
-    if (event.target.id !== 'entryPage') return;
+    if (event.target.id !== 'entryPage' && event.target.id !== 'entryPageTop') return;
     event.stopPropagation();
     const number = event.target.value;
     // 请求失败或被取消时，跳页框仍应标明当前页。
     event.target.value = tbody.dataset.page.split('/')[0];
     turnPage(number);
   });
+  function matchesResults(url) {
+    return (url.searchParams.get('page') || '1') === tbody.dataset.page.split('/')[0]
+      && (url.searchParams.get('q') || '').trim() === qInput.defaultValue.trim();
+  }
   window.addEventListener('popstate', () => {
     const url = new URL(location.href);
     // 快速后退再前进时，即使目标页仍在屏幕上，也要取消未完成的后退请求。
     cancelSearch();
-    if ((url.searchParams.get('page') || '1') === tbody.dataset.page.split('/')[0]
-        && (url.searchParams.get('q') || '') === qInput.defaultValue) return;
+    if (matchesResults(url)) return;
     if (editingModal()) return location.reload();
     searchEntries({ pageUrl: url });
   });
@@ -385,7 +449,9 @@
       else tbody.dispatchEvent(new Event('refreshcodes'));
       return;
     }
-    searchEntries({ sync: true });
+    // 历史导航先更新地址栏。若加载途中切到后台，恢复时要同时恢复搜索框和返回链接。
+    const url = new URL(location.href);
+    searchEntries(matchesResults(url) ? { sync: true } : { pageUrl: url });
   }
   document.getElementById('manualRefreshBtn').addEventListener('click', syncPage);
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelSearch(); });
@@ -433,13 +499,13 @@
     }
     event.preventDefault();
     qInput.blur();
-    if (searchRequest && panel.hasAttribute('aria-busy') && qInput.value !== qInput.defaultValue) return;
+    if (searchRequest && panel.hasAttribute('aria-busy') && !pendingPage) return;
     cancelSearch();
     searchEntries();
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.isComposing || prefDialog.open || document.querySelector('.modal.show')) return;
+    if (event.defaultPrevented || event.isComposing || prefDialog.open || document.querySelector('.modal.show, .dropdown-menu.show')) return;
     const key = event.key;
     const target = event.target;
     const isTypingTarget = target instanceof HTMLElement
@@ -918,11 +984,14 @@
         // 分组和资产也参与关键词匹配，重新查询以同步结果、总数和分页。
         if (qInput.defaultValue || categorySelect?.value) syncPending = true;
         if (!asset && previous !== value) {
-          tbody.dataset.counts = '';
+          const counts = JSON.parse(tbody.dataset.counts);
           for (const [id, change] of [[previous, -1], [value, 1]]) {
+            if (!id) continue;
+            counts[id] = Math.max(0, (counts[id] || 0) + change);
             const group = groupManageList.querySelector('[data-group-id="' + id + '"]');
-            if (group) setGroupCount(group, Math.max(0, Number(group.dataset.entryCount) + change));
+            if (group) setGroupCount(group, counts[id]);
           }
+          tbody.dataset.counts = JSON.stringify(counts);
         }
         tbody.dataset.revision = '';
         delete tr.dataset.rev;
@@ -949,8 +1018,46 @@
   const groupManageAlert = document.getElementById('groupManageAlert');
   const groupManageEmpty = document.getElementById('groupManageEmpty');
 
+  const groupSearch = document.getElementById('groupManageSearch');
+
+  // 首次打开才构建编辑控件，名称和计数复用当前筛选数据。
+  function prepareGroupRows() {
+    if (groupManageList.dataset.ready) return;
+    const template = document.getElementById('groupRowTemplate');
+    const counts = JSON.parse(tbody.dataset.counts);
+    const fragment = document.createDocumentFragment();
+    for (const option of categorySelect?.querySelectorAll('option[data-rename-url]') || []) {
+      const row = template.content.firstElementChild.cloneNode(true);
+      const input = row.querySelector('input');
+      row.dataset.groupId = option.value;
+      row.dataset.renameUrl = option.dataset.renameUrl;
+      row.dataset.deleteUrl = option.dataset.deleteUrl;
+      input.id = 'groupName-' + option.value;
+      input.defaultValue = option.textContent;
+      for (const button of row.querySelectorAll('button')) button.setAttribute('aria-describedby', input.id);
+      setGroupCount(row, counts[option.value] || 0);
+      fragment.append(row);
+    }
+    groupManageList.append(fragment);
+    groupManageList.dataset.ready = '1';
+  }
+
+  function filterGroupRows() {
+    const keyword = groupSearch?.value.trim().toLowerCase();
+    let matches = 0;
+    for (const row of groupManageList.querySelectorAll('[data-group-id]')) {
+      row.hidden = !!keyword && !row.querySelector('input').defaultValue.toLowerCase().includes(keyword);
+      if (!row.hidden) matches++;
+    }
+    groupManageEmpty.textContent = keyword ? '没有匹配的分组' : '暂无分组';
+    groupManageEmpty.classList.toggle('d-none', matches > 0);
+  }
+  groupSearch?.addEventListener('input', filterGroupRows);
+
   // 搜索和翻页会局部更新列表。新建分组后回到当前的个人筛选结果。
   addGroupModalEl?.addEventListener('show.bs.modal', () => {
+    prepareGroupRows();
+    filterGroupRows();
     const create = addGroupModalEl.querySelector('form');
     const url = new URL(create.action);
     url.search = location.search;
@@ -972,7 +1079,11 @@
       return;
     }
     const count = groupManageList.querySelectorAll('[data-group-id]').length;
-    groupManageEmpty.classList.toggle('d-none', count > 0);
+    if (!count && groupSearch) {
+      groupSearch.value = '';
+      groupSearch.hidden = true;
+    }
+    filterGroupRows();
     const badge = document.getElementById('personalGroupCount');
     if (badge) badge.textContent = count;
     if (categorySelect?.name === 'group') categorySelect.hidden = !count && !categorySelect.value;
@@ -1062,6 +1173,7 @@
       .then((data) => {
         input.defaultValue = input.value = data.name;
         updateGroupOptions(row.dataset.groupId, data.name);
+        if (groupSearch?.value) filterGroupRows();
         if (qInput.defaultValue) window.location.reload();
         showGroupManageAlert('success', '分组名称已更新');
       })
@@ -1162,11 +1274,11 @@
   });
 
   addGroupModalEl?.addEventListener('hidden.bs.modal', () => {
+    if (groupSearch) groupSearch.value = '';
     groupManageList.querySelectorAll('.group-name-input').forEach(input => { input.value = input.defaultValue; });
     clearGroupManageAlert();
   });
 
-  refreshGroupManageEmptyState();
 
   const shareModalEl = document.getElementById('shareLinkModal');
   const shareLinkEntryLabel = document.getElementById('shareLinkEntryLabel');

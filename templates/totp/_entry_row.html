@@ -8,13 +8,13 @@
             <strong class="entry-name" id="entry-name-{{ e.id }}"{% if e.team_id or selected_space == 'personal' %} data-service="{{ e.service }}" data-account="{{ e.account }}"{% endif %}>{{ e.name }}</strong>
             {% if all_teams %}
             {% if e.team_id %}
-            <a class="token-source" id="source-{{ e.id }}" href="?space=team:{{ e.team_id }}{% if q and q|lower not in e.team.name|lower %}&amp;q={{ q|urlencode }}{% endif %}" title="查看团队 · {{ e.team.name }}">
+            <a class="token-source" id="source-{{ e.id }}" href="?space=team:{{ e.team_id }}{% if e.source_query %}&amp;q={{ e.source_query|urlencode }}{% endif %}" title="查看团队 · {{ e.team.name }}">
                 <i class="bi bi-people" aria-hidden="true"></i><span><span class="visually-hidden">团队 </span>{{ e.team.name }}</span>
             </a>
             {% else %}
             <span class="token-source" id="source-{{ e.id }}">
                 {% for t in e.visible_teams %}
-                <a href="?space=team:{{ t.id }}{% if q and q|lower in e.name|lower %}&amp;q={{ q|urlencode }}{% endif %}" title="查看团队 · {{ t.name }}">{{ t.name }}</a>
+                <a href="?space=team:{{ t.id }}{% if e.source_query %}&amp;q={{ e.source_query|urlencode }}{% endif %}" title="查看团队 · {{ t.name }}">{{ t.name }}</a>
                 {% endfor %}
             </span>
             {% endif %}

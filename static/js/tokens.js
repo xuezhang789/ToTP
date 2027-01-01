@@ -35,19 +35,18 @@
       });
     }
     // 仅复用同一页面上仍经授权的原节点，不跨空间、后台或会话缓存验证码。
-    let reused = false;
     for (const [id, row] of state) {
-      if (keep.get(id) === row) reused = true;
-      else displayCode(row, '');
+      if (keep.get(id) !== row) displayCode(row, '');
     }
     state = keep;
     for (const row of state.values()) {
       row.reveal.hidden = !masked;
       row.reveal.disabled = !row.button.dataset.code;
     }
-    // 整页结果已换掉时，不让上一页的慢请求阻塞新验证码。
-    if (!state.size || (request && !reused)) {
-      pauseAutoRefresh();
+    // 仅保留仍能填充当前行的请求。已有码的行即使复用，也不应让旧请求阻塞新结果。
+    if (request && !Array.from(request.rows).some(([id, row]) => state.get(id) === row)) cancelRequest();
+    if (!state.size) {
+      clearTimeout(retryTimer);
       delete refreshStatusEl.dataset.state;
     }
     retryDelay = 3000;
@@ -99,7 +98,8 @@
     button.disabled = !code;
     button.classList.toggle('is-error', !!error);
     button.setAttribute('aria-label', error || (code ? '复制验证码' : '等待刷新'));
-    button.classList.toggle('is-long', code.length === 8);
+    // 等待换码期间保留八位码的字号，避免数字与秒环来回跳动。
+    if (code) button.classList.toggle('is-long', code.length === 8);
     renderDigits(row, false, error);
     if (!code) {
       seconds.textContent = '--';
@@ -157,11 +157,15 @@
     state.forEach(row => displayCode(row, ''));
   }
 
-  function pauseAutoRefresh() {
-    clearTimeout(retryTimer);
-    request?.abort();
+  function cancelRequest() {
+    request?.controller.abort();
     request = null;
     setManualLoading(false);
+  }
+
+  function pauseAutoRefresh() {
+    clearTimeout(retryTimer);
+    cancelRequest();
     clearCodes();
   }
 
@@ -179,20 +183,21 @@
 
   async function refreshTokens(force = false, retryExpired = true) {
     if (request || document.hidden || document.body.hidden || !tbody.isConnected || !state.size) return;
-    const ids = [];
+    const requestedRows = new Map();
     for (const [id, row] of state) {
-      if (force || !row.remaining) ids.push(id);
+      if (force || !row.remaining) requestedRows.set(id, row);
     }
-    if (!ids.length) return;
+    if (!requestedRows.size) return;
     clearTimeout(retryTimer);
     const controller = new AbortController();
-    request = controller;
+    const pending = { controller, rows: requestedRows };
+    request = pending;
     const timeout = setTimeout(() => controller.abort(), 10000);
+    const ids = Array.from(requestedRows.keys());
     const params = new URLSearchParams({ ids: ids.join(',') });
     if (tbody.dataset.space) params.set('space', tbody.dataset.space);
     const started = performance.now();
     const wallStart = Date.now();
-    const requestedRows = state;
     delete refreshStatusEl.dataset.sync;
     if (refreshStatusEl.dataset.state !== 'ok') {
       refreshStatusEl.textContent = '刷新中…';
@@ -205,7 +210,7 @@
         cache: 'no-store',
         signal: controller.signal,
       });
-      if (request !== controller) return;
+      if (request !== pending) return;
       if (response.redirected || response.status === 401) {
         clearCodes();
         refreshStatusEl.dataset.state = 'error';
@@ -222,7 +227,7 @@
       }
       if (!response.ok) throw new Error('refresh_failed');
       const data = await response.json();
-      if (request !== controller) return;
+      if (request !== pending) return;
       if (document.body.hidden || !tbody.isConnected) {
         clearCodes();
         return;
@@ -290,7 +295,7 @@
         retryTimer = setTimeout(refreshTokens, 30000);
       }
     } catch {
-      if (request !== controller) return;
+      if (request !== pending) return;
       clearCodes();
       refreshStatusEl.dataset.state = 'error';
       refreshStatusEl.disabled = false;
@@ -299,7 +304,7 @@
       retry(refreshTokens);
     } finally {
       clearTimeout(timeout);
-      if (request === controller) {
+      if (request === pending) {
         request = null;
         setManualLoading(false);
       }

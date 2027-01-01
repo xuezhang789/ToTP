@@ -11,7 +11,7 @@
            data-counts="{{ group_counts }}" data-tokens-url="{% url 'totp:api_tokens' %}">
         {% for e in entries %}
             {% if e.unchanged %}
-                <tr data-id="{{ e.pk }}" data-keep="{{ e.row_revision }}"></tr>
+                <tr data-id="{{ e.pk }}" data-keep="{{ e.row_revision }}"{% if all_teams %} data-source-query="{{ e.source_query|urlencode }}"{% endif %}></tr>
             {% elif selected_team and not e.team_id %}
                 {% include 'totp/_entry_row.html' with borrowed=True %}
             {% else %}

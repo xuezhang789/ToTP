@@ -747,7 +747,7 @@
     if (event.target.id !== 'entryPage') return;
     const url = new URL(window.location.href);
     url.searchParams.set('page', event.target.value);
-    for (const key of ['modal', 'remove', 'revoke']) url.searchParams.delete(key);
+    for (const key of ['modal', 'share', 'remove', 'revoke']) url.searchParams.delete(key);
     window.location.assign(url);
   });
   window.addEventListener('pageshow', () => {

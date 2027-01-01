@@ -1,7 +1,7 @@
 /* 只在验证码列表加载。长表单滚动正文，操作按钮始终可见。 */
 .modal {
   --bs-modal-width: min(32rem, 100% - 2rem);
-  --dialog-pad: clamp(1rem, 3vw, 1.35rem);
+  --dialog-pad: clamp(1rem, 3vw, 1.5rem);
   --dialog-gap: 1rem;
 }
 :is(#addModal, #renameModal, #addGroupModal) { --bs-modal-width: min(37rem, 100% - 2rem); }
@@ -17,21 +17,26 @@
   background: var(--app-surface);
   color: var(--app-text-color);
   border: 1px solid var(--app-border-color);
-  border-radius: var(--app-radius-xl);
-  box-shadow: 0 18px 60px rgb(11 28 58 / 14%);
 }
 .modal .app-modal-header, .modal .app-modal-footer {
   align-items: center;
   gap: .65rem;
-  padding: .8rem var(--dialog-pad);
+  padding: 1rem var(--dialog-pad);
   border-color: var(--app-border-color);
 }
-.modal .app-modal-header { padding-right: calc(var(--dialog-pad) - .35rem); }
+.modal .app-modal-header {
+  padding-right: calc(var(--dialog-pad) - .35rem);
+  background: linear-gradient(105deg, var(--app-surface), color-mix(in srgb, var(--app-primary-soft) 52%, var(--app-surface)));
+}
+@media (prefers-reduced-motion: no-preference) {
+  .modal.fade .modal-dialog { transform: translateY(.55rem); transition: transform .16s ease-out; }
+  .modal.show .modal-dialog { transform: none; }
+}
 .modal .app-modal-title, #preferenceTitle {
   display: flex;
   align-items: center;
   gap: .65rem;
-  font-size: 1.1rem;
+  font-size: 1.15rem;
   font-weight: 650;
   line-height: 1.4;
 }
@@ -39,13 +44,13 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 2.15rem;
-  height: 2.15rem;
+  width: 2.25rem;
+  height: 2.25rem;
   border-radius: var(--app-radius-lg);
   color: var(--app-primary-dark);
   background: var(--app-primary-soft);
 }
-.modal .app-modal-copy { padding-left: 2.8rem; }
+.modal .app-modal-copy { padding-left: 2.9rem; }
 #teamShareTitle > i { color: var(--team-ink); background: var(--team-soft); }
 #deleteEntryModal .app-modal-title > i {
   color: var(--app-danger);
@@ -58,6 +63,7 @@
   height: 44px;
   background-color: transparent;
   background-size: .85rem;
+  border-radius: var(--app-radius-md);
   border-color: transparent;
 }
 .modal .app-modal-header .btn-close:is(:hover, :focus-visible) { background-color: var(--app-surface-alt); }
@@ -69,7 +75,7 @@
   gap: var(--dialog-gap);
 }
 .modal .app-modal-body {
-  padding: 1.1rem var(--dialog-pad);
+  padding: 1.25rem var(--dialog-pad);
   overscroll-behavior: contain;
   scroll-padding-block: 1rem;
 }
@@ -79,7 +85,7 @@
   font-size: .9rem;
   line-height: 1.6;
 }
-.modal .app-modal-footer { background: var(--app-surface-alt); }
+.modal .app-modal-footer { background: color-mix(in srgb, var(--app-surface-alt) 65%, var(--app-surface)); }
 .modal .app-modal-footer > .btn {
   flex: 0 0 auto;
   padding-inline: 1.15rem;

@@ -1,6 +1,11 @@
 /* 表单和结果沿用账号设置面板。短屏仍保留可触控的按钮尺寸。 */
+.settings-workspace:has(.quick-generator) {
+  width: min(100%, 74rem);
+  margin-inline: auto;
+}
 .quick-generator { align-items: stretch; }
 @media (min-width: 992px) {
+  .settings-workspace:has(.quick-generator) { padding-block: clamp(.5rem, 4vh, 3.5rem); }
   .quick-generator { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
 }
 .quick-generator :is(.form-select, .btn) { min-height: 46px; }
@@ -29,7 +34,11 @@
   justify-items: center;
   gap: 1rem;
   padding: 1.5rem .5rem;
-  background: var(--app-surface-alt);
+  border: 1px solid var(--app-border-color);
+  background:
+    radial-gradient(ellipse at center, var(--app-surface) 12%, transparent 89%),
+    radial-gradient(circle, var(--app-border-strong) .75px, transparent 1px) center / 14px 14px,
+    var(--app-primary-soft);
   border-radius: var(--app-radius-lg);
 }
 .quick-value {
@@ -47,9 +56,10 @@
   border-radius: var(--app-radius-md);
   color: inherit;
   gap: .32em;
-  font-size: min(3rem, 11cqw);
+  font-family: var(--app-code-font);
+  font-size: min(3.4rem, 11cqw);
   line-height: 1.2;
-  font-weight: 650;
+  font-weight: 700;
   letter-spacing: .055em;
   user-select: all;
   font-variant-numeric: tabular-nums;
