@@ -56,11 +56,11 @@
 
 ### API 定义（建议）
 
-- `POST /totp/teams/<id>/share/one-time/remind/`（已存在批量 remind）
+- `POST /links/<id>-remind/`（已存在批量 remind）
   - 入参：`ids[]`
   - 输出：`ok, requested, reminded, skipped_no_email`
 - 新增（可选）：
-  - `GET /totp/teams/<id>/share/one-time/risk/` 返回规则命中的 link id 列表（用于前端展示）
+  - `GET /links/<id>-risk/` 返回规则命中的 link id 列表（用于前端展示）
 
 ### 灰度发布
 

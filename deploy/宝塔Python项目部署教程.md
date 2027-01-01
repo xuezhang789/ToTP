@@ -138,7 +138,7 @@ stat -c '%a %U:%G %n' .env .env.production
 | 代理头 | 已信任同机 Nginx 覆盖的 HTTPS 协议和来源地址。只允许后端监听本机 |
 | 重置域名 | `totp.pro` |
 | Google Web 客户端 | 已配置，需在实际域名验收 |
-| 临时验证码 | 私有包已开启，入口为 `/totp/generator/`，禁止通过网址预填密钥。通用示例文件默认关闭 |
+| 临时验证码 | 私有包已开启，入口为 `/otp/`，禁止通过网址预填密钥。通用示例文件默认关闭 |
 | SMTP | 暂未配置，后续取得凭据后按第 8 节填写 |
 
 ## 5. 创建项目并等待自动安装
@@ -212,7 +212,7 @@ bash /www/wwwroot/totp-pro/deploy/initialize.sh "$TOTP_PYTHON"
 )
 ```
 
-确认静态清单包含 `css/admin-login.css`、`css/admin-totp.css`、`js/admin-verification.js` 和 `js/captcha.js`。数据库检查应只输出 `ok`。不要在缺少清单时对外开放，即便应用已监听端口，页面仍可能返回 500。无需创建默认用户。需要后台管理时，可单独执行 `totp_manage createsuperuser`。在私有 `.env.production` 中为 `DJANGO_ADMIN_PATH` 设置独立随机路径段，重启后通过 `/<路径段>/login/` 登录并完成滑动拼图。留空或未配置时生产后台关闭，旧 `/admin/` 返回 404。
+确认静态清单包含 `css/admin-login.css`、`css/admin-totp.css`、`js/admin-verification.js`、`js/admin-routes.js` 和 `js/captcha.js`。数据库检查应只输出 `ok`。不要在缺少清单时对外开放，即便应用已监听端口，页面仍可能返回 500。无需创建默认用户。需要后台管理时，可单独执行 `totp_manage createsuperuser`。在私有 `.env.production` 中为 `DJANGO_ADMIN_PATH` 设置独立随机路径段，重启后通过 `/<路径段>/login/` 登录并完成滑动拼图。留空或未配置时生产后台关闭，旧 `/admin/` 返回 404。
 
 管理员 TOTP 默认关闭。本次升级增加了后台验证设置版本记录，已绑定的设备无需换绑，升级前的后台会话需要重新登录。完成依赖更新、数据库迁移和静态文件收集后，登录后台，点击顶部「二次验证」，确认密码后扫码并输入 6 位动态码。默认只绑定，勾选「同时为我开启后台登录验证」后仅对本人开启，无需命令或重启。换绑需要原验证器动态码。如需强制全员验证，先确保全部管理员完成绑定，再设置 `ADMIN_TOTP_ENABLED=1` 并重启。未绑定账号在强制模式下无法进入后台。设备丢失时请按 README 第 7.2 节应急换绑。
 
@@ -224,7 +224,7 @@ bash /www/wwwroot/totp-pro/deploy/initialize.sh "$TOTP_PYTHON"
 ```bash
 ss -ltnp 'sport = :18080'
 curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: totp.pro' -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/
-curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: totp.pro' -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/auth/login/
+curl -sS -o /dev/null -w '%{http_code}\n' -H 'Host: totp.pro' -H 'X-Forwarded-Proto: https' http://127.0.0.1:18080/login/
 ```
 
 确认两个请求都返回 **200**。优先将监听地址限制为 `127.0.0.1`。若面板监听所有网卡，必须先隔离非本机对 18080 的访问，核对云安全组、主机防火墙及 IPv6 策略，避免绕过 Nginx 直接访问后端。
@@ -462,7 +462,7 @@ concat("https://totp.pro", http.request.uri.path)
 
 ```text
 https://totp.pro/
-https://totp.pro/totp/generator/
+https://totp.pro/otp/
 https://totp.pro/sitemap.xml
 https://totp.pro/robots.txt
 https://totp.pro/favicon.svg
@@ -495,13 +495,13 @@ PY
 (
 set -eu
 for origin in http://totp.pro http://www.totp.pro https://www.totp.pro https://totp.pro; do
-  url="$origin/auth/login/?next=%2F"
+  url="$origin/login/?next=%2F"
   curl -fsS -o /dev/null -w '%{http_code} %{redirect_url}\n' "$url"
   curl -fsSL --max-redirs 3 -o /dev/null -w '%{http_code} %{num_redirects} %{url_effective}\n' "$url"
 done
 css=$(curl -fsS https://totp.pro/ | grep -Eo '/static/css/theme\.[0-9a-f]{12}\.css' | head -1)
 test -n "$css"
-for path in / /auth/login/ /auth/signup/ /auth/password-reset/ /robots.txt /favicon.svg "$css"; do
+for path in / /login/ /signup/ /forgot/ /robots.txt /favicon.svg "$css"; do
   echo "$path"
   curl -fsS -D - -o /dev/null "https://totp.pro$path" | grep -Ei '^(HTTP/|location:|strict-transport-security:|x-content-type-options:|cache-control:|permissions-policy:|cf-cache-status:|x-frame-options:|referrer-policy:)'
 done
@@ -540,7 +540,7 @@ for host in totp.pro www.totp.pro; do
   curl -sS -o /dev/null -w '%{http_code} %{redirect_url}\n' "http://$host/"
   curl -fsS -o /dev/null -w '%{http_code}\n' "https://$host/"
 done
-for path in /totp/generator/ /auth/login/ /auth/signup/ /auth/password-reset/ /robots.txt /sitemap.xml /favicon.svg /auth/profile/ /totp/teams/ /totp/api/tokens/ /.env /.env.production /.git/config /db.sqlite3 /shared/db/db.sqlite3 /shared/.env.production /project/settings.py /manage.py; do
+for path in /otp/ /login/ /signup/ /forgot/ /robots.txt /sitemap.xml /favicon.svg /profile/ /teams/ /api/tokens/ /.env /.env.production /.git/config /db.sqlite3 /shared/db/db.sqlite3 /shared/.env.production /project/settings.py /manage.py; do
   curl -sS -o /dev/null -w "%{http_code} $path\n" "https://totp.pro$path"
 done
 curl -fsS -D - -o /dev/null https://totp.pro/ | grep -Ei 'strict-transport-security|content-security-policy|x-content-type-options'
@@ -550,8 +550,8 @@ curl -fsS -D - -o /dev/null https://totp.pro/ | grep -Ei 'strict-transport-secur
 |---|---|
 | 域名 | HTTP 跳 HTTPS，证书覆盖两个主机，HTTPS 首页正常。www 与 HTTP 一次跳到主域 HTTPS，没有循环 |
 | 首页顶栏 | 无痕窗口打开首页，顶部应有「个人空间」「团队空间」「临时验证码」。首页下方的快捷入口需要另外检查 |
-| 团队空间 | 访客点击顶栏「团队空间」进入登录页，登录后回到 `/totp/teams/`。已登录用户在手机顶栏无需展开菜单即可进入，无团队时也能创建团队或查看邀请 |
-| 临时验证码 | 未登录访问 `/totp/generator/` 返回 200。用专用测试密钥验证生成、复制、刷新和清空，确认个人与团队列表均未增加记录。密钥由本站服务端计算，请勿将密钥写入 URL 或命令行 |
+| 团队空间 | 访客点击顶栏「团队空间」进入登录页，登录后回到 `/teams/`。已登录用户在手机顶栏无需展开菜单即可进入，无团队时也能创建团队或查看邀请 |
+| 临时验证码 | 未登录访问 `/otp/` 返回 200。用专用测试密钥验证生成、复制、刷新和清空，确认个人与团队列表均未增加记录。密钥由本站服务端计算，请勿将密钥写入 URL 或命令行 |
 | 登录、注册和找回 | 页面可访问，拼图加载正常，普通账号可注册、登录及退出 |
 | 私有功能 | 未登录访问账号、团队或验证码接口被要求登录或拒绝访问 |
 | 私有文件 | 应返回 403、404 或被拦截。若任何一项能下载，立即关闭外网映射，排查根目录、静态规则及泄露范围 |

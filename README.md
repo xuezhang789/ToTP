@@ -134,9 +134,18 @@ python manage.py migrate
 python manage.py runserver
 ```
 
-浏览器访问：
-- 仪表盘：`http://127.0.0.1:8000/`
-- 登录页：`/auth/login/`
+在浏览器中打开 `http://127.0.0.1:8000/`。未登录时展示首页，登录后进入个人工作台。
+
+| 常用入口 | 地址 |
+| --- | --- |
+| 登录、注册、找回密码 | `/login/`、`/signup/`、`/forgot/` |
+| 验证码、团队空间、临时验证码 | `/codes/`、`/teams/`、`/otp/` |
+| 回收站、分享记录、备份中心 | `/trash/`、`/links/`、`/backups/` |
+| 账号设置、登录设备、通行密钥 | `/profile/`、`/devices/`、`/passkeys/` |
+
+页面、接口和管理后台最多使用两段路径。团队 3 的资产 7 使用 `/assets/3-7/`，编辑地址为 `/assets/3-7-edit/`。使用 Django 路由名生成链接，避免手工拼接路径。
+
+**升级提醒** 旧地址不再提供访问或跳转。请更新书签和外部调用方，刷新已打开的页面。仍需使用的旧分享链接和密码重置邮件请重新生成。
 
 ---
 
@@ -151,7 +160,7 @@ python manage.py runserver
 1. 在 [Google Cloud 客户端](https://console.cloud.google.com/auth/clients) 选择已有的 Web 应用客户端，或创建一个 Web 应用客户端。
 2. 在“已获授权的 JavaScript 来源”中登记实际访问来源，不带路径。开发环境可登记 `http://localhost` 和 `http://localhost:8000`，生产环境登记实际 HTTPS 域名。端口和主机名要与浏览器地址一致。
 3. 将公开客户端 ID 填入对应的 `.env.development` 或 `.env.production` 的 `GOOGLE_CLIENT_ID`，重启 Django。只需 Web 客户端 ID，无需客户端密钥。本项目使用 JavaScript 回调，无需把后端 JSON 接口登记为重定向地址。
-4. 打开 `/auth/login/`，确认 Google 按钮可用。One Tap 提示受浏览器偏好和授权状态影响，可直接点击按钮选择账号。未启用时仍可用密码登录。
+4. 打开 `/login/`，确认 Google 按钮可用。One Tap 提示受浏览器偏好和授权状态影响，可直接点击按钮选择账号。未启用时仍可用密码登录。
 
 **绑定和升级已有账号**
 
@@ -308,7 +317,7 @@ python manage.py runserver
 
 **管理后台**
 
-开发环境默认登录地址为 `/manage-local/login/`。生产环境需要后台时，运行 `python -c "import secrets; print(secrets.token_hex(16))"` 生成一次随机路径段，写入私有 `.env.production` 的 `DJANGO_ADMIN_PATH`。所有进程使用相同值。允许 1 至 128 个英文字母、数字、短横线或下划线，首尾斜杠可省略。不要使用 `admin`、`auth`、`totp`、`static` 或部署保留目录。升级时按第 8.7 节收集静态文件并重启进程，访问 `/<路径段>/login/`。旧 `/admin/` 返回 404，生产环境未配置路径时仅关闭后台。
+开发环境默认登录地址为 `/manage-local/login/`。生产环境需要后台时，运行 `python -c "import secrets; print(secrets.token_hex(16))"` 生成一次随机路径段，写入私有 `.env.production` 的 `DJANGO_ADMIN_PATH`。所有进程使用相同值。允许 1 至 128 个英文字母、数字、短横线或下划线，首尾斜杠可省略。不要使用 `admin`、`auth`、`totp`、`static`、部署保留目录或前台已使用的路径段（如 `login`、`api`、`teams`）。升级时按第 8.7 节收集静态文件并重启进程，访问 `/<路径段>/login/`。旧 `/admin/` 返回 404，生产环境未配置路径时仅关闭后台。
 
 从前台登录的管理员首次进入后台仍需验证密码并完成滑动拼图。后台拼图凭据和限流计数均与前台隔离。用户名与邮箱对应同一账号时共用失败计数，后台登录成功清零。达到失败上限后从最后一次失败起锁定一个完整窗口，期间重试不会延长锁定。密码、动态码和设置页分别统计，IP 总量按固定窗口计算，达到上限不延长 IP 窗口。超限返回 HTTP 429 和 `Retry-After`。后台限流始终使用数据库，登录结果写入认证审计。滑动拼图用于限制自动化请求，不能替代多因素认证。
 

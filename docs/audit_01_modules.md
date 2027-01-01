@@ -51,7 +51,7 @@ flowchart TB
 - **职责**
   - Django 全局配置、根路由入口、CSP Nonce 中间件与上下文注入、通用工具。
 - **对外接口**
-  - 根路由挂载：`/`（dashboard）、`/totp/*`、`/auth/*`（见 `project/urls.py`）。
+  - 首页使用 `/`（dashboard）。`accounts` 和 `totp` 保留各自的路由命名空间，由 `project/urls.py` 挂载到根目录。
   - CSP Nonce：模板变量 `csp_nonce`；响应头 `Content-Security-Policy`（按 settings 开关）。
 - **核心文件/函数**
   - `project/settings.py`：环境变量读取、缓存/静态/CSP/安全 cookie 等配置。
@@ -73,10 +73,10 @@ flowchart TB
 - **职责**
   - 登录/注册/登出、二次确认（reauth 页面与 JSON API）、Google One Tap、个人资料与密码设置/修改。
 - **对外接口（URLs）**
-  - `/auth/login/`、`/auth/signup/`、`/auth/logout/`
-  - `/auth/reauth/`（页面）、`/auth/api/reauth/`（JSON）、`/auth/api/reauth/google/`
-  - `/auth/profile/`、`/auth/password-reset/`、`/auth/api/captcha/`
-  - `/auth/api/google/one-tap/`
+  - `/login/`、`/signup/`、`/logout/`
+  - `/reauth/`（页面）、`/api/reauth/`（JSON）、`/api/reauth-google/`
+  - `/profile/`、`/forgot/`、`/api/captcha/`
+  - `/api/google/`
 - **核心类/函数**
   - 视图：`login_view`、`signup_view`、`reauth_view`、`reauth_api`、`reauth_google`、`profile_view`、`google_onetap`
   - 表单：`ProfileForm`、`PasswordUpdateForm`、`PasswordSetForm`、`password_strength_errors`
@@ -97,10 +97,10 @@ flowchart TB
 - **职责**
   - 个人/团队密钥条目管理、分组、回收站、列表页渲染与 tokens API。
 - **对外接口**
-  - 登录后，`/` 与 `/totp/list/` 共用验证码列表。默认仅显示个人验证码（`space=personal`），旧链接 `space=all` 也回到个人列表。`space=teams` 只读汇总已加入团队的验证码，`space=team:<id>` 进入指定团队。
-  - `/totp/api/tokens/`（返回当前周期 token）
-  - 条目 CRUD 与分组：`/totp/add/`、`/totp/rename/<id>/`、`/totp/delete/<id>/`、`/totp/group/*`、`/totp/update-*`
-  - 回收站：`/totp/trash/`、`/totp/restore/<id>/` 等
+  - 登录后，`/` 与 `/codes/` 共用验证码列表。默认仅显示个人验证码（`space=personal`），旧链接 `space=all` 也回到个人列表。`space=teams` 只读汇总已加入团队的验证码，`space=team:<id>` 进入指定团队。
+  - `/api/tokens/`（返回当前周期 token）
+  - 条目 CRUD 与分组：`/codes/add/`、`/codes/<id>-rename/`、`/codes/<id>-delete/`、`/groups/*`、`/codes/<id>-group/`、`/codes/<id>-asset/`
+  - 回收站：`/trash/`、`/trash/<id>-restore/` 等
 - **核心类/函数**
   - 模型：`TOTPEntry`、`Group`、`TOTPEntryAudit`
   - 视图：`list_view`、`add_entry`、`rename_entry`、`delete_entry`、`trash_view`、`restore_entry`
@@ -119,10 +119,10 @@ flowchart TB
 - **职责**
   - 团队空间、成员与角色、邀请流、成员管理（team_home）、分享与安全面板（actions panel）、团队审计（TeamAudit）。
 - **对外接口**
-  - `/totp/teams/`（团队列表）
-  - `/totp/teams/<id>/`（成员与团队管理）
-  - `/totp/teams/<id>/audit/`（团队审计） + `/export/`
-  - `/totp/teams/<id>/panel/`（拥有者和管理员按需加载分享与安全面板）
+  - `/teams/`（团队列表）
+  - `/teams/<id>/`（成员与团队管理）
+  - `/audit/<id>/`（团队审计）、`/audit/<id>-export/`（导出）
+  - `/teams/<id>-panel/`（拥有者和管理员按需加载分享与安全面板）
 - **核心类/函数**
   - 模型：`Team`、`TeamMembership`、`TeamInvitation`、`TeamAudit`
   - 视图：`teams_overview`、`team_home`、`team_actions_panel`、`team_audit`、`team_audit_export`
@@ -138,7 +138,7 @@ flowchart TB
 - **职责**
   - 资产目录与归档（将团队密钥归属到资产，明确责任与治理）。
 - **对外接口**
-  - `/totp/teams/<id>/assets/` 与 asset CRUD / options（用于导入/选择）
+  - `/assets/<id>/` 与 asset CRUD / options（用于导入/选择）
 - **核心类/函数**
   - 模型：`TeamAsset`
   - 视图：`team_assets`、`team_asset_*` 系列
@@ -150,10 +150,10 @@ flowchart TB
 - **职责**
   - 生成一次性只读访问链接、访问扣减与失效、个人/团队审计列表、批量失效/团队提醒。
 - **对外接口**
-  - 创建/失效：`/totp/share/one-time/<entry_id>/create/`、`/totp/share/one-time/<id>/invalidate/`
-  - 访问页：`/totp/link/<token>/`
-  - 审计页：`/totp/share/one-time/audit/`、`/totp/share/one-time/audit/team/<id>/`
-  - 批量：`/totp/share/one-time/batch-invalidate/`、团队 batch invalidate/remind
+  - 创建/失效：`/links/<entry_id>-new/`、`/links/<id>-stop/`
+  - 访问页：`/s/<token>/`
+  - 审计页：`/links/`、`/links/<id>/`
+  - 批量：`/links/revoke/`、`/links/<id>-revoke/`、`/links/<id>-remind/`
 - **核心类/函数**
   - 模型：`OneTimeLink`
   - 视图：`create_one_time_link`、`invalidate_one_time_link`、`one_time_view`
@@ -169,8 +169,8 @@ flowchart TB
 - **职责**
   - 批量导入、导出明文/加密/离线包、下载确认页。
 - **对外接口**
-  - `/totp/import/preview/`、`/totp/import/apply/`
-  - `/totp/export/`、`/totp/export/encrypted/`、`/totp/export/offline/`、`/totp/export/download/`
+  - `/import/preview/`、`/import/apply/`
+  - `/export/`、`/export/encrypted/`、`/export/offline/`、`/export/download/`
 - **核心类/函数**
   - 导入：`totp/importers.py`
   - 导出：`totp/views.py` export_* 系列
@@ -184,25 +184,20 @@ flowchart TB
 - **职责**
   - 对外提供一个“外部工具页/接口”用于计算 TOTP（受配置与限流影响）。
 - **对外接口**
-  - `/totp/generator/`、`/totp/api/generate/`
+  - `/otp/`、`/api/generate/`
 - **测试覆盖**
   - `totp/tests/test_external_totp.py`
 
-### 2.9 公开页面与 URL 兼容
+### 2.9 公开页面与短地址
 
-| 原路径 | 当前路径 | 旧地址处理 |
-| --- | --- | --- |
-| `/totp/external/tool/` | `/totp/generator/` | 功能开启后 301，仅保留有效的位数和周期 |
-| `/totp/external/otp/` | `/totp/api/generate/` | 原 POST 视图 |
-| `/auth/captcha/` | `/auth/api/captcha/` | 原 POST 视图 |
-| `/auth/reauth/api` | `/auth/api/reauth/` | 原 POST 视图 |
-| `/auth/reauth/google` | `/auth/api/reauth/google/` | 原 POST 视图 |
-| `/auth/google/onetap` | `/auth/api/google/one-tap/` | 原 POST 视图 |
-
+- 页面、接口和可选的管理后台最多使用两段路径。常用页面直接挂在根目录，操作所需的编号和动作放在第二段。模板和业务代码通过路由名生成地址。
+- `accounts/navigation.py` 按路由名处理登录、注册、恢复和复验后的返回地址。页面链接保留筛选和锚点。会话过期后重新登录会回到对应页面，用户可核对后重新提交。找回密码邮件不携带返回地址。
+- `totp/templatetags/totp_navigation.py` 根据当前团队和管理权限生成回收站入口。在回收站内再次点击入口时保留筛选和页码。
+- 不保留历史地址和跳转。升级后需更新书签、刷新已打开的页面，按需重新发送分享链接和密码重置邮件。
 - `/` 的访客首页和已登录工作台使用各自的收录规则。认证、团队、个人、分享和下载页面不进入站点地图。服务端继续执行认证和权限检查。
-- 快速验证关闭时新旧页面均返回 404。仅当部署显式允许历史密钥预填且链接携带密钥时，旧页面原地处理并清除浏览器地址中的密钥，不把密钥写进跳转地址。
+- 关闭临时验证码后，工具页面和生成接口均返回 404。访问 `/otp` 时，补尾斜杠只转发有效的位数和周期。若部署允许密钥预填，含密钥的请求会在原页面处理，避免把密钥写入跳转地址。
 - 规范域名、公开页说明和站点地图由 `project/seo.py` 统一维护。登录、注册和找回密码允许爬虫读取 noindex，一次性链接和重置链接限制抓取。
-- 回归检查使用 `python manage.py test project.test_seo`。
+- 回归检查使用 `python manage.py test project.test_urls project.test_seo`。
 
 ## 3. 关键业务流程（时序图）
 
@@ -218,10 +213,10 @@ sequenceDiagram
 
   U->>UI: 点击“生成一次性访问链接”
   UI->>UI: 打开 modal，填写参数
-  UI->>A: POST /auth/api/reauth/ 或 /auth/api/reauth/google/
+  UI->>A: POST /api/reauth/ 或 /api/reauth-google/
   A->>A: 校验密码/Google credential
   A-->>UI: {ok:true} + session reauth_at
-  UI->>T: POST /totp/share/one-time/<entry>/create/
+  UI->>T: POST /links/<entry>-new/
   T->>DB: 写入 OneTimeLink
   T-->>UI: {ok:true, url, expires_at, ...}
   UI-->>U: 关闭 modal + toast + 局部刷新列表
@@ -237,11 +232,11 @@ sequenceDiagram
   participant E as totp.team_audit_export
   participant DB as DB
   U->>UI: 填筛选/快捷筛选
-  UI->>V: GET /teams/<id>/audit/?...
+  UI->>V: GET /audit/<id>/?...
   V->>DB: Query TeamAudit + paginate
   V-->>UI: render records + querystring
   U->>UI: 点击导出 CSV
-  UI->>E: GET /teams/<id>/audit/export/?...
+  UI->>E: GET /audit/<id>-export/?...
   E->>DB: Query TeamAudit + stream
   E-->>U: CSV download
 ```
