@@ -1,10 +1,13 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import TestCase
+from django.test import RequestFactory, TestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
-from totp.models import Team, TeamAudit
+from totp import views
+from totp.models import Team, TeamAsset, TeamAudit, TeamMembership, TOTPEntry
 
 
 class TeamQueryPerformanceTests(TestCase):
@@ -16,6 +19,9 @@ class TeamQueryPerformanceTests(TestCase):
         cls.team = Team.objects.create(owner=cls.owner, name="Directory")
         cls.team.memberships.create(user=cls.owner, role="owner")
         cls.membership = cls.team.memberships.create(user=cls.member)
+        cls.asset = TeamAsset.objects.create(team=cls.team, name="Build", access="selected")
+        cls.entry = TOTPEntry.objects.create(user=cls.owner, team=cls.team, asset=cls.asset, name="Portal")
+        cls.edit_url = reverse("totp:team_asset_entry_edit", args=[cls.team.pk, cls.asset.pk, cls.entry.pk])
 
     def test_audit_reuses_totals_and_limits_filter_options_to_team_history(self):
         self.client.force_login(self.owner)
@@ -48,3 +54,52 @@ class TeamQueryPerformanceTests(TestCase):
         response = self.client.get(reverse("totp:team_home", args=[self.team.pk]))
         self.assertIn("email", response.context["page_obj"][0].user.get_deferred_fields())
         self.assertNotContains(response, self.owner.email)
+
+    def test_asset_sync_checks_visibility_without_materializing_entry_models(self):
+        self.client.force_login(self.member)
+        self.asset.viewers.add(self.membership)
+        TOTPEntry.objects.create(user=self.owner, team=self.team, name="Available")
+        hidden = TeamAsset.objects.create(team=self.team, name="Private", access="managers")
+        TOTPEntry.objects.create(user=self.owner, team=self.team, asset=hidden, name="Hidden")
+        personal = TOTPEntry.objects.create(user=self.owner, name="Shared")
+        personal.shared_teams.add(self.team)
+        directory = self.client.get(reverse("totp:team_assets", args=[self.team.pk]))
+        self.assertEqual(directory.context["asset_summary"]["entry_total"], 2)
+        url = reverse("totp:team_asset_detail", args=[self.team.pk, self.asset.pk])
+        page = self.client.get(url)
+        self.assertEqual(page.context["detail_summary"], {"entry_total": 1, "unassigned_total": 1})
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "asset-sync", "HTTP_X_TEAM_VIEWER": str(self.member.pk),
+            "HTTP_X_ASSET_REVISION": page.context["revision"],
+        }
+        with patch.object(TOTPEntry, "from_db", side_effect=AssertionError("不应实例化密钥对象")):
+            self.assertEqual(self.client.get(url, **headers).status_code, 204)
+        self.asset.viewers.clear()
+        self.assertEqual(self.client.get(url, **headers).status_code, 410)
+
+    def test_editor_probe_uses_only_reads_and_skips_details(self):
+        self.asset.editors.add(self.membership)
+        request = RequestFactory().get(
+            self.edit_url, HTTP_X_REQUESTED_WITH="asset-entry-access", HTTP_X_TEAM_VIEWER=str(self.member.pk),
+        )
+        request.user = self.member
+        with CaptureQueriesContext(connection) as ctx:
+            response = views.team_asset_entry_edit(request, self.team.pk, self.asset.pk, self.entry.pk)
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(len(ctx), 2)
+        self.assertTrue(all(q["sql"].startswith("SELECT") for q in ctx))
+        self.assertNotIn("secret_encrypted", ctx[1]["sql"])
+        self.assertNotIn("notes", ctx[1]["sql"])
+
+    def test_edit_and_probe_recheck_permissions_after_initial_membership_read(self):
+        self.client.force_login(self.member)
+        headers = {"HTTP_X_REQUESTED_WITH": "asset-entry-access", "HTTP_X_TEAM_VIEWER": str(self.member.pk)}
+        self.asset.editors.add(self.membership)
+        self.assertContains(self.client.get(self.edit_url), self.entry.name)
+        self.asset.editors.clear()
+        self.assertEqual(self.client.get(self.edit_url, **headers).status_code, 404)
+        stale = TeamMembership.objects.get(pk=self.membership.pk)
+        stale.role = "admin"
+        with patch("totp.views_assets._get_team_membership", return_value=stale):
+            self.assertEqual(self.client.get(self.edit_url).status_code, 404)
+            self.assertEqual(self.client.get(self.edit_url, **headers).status_code, 404)

@@ -50,6 +50,15 @@ def _display_assets(queryset):
     )
 
 
+def _asset_entries(team, viewer, visible_assets):
+    # 资产只接收团队自有密钥。以可见资产 ID 集合筛选，避免逐条重复核对同一资产的权限。
+    # 未归属条目同样要在读取时重新检查成员资格，不能仅依赖上一步取得的成员对象。
+    membership = TeamMembership.objects.filter(team=team, user=viewer, team__dissolved_at__isnull=True)
+    return TOTPEntry.objects.filter(
+        Exists(membership), Q(asset__isnull=True) | Q(asset__in=visible_assets), team=team,
+    )
+
+
 @login_required
 @never_cache
 def team_assets(request, team_id: int):
@@ -78,7 +87,7 @@ def team_assets(request, team_id: int):
     )
     for asset in page:
         asset.delete_revision = _delete_revision(asset, asset.entry_count, asset.last_change)
-    entry_summary = TOTPEntry.objects.in_team(team, viewer=request.user).filter(team=team).aggregate(
+    entry_summary = _asset_entries(team, request.user, all_assets).aggregate(
         entry_total=Count("id"),
         unassigned_entries=Count("id", filter=Q(asset__isnull=True)),
     )
@@ -158,8 +167,8 @@ def _asset_form(request, team_id, asset_id=None):
             "owners": [str(u.pk) for u in asset.owners.all()] if asset else [],
             "watchers": [str(u.pk) for u in asset.watchers.all()] if asset else [],
             "access": asset.access if asset else TeamAsset.Access.ALL,
-            "viewers": [str(m.pk) for m in asset.viewers.all()] if asset else [],
-            "editors": [str(m.pk) for m in asset.editors.all()] if asset else [],
+            "viewers": [str(pk) for pk in asset.viewers.values_list("pk", flat=True)] if asset else [],
+            "editors": [str(pk) for pk in asset.editors.values_list("pk", flat=True)] if asset else [],
         }
     else:
         form = {
@@ -184,8 +193,8 @@ def _asset_form(request, team_id, asset_id=None):
                 # 旧版本表单没有权限字段，不能隐式向全队开放已有的受限资产。
                 form["access"] = asset.access if asset else TeamAsset.Access.ALL
                 if asset:
-                    form["viewers"] = [str(m.pk) for m in asset.viewers.all()]
-                    form["editors"] = [str(m.pk) for m in asset.editors.all()]
+                    form["viewers"] = [str(pk) for pk in asset.viewers.values_list("pk", flat=True)]
+                    form["editors"] = [str(pk) for pk in asset.editors.values_list("pk", flat=True)]
             if asset and revision is not None and revision != _asset_revision(asset):
                 status = 409
             elif form["access"] not in TeamAsset.Access.values:
@@ -309,16 +318,16 @@ def team_asset_detail(request, team_id: int, asset_id: int):
             return HttpResponse(status=410)
         raise Http404
     # 同一查询读取两侧列表，避免并发分配时同一条密钥重复显示或暂时消失。
-    rows = TOTPEntry.objects.in_team(team, viewer=request.user).filter(Q(asset=asset) | Q(asset__isnull=True), team=team).only(
-        "id", "name", "asset_id", "updated_at",
-    ).order_by("name", "pk")
+    rows = list(_asset_entries(team, request.user, visible).order_by("name", "pk").values_list(
+        "id", "asset_id", "name", "updated_at", named=True,
+    ))
     entries, unassigned = [], []
     for entry in rows:
         (entries if entry.asset_id else unassigned).append(entry)
     asset.delete_revision = _delete_revision(asset, len(entries), max((e.updated_at for e in entries), default=None))
     revision = _page_revision(
         membership.pk, membership.role, team.name, asset.delete_revision, asset.delete_blocked,
-        [(e.pk, e.asset_id, e.name, e.updated_at) for e in rows],
+        [(e.id, e.asset_id, e.name, e.updated_at) for e in rows],
         [u.username for u in asset.owners.all()], [u.username for u in asset.watchers.all()],
     )
     if sync and request.headers.get("X-Asset-Revision") == revision:
@@ -346,46 +355,68 @@ def team_asset_detail(request, team_id: int, asset_id: int):
 @login_required
 @never_cache
 @require_http_methods(["GET", "POST"])
-@transaction.atomic
 def team_asset_entry_edit(request, team_id, asset_id, entry_id):
-    writing = request.method == "POST"
-    membership = _get_team_membership(request.user, team_id, for_update=writing)
+    if request.method == "POST":
+        return _update_asset_entry(request, team_id, asset_id, entry_id)
+
+    # SQLite 在进入 atomic 时即申请写锁。只读请求在取资料的同一条 SQL 中复核
+    # 成员身份、角色、资产归属和编辑授权，防止前一步读取后发生离队、降权或撤权。
+    membership = _get_team_membership(request.user, team_id)
+    entries = TOTPEntry.objects.filter(
+        pk=entry_id, team=membership.team, asset_id=asset_id, asset__team=membership.team,
+        team__dissolved_at__isnull=True, team__memberships=membership,
+        team__memberships__role=membership.role, team__memberships__user=request.user,
+    )
+    if not membership.can_manage_entries:
+        entries = entries.filter(
+            asset__editors=membership, asset__access__in=(TeamAsset.Access.ALL, TeamAsset.Access.SELECTED),
+        )
+    if request.headers.get("X-Requested-With") == "asset-entry-access":
+        if request.headers.get("X-Team-Viewer") != str(request.user.pk) or not entries.exists():
+            raise Http404
+        return HttpResponse(status=204)
+    entry = get_object_or_404(entries.select_related("asset").only(
+        "name", "updated_at", "asset__name", *DETAIL_FIELDS,
+    ))
+    details = {key: getattr(entry, key) for key in DETAIL_FIELDS}
+    return _render_asset_entry(request, membership, entry.asset, entry, entry.updated_at.isoformat(), details, 200)
+
+
+@transaction.atomic
+def _update_asset_entry(request, team_id, asset_id, entry_id):
+    membership = _get_team_membership(request.user, team_id, for_update=True)
     assets = TeamAsset.objects.visible_to(request.user).filter(team=membership.team)
-    asset = get_object_or_404(assets.select_for_update() if writing else assets, pk=asset_id)
+    asset = get_object_or_404(assets.select_for_update(), pk=asset_id)
     if not asset.can_edit_details(membership):
         raise Http404
     entries = TOTPEntry.objects.filter(team=membership.team, asset=asset).only("name", "updated_at", *DETAIL_FIELDS)
-    entry = get_object_or_404(entries.select_for_update() if writing else entries, pk=entry_id)
-    if not writing and request.headers.get("X-Requested-With") == "asset-entry-access":
-        if request.headers.get("X-Team-Viewer") != str(request.user.pk):
-            raise Http404
-        return HttpResponse(status=204)
-    status = 200
-    version = entry.updated_at.isoformat()
+    entry = get_object_or_404(entries.select_for_update(), pk=entry_id)
     details = {key: getattr(entry, key) for key in DETAIL_FIELDS}
-    if writing:
-        submitted = {key: request.POST.get(key, details[key]) for key in DETAIL_FIELDS}
-        # 旧表单即使还有字段错误，也不能在修正后带着别人的新版本号再次提交。
-        version = request.POST.get("version", "")
-        if version != entry.updated_at.isoformat():
-            status = 409
+    submitted = {key: request.POST.get(key, details[key]) for key in DETAIL_FIELDS}
+    # 旧表单即使还有字段错误，也不能在修正后带着别人的新版本号再次提交。
+    version = request.POST.get("version", "")
+    if version != entry.updated_at.isoformat():
+        status = 409
+    else:
+        try:
+            cleaned = clean_details(submitted)
+        except ValueError as error:
+            messages.error(request, str(error))
+            status = 400
         else:
-            try:
-                cleaned = clean_details(submitted)
-            except ValueError as error:
-                messages.error(request, str(error))
-                status = 400
-            else:
-                changed = [key for key in DETAIL_FIELDS if cleaned[key] != details[key]]
-                if changed:
-                    entries.filter(pk=entry.pk).update(**cleaned, updated_at=timezone.now())
-                    meta = {"asset_id": asset.pk, "entry_id": entry.pk, "fields": changed}
-                    log_entry_audit(entry, request.user, TOTPEntryAudit.Action.DETAILS_UPDATED, metadata=meta)
-                    log_team_audit(membership.team, request.user, TeamAudit.Action.DETAILS_UPDATED,
-                                   new_value=entry.name, metadata=meta)
-                messages.success(request, "账号资料已保存。")
-                return redirect("totp:team_asset_detail", team_id, asset_id)
-        details = submitted
+            changed = [key for key in DETAIL_FIELDS if cleaned[key] != details[key]]
+            if changed:
+                entries.filter(pk=entry.pk).update(**cleaned, updated_at=timezone.now())
+                meta = {"asset_id": asset.pk, "entry_id": entry.pk, "fields": changed}
+                log_entry_audit(entry, request.user, TOTPEntryAudit.Action.DETAILS_UPDATED, metadata=meta)
+                log_team_audit(membership.team, request.user, TeamAudit.Action.DETAILS_UPDATED,
+                               new_value=entry.name, metadata=meta)
+            messages.success(request, "账号资料已保存。")
+            return redirect("totp:team_asset_detail", team_id, asset_id)
+    return _render_asset_entry(request, membership, asset, entry, version, submitted, status)
+
+
+def _render_asset_entry(request, membership, asset, entry, version, details, status):
     return render(request, "totp/team_asset_entry_edit.html", {
         "team": membership.team, "membership": membership, "asset": asset, "entry": entry,
         "details": details, "version": version, "conflict": status == 409,
