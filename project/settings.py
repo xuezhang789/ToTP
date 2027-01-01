@@ -193,6 +193,9 @@ DATABASES = {
     }
 }
 
+# 仅在运行 Django 测试时使用独立的临时库。
+TEST_RUNNER = "project.testing.IsolatedSQLiteRunner"
+
 # 默认使用简体中文和上海时区。时区影响日期显示，TOTP 周期按 Unix 时间戳计算。
 LANGUAGE_CODE = "zh-hans"
 TIME_ZONE = "Asia/Shanghai"
