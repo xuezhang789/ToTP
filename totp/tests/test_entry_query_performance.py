@@ -9,6 +9,7 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
 
+from totp.entry_reads import group_choices
 from totp.models import EntryPreference, Group, Team, TeamAsset, TOTPEntry
 from totp.querysets import list_asset_choices
 from totp.views import _purge_trash_throttled
@@ -105,6 +106,62 @@ class EntryQueryTests(TestCase):
             self.assertEqual(list(page), expected[offset:offset + 10])
             self.assertEqual(list(response.context["groups"])[0].entry_count, 85)
             self.assertEqual(sum("totp_entrypreference" in q["sql"] for q in queries), 1)
+
+    def test_group_choices_rebind_both_owners_and_keep_empty_groups(self):
+        empty = Group.objects.create(user=self.user, name="A")
+        work = Group.objects.create(user=self.user, name="B")
+        other = Group.objects.create(user=self.other, name="B")
+        active = TOTPEntry.objects.create(user=self.user, name="Mail", group=work)
+        TOTPEntry.objects.create(user=self.other, name="Calendar", group=other)
+        TOTPEntry.objects.create(user=self.other, name="Wrong owner", group=work)
+
+        def check(user, expected):
+            with self.assertNumQueries(1):
+                actual = [(g.id, g.name, g.entry_count) for g in group_choices(user)]
+            self.assertEqual(actual, expected)
+
+        check(self.user, [(empty.pk, "A", 0), (work.pk, "B", 1)])
+        check(self.other, [(other.pk, "B", 1)])
+        TOTPEntry.objects.filter(pk=active.pk).update(is_deleted=True)
+        check(self.user, [(empty.pk, "A", 0), (work.pk, "B", 0)])
+        TOTPEntry.all_objects.filter(pk=active.pk).update(is_deleted=False, group=empty)
+        check(self.user, [(empty.pk, "A", 1), (work.pk, "B", 0)])
+
+    def test_group_and_name_pagination_preserve_ties_pins_and_search(self):
+        self.client.force_login(self.user)
+        group = Group.objects.create(user=self.user, name="Workspace_100%")
+        instant = timezone.now()
+        rows = TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.user, group=group if i < 60 else None, created_at=instant,
+                      name=("A" if i % 2 else "a") + str(i // 2))
+            for i in range(110)
+        ])
+        pins = [rows[0], rows[1], rows[50], rows[85]]
+        EntryPreference.objects.bulk_create([
+            EntryPreference(user=self.user, entry=row, pinned=True, favorite=True) for row in pins
+        ])
+        EntryPreference.objects.create(user=self.other, entry=rows[6], pinned=True)
+        TOTPEntry.objects.create(user=self.other, name="Hidden", group=group)
+        TOTPEntry.all_objects.create(user=self.user, name="Deleted", group=group, is_deleted=True)
+
+        def page(**params):
+            return self.client.get(reverse("totp:list"), params).context["page_obj"]
+
+        for group_id, subset in ((group.pk, rows[:60]), (0, rows[60:]), ("", rows)):
+            for sort in ("name", "new"):
+                expected = sorted(subset, key=lambda row: (
+                    row not in pins, row.name.lower() if sort == "name" else "", -row.pk,
+                ))
+                for number in (1, 2, 999):
+                    with self.subTest(group=group_id, sort=sort, page=number):
+                        result = page(group=group_id, sort=sort, page=number)
+                        self.assertEqual(result.paginator.count, len(subset))
+                        start = (result.number - 1) * 10
+                        self.assertEqual(list(result), expected[start:start + 10])
+        self.assertEqual(page(q="SPACE_100%").paginator.count, 60)
+        self.assertEqual(page(q="SPACE_100%", favorites="1").paginator.count, 3)
+        self.assertEqual(page(q="SPACE_100%", group=0).paginator.count, 0)
+        self.assertEqual(page(group=group.pk + 99).paginator.count, 0)
 
     def test_refresh_scope_matches_list_and_rechecks_grants(self):
         selected = TeamAsset.objects.create(team=self.team, name="Restricted", access="selected")

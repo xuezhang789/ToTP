@@ -318,13 +318,13 @@ def list_view(request):
 
     ordered, sort_mode, favorites = personal_order(request, entry_qs)
     number = request.GET.get("page")
-    if space == "personal" and q and not favorites and sort_mode == "new":
-        # 模糊搜索只执行一次匹配。窗口中不传输备注等详情，限制排序所用的临时空间。
+    if space == "personal" and (q or favorites) and sort_mode == "new":
+        # 搜索和收藏先对编号分页，再复查当前页。窗口排序不携带备注等详情。
         page_obj = team_page(ordered, number, per_page=10, load_details=lambda ids: ordered.filter(pk__in=ids))
     elif space == "personal":
         page_obj = personal_page(
             entry_qs, ordered, number, user=request.user, favorites=favorites, per_page=10,
-            newest=sort_mode == "new" and not q and not group_id,
+            candidate_order=sort_mode if not q else None, grouped=bool(group_id),
         )
     elif q or asset_id or favorites:
         page_obj = team_page(ordered, number, per_page=10)

@@ -3,11 +3,12 @@ from typing import NamedTuple
 
 from django.core.paginator import Page, Paginator
 from django.db import connection
-from django.db.models import Count, Exists, FilteredRelation, OuterRef, Q, Window
+from django.db.models import Count, Exists, OuterRef, Q, Window
 
 from .details import DETAIL_FIELDS
-from .entry_reads import asset_rows, team_entries
+from .entry_reads import asset_rows, group_choices, team_entries
 from .models import EntryPreference, Group, OneTimeLink, Team, TOTPEntry
+from .preferences import SORTS
 
 
 class _AssetOption(NamedTuple):
@@ -63,17 +64,25 @@ def team_page(queryset, number, *, per_page, load_details=None):
     return Page(rows, page, paginator)
 
 
-def personal_page(entries, ordered, number, *, user, favorites, newest, per_page):
-    """个人列表按原筛选统计。默认排序的前几页只需对最新条目和置顶项排序。"""
+def personal_page(entries, ordered, number, *, user, favorites, candidate_order, grouped, per_page):
+    """按原筛选统计。按时间或名称排序时，先取当前页所需的候选编号。"""
     paginator = Paginator(ordered, per_page)
-    if not favorites:
+    if grouped and not favorites:
+        # 已指定唯一分组（含未分组），按该键聚合让 SQLite 利用分组索引，
+        # 避免沿时间索引逐条读取用户的全部账号。仍需检查个人空间、归属和软删除。
+        counts = (
+            entries.order_by().values("group_id")
+            .annotate(n=Count("*")).values_list("n", flat=True)
+        )
+        paginator.count = next(iter(counts), 0)
+    elif not favorites:
         paginator.count = entries.count()
     page = paginator.get_page(number)
-    if not newest or favorites or paginator.count <= per_page:
+    if candidate_order not in ("new", "name") or favorites or paginator.count <= per_page:
         return page
     end = page.number * per_page
     pinned = EntryPreference.objects.filter(user=user, pinned=True).values("entry_id")
-    if end > 500:
+    if end > 500 and candidate_order == "new":
         # 从列表末尾反向计数时，未置顶条目按创建时间、主键升序排在最前面。
         # 所以深页通常只需反向扫描索引、跳过置顶项，再按当前页的几个 ID 取详情。
         # 若页面跨入置顶区，保留原始分页查询来处理任意数量的置顶。
@@ -83,12 +92,14 @@ def personal_page(entries, ordered, number, *, user, favorites, newest, per_page
         rows = list(ordered.filter(pk__in=oldest.values("pk")[skip:skip + take]))
         if len(rows) == take:
             page.object_list = rows
-    elif end * 2 < paginator.count:
+    elif end <= 500 and end * 2 < paginator.count:
         # 第 N 位之后的非置顶项不可能因前面的条目被置顶而前移。按创建时间、主键
-        # 取前 N 个候选，并入全部置顶 ID，外层仍按原账号、可见性和偏好过滤排序。
+        # 或名称取前 N 个候选，并入全部置顶 ID，外层仍按原账号、可见性和偏好过滤排序。
         # SQLite 的 UNION 分支不能直接带 LIMIT，用嵌套的 IN 保留索引截取。
-        recent = entries.values("pk")[:end]
-        candidates = pinned.union(TOTPEntry.objects.filter(pk__in=recent).values("pk"), all=True)
+        if candidate_order == "name":
+            entries = entries.order_by(*SORTS["name"], "-created_at", "-pk")
+        leading = entries.values("pk")[:end]
+        candidates = pinned.union(TOTPEntry.objects.filter(pk__in=leading).values("pk"), all=True)
         page.object_list = ordered.filter(pk__in=candidates)[end - per_page:end]
     return page
 
@@ -115,15 +126,7 @@ def entries_queryset_for_list(
         elif asset_id:
             entry_qs = entry_qs.filter(asset_id=asset_id)
     else:
-        groups = (
-            Group.objects.filter(user=user)
-            .only("pk", "name")
-            .annotate(live_entries=FilteredRelation(
-                "entries", condition=Q(entries__user=user, entries__is_deleted=False),
-            ))
-            .annotate(entry_count=Count("live_entries"))
-            .order_by("name")
-        )
+        groups = group_choices(user)
         entry_qs = TOTPEntry.objects.filter(user=user, team__isnull=True).select_related("group").only(
             *details, "name", "updated_at", "team_id", "group__name",
         )
@@ -138,7 +141,9 @@ def entries_queryset_for_list(
         detail_match = Q(service__icontains=q) | Q(account__icontains=q) | Q(tags__icontains=q)
         match |= detail_match if space == "personal" else Q(team__isnull=False) & detail_match
         if space == "personal":
-            match |= Q(group__name__icontains=q)
+            # 仅搜索本人分组一次，避免对每个候选账号重复关联和匹配分组名。
+            matching_groups = Group.objects.filter(user=user, name__icontains=q).values("pk")
+            match |= Q(group_id__in=matching_groups)
         else:
             match |= Q(asset__name__icontains=q)
             if space == "teams":

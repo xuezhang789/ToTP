@@ -5,10 +5,11 @@ from functools import lru_cache
 from typing import NamedTuple
 
 from django.db import connection
-from django.db.models import Aggregate, BigIntegerField, Func, JSONField
+from django.db.models import Aggregate, BigIntegerField, Count, Func, JSONField, OuterRef, Subquery
 from django.db.models.expressions import RawSQL
+from django.db.models.functions import Coalesce
 
-from .models import TeamAsset, TOTPEntry
+from .models import Group, TeamAsset, TOTPEntry
 
 # 列表每页十条。大批量请求仍交给 ORM 迭代，避免缓存任意长度的 IN 语句。
 _PAGE_SIZE = 10
@@ -26,6 +27,34 @@ def _param(index):
 def _bind(plan, *values):
     sql, params = plan
     return sql, tuple(values[p.index] if isinstance(p, _Slot) else p for p in params)
+
+
+def _groups_with_counts(user):
+    # 在同一条 SQL 内按分组走覆盖索引计数，避免全量关联后再分组排序。
+    counts = (
+        TOTPEntry.objects.filter(user=user, group_id=OuterRef("pk"))
+        .values("group_id")
+        .annotate(n=Count("*"))
+        .values("n")
+    )
+    return (
+        Group.objects.filter(user=user)
+        .only("pk", "name")
+        .annotate(entry_count=Coalesce(Subquery(counts), 0))
+        .order_by("name")
+    )
+
+
+@lru_cache(maxsize=1)
+def _group_sql():
+    return _groups_with_counts(_param(0)).query.sql_with_params()
+
+
+def group_choices(user):
+    if connection.vendor != "sqlite":
+        return _groups_with_counts(user)
+    # 外层分组与内层计数均绑定本次请求的用户。每次执行新查询，保留空分组。
+    return Group.objects.raw(*_bind(_group_sql(), user.pk))
 
 
 @lru_cache(maxsize=1)
