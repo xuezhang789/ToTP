@@ -59,6 +59,7 @@ def store_import_preview(
     entries: list[dict],
     membership_id: int | None = None,
     asset_name: str = "",
+    asset_version: str = "",
 ):
     bucket, changed = _load_bucket(request.session)
     if changed:
@@ -71,6 +72,7 @@ def store_import_preview(
         "target_label": target_label,
         "asset_id": str(asset_id or ""),
         "asset_name": asset_name,
+        "asset_version": asset_version,
         "membership_id": membership_id,
         "encrypted_entries": encrypt_str(json.dumps(entries, ensure_ascii=False)),
         "created_at": int(timezone.now().timestamp()),

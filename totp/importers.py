@@ -6,10 +6,14 @@ import csv
 import io
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import List
 
+from django.conf import settings
+from django.views.decorators.debug import sensitive_variables
+
 from .backup import decrypt_backup
+from .details import DETAIL_FIELDS, clean_details
 from .utils import normalize_google_secret, parse_otpauth
 
 
@@ -21,6 +25,7 @@ class ParsedEntry:
     secret: str
     group: str
     source: str
+    details: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -58,21 +63,28 @@ def parse_manual_text(text: str, *, source="手动粘贴") -> ParseResult:
     return ParseResult(entries, warnings, [])
 
 
-def parse_import_payload(*, manual_text=None, uploaded_file=None, passphrase="") -> ParseResult:
-    if manual_text:
-        return parse_manual_text(manual_text)
+def _read_upload(uploaded_file):
     if not uploaded_file:
-        return ParseResult([], [], ["未提供可解析的内容"])
+        raise ValueError("未提供可解析的内容")
 
     raw_bytes = uploaded_file.read(MAX_UPLOAD_BYTES + 1)
     if not raw_bytes:
-        return ParseResult([], [], ["上传文件为空"])
+        raise ValueError("上传文件为空")
     if len(raw_bytes) > MAX_UPLOAD_BYTES:
-        return ParseResult([], [], ["上传文件过大，请使用 2 MB 以内的文件"])
+        raise ValueError("上传文件过大，请使用 2 MB 以内的文件")
     try:
-        text = raw_bytes.decode("utf-8-sig")
-    except UnicodeError:
-        return ParseResult([], [], ["文件编码无效，请使用 UTF-8"])
+        return raw_bytes.decode("utf-8-sig")
+    except UnicodeError as exc:
+        raise ValueError("文件编码无效，请使用 UTF-8") from exc
+
+
+def parse_import_payload(*, manual_text=None, uploaded_file=None, passphrase="") -> ParseResult:
+    if manual_text:
+        return parse_manual_text(manual_text)
+    try:
+        text = _read_upload(uploaded_file)
+    except ValueError as exc:
+        return ParseResult([], [], [str(exc)])
     if text.lstrip().startswith(("{", "[")):
         return parse_authy_json(text, passphrase=passphrase)
     if (getattr(uploaded_file, "name", "") or "").lower().endswith(".txt") or text.lstrip().lower().startswith("otpauth://"):
@@ -137,6 +149,73 @@ def parse_bitwarden_csv(reader: csv.DictReader) -> ParseResult:
     return ParseResult(entries=entries, warnings=warnings, errors=errors)
 
 
+@sensitive_variables()
+def _structured_entries(plaintext):
+    try:
+        data = json.loads(plaintext)
+        if not isinstance(data, dict) or data.get("version") != 2 or not isinstance(data.get("entries"), list):
+            raise ValueError
+        entries, warnings, seen = [], [], set()
+        for idx, row in enumerate(data["entries"], 1):
+            if not isinstance(row, dict) or set(row) != {"name", "group", "secret", "details"}:
+                raise ValueError
+            details = row["details"]
+            if not isinstance(details, dict) or not details.keys() <= set(DETAIL_FIELDS):
+                raise ValueError
+            _append_entry(entries, warnings, row["name"], row["secret"], row["group"], BACKUP_SOURCE, seen, idx)
+            if warnings:
+                raise ValueError
+            cleaned = clean_details(details)
+            if any(re.search(r"[\ud800-\udfff]", value) for value in cleaned.values()):
+                raise ValueError
+            entries[-1].details = {k: v for k, v in cleaned.items() if v}
+        return ParseResult(entries, [], [])
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("备份中的账号或详情格式无效，请核对原始备份。") from exc
+
+
+@sensitive_variables()
+def parse_backup_rows(plaintext, version):
+    """导出前和恢复时共用同一套格式、重复项和字段检查。"""
+    if version == 2:
+        result = _structured_entries(plaintext)
+    else:
+        result = parse_manual_text(plaintext, source=BACKUP_SOURCE)
+    if result.errors or result.warnings or not result.entries:
+        raise ValueError("备份中有格式无效或重复的条目，未导入。请核对原始备份。")
+    return result
+
+
+@sensitive_variables()
+def _parse_backup(payload, passphrase):
+    plaintext = decrypt_backup(payload, passphrase)
+    result = parse_backup_rows(plaintext, payload["version"])
+    meta = payload.get("meta", {})
+    if not isinstance(meta, dict) or ("count" in meta and meta["count"] != len(result.entries)):
+        raise ValueError("备份条目数不一致，请核对原始备份后重试。")
+    if meta.get("skipped_unavailable"):
+        result.warnings.append("导出时有部分密钥不可用，备份未包含这些密钥")
+    return result
+
+
+@sensitive_variables()
+def validate_backup(uploaded_file, passphrase):
+    """只读演练恢复。使用与导入预览相同的校验，不返回明细或创建预览。"""
+    text = _read_upload(uploaded_file)
+    try:
+        payload = json.loads(text)
+    except (ValueError, RecursionError) as exc:
+        raise ValueError("请上传本站加密 JSON 备份。") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("请上传本站加密 JSON 备份。")
+    result = _parse_backup(payload, passphrase)
+    count = len(result.entries)
+    limit = int(getattr(settings, "EXPORT_ENCRYPTED_MAX_ENTRIES", 2000) or 2000)
+    if limit > 0 and count > limit:
+        raise ValueError(f"备份超过单次恢复上限 {limit} 条。")
+    return {"version": payload["version"], "count": count, "warnings": result.warnings}
+
+
 def parse_authy_json(data: str, *, passphrase="") -> ParseResult:
     entries: list[ParsedEntry] = []
     warnings: list[str] = []
@@ -150,18 +229,9 @@ def parse_authy_json(data: str, *, passphrase="") -> ParseResult:
 
     if isinstance(payload, dict) and ("cipher" in payload or "kdf" in payload):
         try:
-            plaintext = decrypt_backup(payload, passphrase)
+            return _parse_backup(payload, passphrase)
         except ValueError as exc:
             return ParseResult([], [], [str(exc)])
-        result = parse_manual_text(plaintext, source=BACKUP_SOURCE)
-        if result.warnings:
-            return ParseResult([], [], ["备份中有格式无效或重复的条目，未导入。请核对原始备份。"])
-        meta = payload.get("meta")
-        if isinstance(meta, dict) and "count" in meta and meta["count"] != len(result.entries):
-            return ParseResult([], [], ["备份条目数不一致，请核对原始备份后重试。"])
-        if isinstance(meta, dict) and meta.get("skipped_unavailable"):
-            result.warnings.append("导出时有部分密钥不可用，备份未包含这些密钥")
-        return result
 
     if isinstance(payload, dict):
         candidates = payload.get("tokens") or payload.get("accounts") or []

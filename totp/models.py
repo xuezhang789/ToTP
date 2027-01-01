@@ -630,3 +630,21 @@ class EntryPreference(models.Model):
 class SortPreference(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE)
     mode = models.CharField(max_length=8, default="new")
+
+
+class BackupReceipt(models.Model):
+    """记录个人加密备份的状态，不保留文件、账号内容或口令。"""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="backup_receipts")
+    generated_at = models.DateTimeField(default=timezone.now)
+    version = models.PositiveSmallIntegerField()
+    count = models.PositiveIntegerField()
+    skipped = models.PositiveIntegerField()
+    digest = models.CharField(max_length=64)
+    snapshot = models.JSONField(default=dict)
+    saved_at = models.DateTimeField(null=True)
+    verified_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [models.Index(fields=["user", "-id"])]

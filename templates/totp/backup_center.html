@@ -1,0 +1,135 @@
+{% extends 'accounts/_settings_page.html' %}
+{% load static %}
+{% block title %}备份与恢复中心{% endblock %}
+{% block section_styles %}<link rel="stylesheet" href="{% static 'css/backup-center.css' %}">{% endblock %}
+{% block settings %}
+{% include 'accounts/_settings_header.html' with title='备份与恢复中心' %}
+<div class="settings-grid">
+    <div class="settings-column">
+        <section class="account-panel backup-overview" aria-labelledby="backupTitle">
+            <div class="account-header">
+                <h2 id="backupTitle"><i class="bi bi-cloud-check" aria-hidden="true"></i>个人密钥 <span class="account-count">{{ total }}</span></h2>
+                <a href="{% url 'totp:list' %}?space=personal">返回个人空间<i class="bi bi-arrow-right" aria-hidden="true"></i></a>
+            </div>
+            {% if latest %}
+            <p class="settings-note">自上次备份以来的变化 · {{ latest.generated_at|date:"Y-m-d H:i" }}</p>
+            <dl class="account-totals">
+                <div><dt>未收录</dt><dd>{{ new_count }}</dd></div>
+                <div><dt>已修改</dt><dd>{{ changed_count }}</dd></div>
+                <div><dt>已移出</dt><dd>{{ removed_count }}</dd></div>
+            </dl>
+            {% if latest.skipped %}<p class="alert alert-warning">最近导出时有 {{ latest.skipped }} 条无法读取，文件不完整。</p>{% endif %}
+            {% endif %}
+            {% if due %}
+            <p class="settings-note backup-reminder"><i class="bi bi-bell" aria-hidden="true"></i>近 30 天没有备份生成记录，建议生成并验证一份新的加密备份。</p>
+            {% endif %}
+            <p class="settings-note">加密 JSON 文件包含个人密钥、分组和账号详情，不含团队数据、个人排序和分享授权。请将文件与口令分开保管。</p>
+            <div class="settings-actions">
+                <a class="btn btn-primary" href="{% url 'totp:list' %}?space=personal&amp;modal=export_encrypted"><i class="bi bi-download" aria-hidden="true"></i>创建加密备份</a>
+                <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=personal&amp;modal=import"><i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>预览并恢复</a>
+                <a class="btn btn-outline-secondary backup-history-link" href="#backupHistory">备份记录</a>
+            </div>
+        </section>
+
+        <section id="verification" class="account-panel" aria-labelledby="verificationTitle">
+            <h2 id="verificationTitle"><i class="bi bi-file-earmark-check" aria-hidden="true"></i>验证备份文件</h2>
+            <p class="settings-note" id="verifyHelp">上传本站生成的加密 JSON，服务器会核对口令、格式和条目。验证不会覆盖数据，也不会保留文件或口令。</p>
+            {% if error %}<p role="alert" class="alert alert-danger">{{ error }}</p>{% endif %}
+            {% if verified %}
+                <p role="status" class="alert alert-success">验证通过 · v{{ verified.version }} · 可读取 {{ verified.count }} 条个人密钥。<br>
+                    {% if not verified.receipt %}未匹配本账号的生成记录，已有备份的验证状态未变。
+                    {% elif verified.receipt == latest.pk %}匹配最近一次备份，已更新验证时间。
+                    {% else %}匹配历史备份，仅更新该文件的验证时间。{% endif %}
+                </p>
+                {% for note in verified.warnings %}<p class="alert alert-warning">{{ note }}</p>{% endfor %}
+            {% endif %}
+            {% if recent %}
+            <form class="auth-form-stack" method="post" action="{% url 'totp:backup_center' %}#verification" enctype="multipart/form-data" id="verifyBackup">
+                {% csrf_token %}
+                <div class="auth-field-wrap">
+                    <label class="form-label" for="backupFile">加密文件</label>
+                    <div class="backup-picker">
+                        <input id="backupFile" class="form-control" type="file" name="file" accept=".json" required aria-describedby="verifyHelp">
+                        <div class="backup-file-label" aria-hidden="true" hidden>
+                            <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
+                            <span>选择加密 JSON 文件</span>
+                            <strong>浏览</strong>
+                        </div>
+                    </div>
+                </div>
+                {% include 'totp/_backup_password.html' with field_id='backupPassphrase' label='备份口令' name='passphrase' only %}
+                <button class="btn btn-primary" type="submit" data-loading-label="验证中…">只验证，不导入</button>
+            </form>
+            <script nonce="{{ csp_nonce }}">
+                (() => {
+                    const input = document.getElementById('backupFile');
+                    const label = input.nextElementSibling;
+                    const name = label.querySelector('span');
+                    const hint = name.textContent;
+                    function showFilename() {
+                        name.textContent = input.files[0]?.name || hint;
+                    }
+                    input.addEventListener('change', showFilename);
+                    window.addEventListener('pageshow', showFilename);
+                    label.hidden = false;
+                })();
+            </script>
+            {% else %}
+            <div class="settings-divider">
+                <h2><i class="bi bi-file-earmark-lock" aria-hidden="true"></i>加密离线包</h2>
+                <p class="settings-note mt-2">下载独立的 HTML 文件，用口令离线查看个人验证码。恢复数据请使用加密 JSON 备份。</p>
+            </div>
+            <div class="settings-actions">
+                <a class="btn btn-outline-primary" href="{% url 'accounts:reauth' %}?next={{ request.path|urlencode }}%23verification"><i class="bi bi-lock" aria-hidden="true"></i>确认身份后继续</a>
+            </div>
+            {% endif %}
+        </section>
+        {% if recent %}
+        <section class="account-panel" aria-labelledby="offlineTitle">
+            <h2 id="offlineTitle"><i class="bi bi-file-earmark-lock" aria-hidden="true"></i>加密离线包</h2>
+            {% include 'totp/_encrypted_offline_form.html' %}
+        </section>
+        {% endif %}
+    </div>
+
+    <section class="account-panel" id="backupHistory" aria-labelledby="receiptTitle">
+        <div class="account-header">
+            <h2 id="receiptTitle"><i class="bi bi-clock-history" aria-hidden="true"></i>备份记录</h2>
+            <span class="settings-note">最近 10 次</span>
+        </div>
+        <p class="settings-note">生成记录不代表下载成功。保存文件后可手动确认，上传原文件验证后会显示验证时间。</p>
+        {% if receipts %}
+        <ul class="settings-list">
+            {% for item in receipts %}
+            <li class="settings-row receipt-row">
+                <div>
+                    <div class="settings-inline">
+                        <strong><time datetime="{{ item.generated_at|date:'c' }}">{{ item.generated_at|date:"Y-m-d H:i" }}</time></strong>
+                        {% if item.verified_at %}<span class="account-state is-on">已验证</span>
+                        {% else %}<span class="account-state">尚未验证</span>{% endif %}
+                    </div>
+                    <small>v{{ item.version }} · {{ item.count }} 条{% if item.skipped %} · <span class="receipt-skipped">跳过 {{ item.skipped }} 条</span>{% endif %}</small>
+                    {% if item.verified_at %}<small>验证于 {{ item.verified_at|date:"Y-m-d H:i" }}</small>{% endif %}
+                </div>
+                {% if item.saved_at %}
+                <span class="receipt-saved"><i class="bi bi-check2" aria-hidden="true"></i>已确认保存</span>
+                {% else %}
+                <form method="post" action="{% url 'totp:backup_center' %}#backupHistory">
+                    {% csrf_token %}
+                    <input type="hidden" name="receipt" value="{{ item.pk }}">
+                    <button class="btn btn-outline-primary" name="action" value="saved" aria-label="我已保存 {{ item.generated_at|date:'Y-m-d H:i' }} 的备份">我已保存</button>
+                </form>
+                {% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% else %}
+        <div class="settings-empty">
+            <i class="bi bi-archive" aria-hidden="true"></i>
+            <strong>暂无记录</strong>
+            升级前的加密备份文件也可以在此验证。
+        </div>
+        {% endif %}
+    </section>
+</div>
+{% endblock %}

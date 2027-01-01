@@ -1,13 +1,16 @@
-"""个人备份 v1。恢复只接受导出器使用的固定参数。"""
+"""个人备份。v1 兼容原文本，v2 在同一密文内保存完整账号信息。"""
 
 import base64
 import csv
 import io
+import json
 import os
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
+
+from .details import DETAIL_FIELDS
 
 ITERATIONS = 200_000
 
@@ -19,6 +22,19 @@ def export_row(secret, entry):
     buffer = io.StringIO(newline="")
     csv.writer(buffer, delimiter="|").writerow(fields)
     return buffer.getvalue().removesuffix("\r\n") + "\n"
+
+
+def serialize_backup(entries):
+    if not any(getattr(entry, key) for entry, _ in entries for key in DETAIL_FIELDS):
+        return 1, "".join(export_row(secret, entry) for entry, secret in entries).encode()
+    rows = [
+        {
+            "name": entry.name, "secret": secret, "group": entry.group.name if entry.group_id else "",
+            "details": {key: getattr(entry, key) for key in DETAIL_FIELDS if getattr(entry, key)},
+        }
+        for entry, secret in entries
+    ]
+    return 2, json.dumps({"version": 2, "entries": rows}, ensure_ascii=False, separators=(",", ":")).encode()
 
 
 def _cipher(password, salt):
@@ -43,7 +59,7 @@ def decrypt_backup(payload: dict, password: str) -> str:
     try:
         kdf, cipher = payload["kdf"], payload["cipher"]
         if (
-            payload["version"] != 1
+            type(payload["version"]) is not int or payload["version"] not in (1, 2)
             or kdf["name"] != "pbkdf2-sha256"
             or kdf["iterations"] != ITERATIONS
             or cipher["name"] != "fernet"

@@ -4,7 +4,10 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow, nosnippet">
-    <title>离线验证码包 · totp.pro</title>
+    {% if encrypted %}
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'nonce-{{ csp_nonce }}'; base-uri 'none'; form-action 'none'">
+    {% endif %}
+    <title>{% if encrypted %}加密{% endif %}离线验证码包 · totp.pro</title>
     {% include '_favicon.html' only %}
     <style>
       :root {
@@ -130,6 +133,21 @@
         flex-wrap: wrap;
         gap: 0.75rem;
       }
+      [hidden] { display: none !important; }
+      #unlockForm { max-width: 28rem; margin-top: 1.2rem; }
+      #unlockForm input {
+        display: block;
+        width: 100%;
+        margin: .5rem 0 1rem;
+        padding: .75rem;
+        color: inherit;
+        font: inherit;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface-muted);
+      }
+      #unlockStatus { color: var(--danger); }
+      #unlockStatus:empty { margin: 0; }
 
       .btn {
         border: 1px solid transparent;
@@ -408,20 +426,31 @@
 <div class="offline-container">
     <div class="card">
         <div class="card-body">
+            {% if encrypted %}
+            <h1 class="summary-title">加密离线验证码包</h1>
+            <p class="summary-meta">{{ generated_at|date:"Y-m-d H:i" }} 导出。口令仅在本地使用，解锁 5 分钟后自动锁定。</p>
+            <form id="unlockForm" autocomplete="off">
+                <label for="unlockPassword">离线包口令</label>
+                <input id="unlockPassword" type="password" required maxlength="256" autocomplete="off" aria-describedby="unlockStatus">
+                <button id="unlockButton" type="submit" class="btn btn-primary">解锁验证码</button>
+                <p id="unlockStatus" role="alert"></p>
+            </form>
+            {% else %}
             <h1 class="summary-title">离线验证码包</h1>
             <p class="summary-meta">{{ owner.username }} · {{ generated_at|date:"Y-m-d H:i" }} 导出。文件含明文密钥，请妥善保管。</p>
+            {% endif %}
             {% if skipped_unavailable %}
             <div class="alert alert-warning" role="alert">
-                已跳过 {{ skipped_unavailable }} 条无法解密的密钥，离线包仅包含其余可用条目。
+                已跳过 {{ skipped_unavailable }} 条无法解密的密钥或格式无效的条目，离线包仅包含其余可用条目。
             </div>
             {% endif %}
-            <ul class="meta-list">
+            <ul class="meta-list" {% if encrypted %}data-unlocked hidden{% endif %}>
                 <li>共 {{ entry_count }} 条</li>
                 <li>刷新周期 30 秒</li>
             </ul>
-            <div class="action-group" style="margin-top:1.2rem;">
+            <div class="action-group" style="margin-top:1.2rem;" {% if encrypted %}data-unlocked hidden{% endif %}>
                 <button class="btn btn-primary" id="manualRefresh" type="button">手动刷新</button>
-                <button class="btn btn-danger" id="destroyBtn" type="button">清空本页</button>
+                <button class="btn btn-danger" id="destroyBtn" type="button">{% if encrypted %}立即锁定{% else %}清空本页{% endif %}</button>
             </div>
         </div>
     </div>
@@ -430,7 +459,7 @@
         浏览器不支持所需的加密接口，无法生成验证码。请使用 Chrome、Edge、Firefox 或 Safari 最新版本。
     </div>
 
-    <div class="card">
+    <div class="card" {% if encrypted %}data-unlocked hidden{% endif %}>
         <div class="card-header">
             <strong>离线验证码列表</strong>
             <span class="entry-sub">按设备时间自动刷新</span>
@@ -450,7 +479,7 @@
                     <tbody id="entryTbody"></tbody>
                 </table>
             </div>
-            <p class="entry-sub" style="margin-top:1rem;">清空本页不会删除磁盘上的离线文件。使用后请自行删除文件。</p>
+            <p class="entry-sub" style="margin-top:1rem;">{% if encrypted %}使用后请锁定本页。请勿分享文件和口令。{% else %}清空本页不会删除磁盘上的离线文件。使用后请自行删除文件。{% endif %}</p>
         </div>
     </div>
 
@@ -460,7 +489,8 @@
 <script nonce="{{ csp_nonce }}">
 (function(){
   const entriesData = document.getElementById('entries-data');
-  const RAW_ENTRIES = JSON.parse(entriesData.textContent || '[]');
+  const unlockForm = document.getElementById('unlockForm');
+  const payload = JSON.parse(entriesData.textContent);
   entriesData.remove();
   const supportsCrypto = !!(window.crypto && crypto.subtle && crypto.subtle.importKey);
   const unsupportedEl = document.getElementById('unsupported');
@@ -469,7 +499,8 @@
   const manualRefresh = document.getElementById('manualRefresh');
 
   if (!supportsCrypto) {
-    RAW_ENTRIES.length = 0;
+    if (unlockForm) unlockForm.hidden = true;
+    else payload.length = 0;
     manualRefresh.disabled = true;
     destroyBtn.disabled = true;
     if (unsupportedEl) {
@@ -583,9 +614,10 @@
     return tr;
   }
 
-  let destroyed = false;
+  let destroyed = !!unlockForm;
+  let unlockExpires = 0;
   const rendered = [];
-  RAW_ENTRIES.forEach((entry) => {
+  function prepareRow(entry) {
     const secretBytes = decodeBase32(entry.secret);
     entry.secret = "";
     const row = createRow(entry);
@@ -642,20 +674,14 @@
       });
     });
     rendered.push(row);
-  });
+  }
 
-  if (tbody) {
-    if (rendered.length === 0) {
-      const emptyTr = document.createElement('tr');
-      const emptyTd = document.createElement('td');
-      emptyTd.colSpan = 5;
-      emptyTd.className = 'entry-sub';
-      emptyTd.textContent = '暂无可用密钥。';
-      emptyTr.appendChild(emptyTd);
-      tbody.replaceChildren(emptyTr);
-    } else {
-      rendered.forEach((row) => tbody.appendChild(row));
-    }
+  function showEntries(entries) {
+    entries.forEach(prepareRow);
+    entries.length = 0;
+    tbody.replaceChildren(...rendered);
+    destroyed = false;
+    refreshAll();
   }
 
   function wipeRow(row) {
@@ -682,6 +708,10 @@
   function refreshAll() {
     clearTimeout(refreshTimer);
     if (destroyed) return;
+    if (unlockForm && Date.now() >= unlockExpires) {
+      lock();
+      return;
+    }
     const version = ++generation;
     const epochSeconds = Math.floor(Date.now() / 1000);
     rendered.forEach(async ({ _data: data }) => {
@@ -712,10 +742,75 @@
     if (!document.hidden) refreshTimer = setTimeout(refreshAll, 1000 - Date.now() % 1000);
   }
 
-  refreshAll();
   document.addEventListener('visibilitychange', refreshAll);
   window.addEventListener('pageshow', refreshAll);
   manualRefresh?.addEventListener('click', refreshAll);
+
+  function clearEntries() {
+    destroyed = true;
+    ++generation;
+    clearTimeout(refreshTimer);
+    rendered.forEach(wipeRow);
+    rendered.length = 0;
+    tbody.replaceChildren();
+  }
+
+  {% if encrypted %}
+  const password = document.getElementById('unlockPassword');
+  const status = document.getElementById('unlockStatus');
+  const button = document.getElementById('unlockButton');
+  const unlocked = document.querySelectorAll('[data-unlocked]');
+  let lockTimer;
+
+  function lock() {
+    clearTimeout(lockTimer);
+    clearEntries();
+    unlocked.forEach(el => el.hidden = true);
+    unlockForm.hidden = false;
+    password.value = '';
+    status.textContent = '';
+  }
+
+  const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  unlockForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (button.disabled || !destroyed) return;
+    const attempt = ++generation;
+    button.disabled = true;
+    status.textContent = '';
+    const phrase = new TextEncoder().encode(password.value);
+    password.value = '';
+    let plaintext;
+    try {
+      const keyMaterial = await crypto.subtle.importKey('raw', phrase, 'PBKDF2', false, ['deriveKey']);
+      const key = await crypto.subtle.deriveKey(
+        { name: 'PBKDF2', salt: bytes(payload.salt), iterations: payload.iterations, hash: 'SHA-256' },
+        keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['decrypt']
+      );
+      plaintext = new Uint8Array(await crypto.subtle.decrypt(
+        { name: 'AES-GCM', iv: bytes(payload.nonce) }, key, bytes(payload.ciphertext)
+      ));
+      if (generation !== attempt) return;
+      unlockExpires = Date.now() + 300000;
+      showEntries(JSON.parse(new TextDecoder().decode(plaintext)));
+      unlockForm.hidden = true;
+      unlocked.forEach(el => el.hidden = false);
+      lockTimer = setTimeout(lock, 300000);
+      manualRefresh.focus();
+    } catch {
+      lock();
+      status.textContent = '无法解锁，请核对口令和文件是否完整。';
+      password.focus();
+    } finally {
+      phrase.fill(0);
+      plaintext?.fill(0);
+      button.disabled = false;
+    }
+  });
+  destroyBtn.addEventListener('click', () => { lock(); password.focus(); });
+  window.addEventListener('pagehide', lock);
+  {% else %}
+  showEntries(payload);
 
   function showConfirm(message) {
     const overlay = document.getElementById('app-confirm-overlay');
@@ -826,11 +921,7 @@
     if (!confirmed) {
       return;
     }
-    destroyed = true;
-    clearTimeout(refreshTimer);
-    RAW_ENTRIES.splice(0, RAW_ENTRIES.length);
-    rendered.forEach(wipeRow);
-    rendered.length = 0;
+    clearEntries();
     if (tbody) {
       const tr = document.createElement('tr');
       const td = document.createElement('td');
@@ -851,6 +942,7 @@
       manualRefresh.disabled = true;
     }
   });
+  {% endif %}
 })();
 </script>
 <div class="app-confirm-overlay" id="app-confirm-overlay" aria-hidden="true">

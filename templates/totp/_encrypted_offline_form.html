@@ -1,0 +1,28 @@
+<form id="encryptedOfflineForm" method="post" action="{% url 'totp:export_offline' %}" class="auth-form-stack" data-app-no-nav>
+    {% csrf_token %}
+    <p class="settings-note" id="offlineHelp">在可信浏览器中打开下载的 HTML 文件，输入独立口令即可离线查看个人验证码。口令遗失后无法找回。恢复数据请使用加密 JSON 备份。</p>
+    <div class="account-names">
+        {% include 'totp/_backup_password.html' with field_id='offlinePassphrase' label='离线包口令' name='passphrase' offline=True only %}
+        {% include 'totp/_backup_password.html' with field_id='offlinePassphrase2' label='确认离线包口令' name='passphrase2' offline=True only %}
+    </div>
+    <button class="btn btn-outline-primary" type="submit"><i class="bi bi-download" aria-hidden="true"></i>下载加密离线包</button>
+</form>
+<script nonce="{{ csp_nonce }}">
+(() => {
+    const form = document.getElementById('encryptedOfflineForm');
+    const first = form.elements.passphrase;
+    const second = form.elements.passphrase2;
+    form.addEventListener('input', () => {
+        first.setCustomValidity(first.value && Array.from(first.value.trim()).length < 12
+            ? '去掉首尾空格后，离线包口令至少需要 12 个字符。' : '');
+        second.setCustomValidity(second.value && first.value !== second.value ? '两次输入的离线包口令不一致。' : '');
+    });
+    function clearFields() {
+        form.reset();
+        first.setCustomValidity('');
+        second.setCustomValidity('');
+    }
+    form.addEventListener('formdata', clearFields);
+    window.addEventListener('pagehide', clearFields);
+})();
+</script>

@@ -1,6 +1,12 @@
+import base64
 import json
+import os
+import secrets
 from urllib.parse import quote
 
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
@@ -12,10 +18,11 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.cache import never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
-from django.views.decorators.http import require_GET, require_POST
+from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
 from . import importers
-from .backup import encrypt_backup, export_row
+from .backup import encrypt_backup, export_row, serialize_backup
+from .details import DETAIL_FIELDS, clean_details
 from .import_preview_service import (
     discard_import_preview,
     load_import_preview,
@@ -38,7 +45,7 @@ def _import_entries_limit(source="") -> int:
 
 
 @sensitive_variables()
-def _collect_exportable_entries(queryset):
+def _collect_exportable_entries(queryset, *, validate_secrets=False):
     exportable_entries = []
     skipped_entries = []
     for entry in queryset.iterator(chunk_size=200):
@@ -47,23 +54,37 @@ def _collect_exportable_entries(queryset):
         except Exception:
             skipped_entries.append(entry)
             continue
+        if validate_secrets:
+            secret = normalize_google_secret(secret)
+            if not secret:
+                skipped_entries.append(entry)
+                continue
         exportable_entries.append((entry, secret))
     return exportable_entries, skipped_entries
 
 
 @transaction.atomic
-def _record_export(request, entries, action):
+def _record_export(request, entries, action, *, package=None):
     """在发送文件前完成复核与审计，避免下载过程中写入已删除条目的外键。"""
+    extra = ("secret_encrypted",)
+    if action == TOTPEntryAudit.Action.ENCRYPTED_EXPORTED:
+        extra += DETAIL_FIELDS
     expected = {
-        entry.pk: [entry.updated_at, entry.name, entry.group_id, entry.group.name if entry.group_id else None]
+        entry.pk: [
+            entry.updated_at, entry.name, entry.group_id, entry.group.name if entry.group_id else None,
+            *(getattr(entry, key) for key in extra),
+        ]
         for entry, _ in entries
     }
     current = TOTPEntry.objects.select_for_update(of=("self",)).filter(
         user=request.user, team__isnull=True, pk__in=expected
-    ).values_list("pk", "updated_at", "name", "group_id", "group__name")
+    ).values_list("pk", "updated_at", "name", "group_id", "group__name", *extra)
     if {pk: values for pk, *values in current} != expected:
         messages.warning(request, "导出期间密钥发生变化，请刷新后重新导出。")
         return False
+    if package:
+        from .backup_center import record_package
+        record_package(request.user, entries, *package)
     TOTPEntryAudit.objects.bulk_create([
         TOTPEntryAudit(
             entry=entry, actor=request.user, action=action,
@@ -78,7 +99,7 @@ def _notify_export_skips(request, skipped_count: int):
     if skipped_count > 0:
         messages.warning(
             request,
-            f"已跳过 {skipped_count} 条无法解密的密钥，导出结果仅包含其余可用条目。",
+            f"已跳过 {skipped_count} 条无法解密或格式无效的密钥，导出结果仅包含其余可用条目。",
         )
 
 
@@ -103,6 +124,10 @@ def batch_import_preview(request):
     if raw_asset_id:
         try:
             target_asset = TeamAsset.objects.get(pk=int(raw_asset_id), team=target_team)
+            if "asset_version" in request.POST and request.POST["asset_version"] != target_asset.updated_at.isoformat():
+                return JsonResponse(
+                    {"ok": False, "error": "invalid_asset", "errors": ["资产或访问范围已变化，请重新选择。"]}, status=400
+                )
         except (TeamAsset.DoesNotExist, TypeError, ValueError, OverflowError):
             return JsonResponse(
                 {"ok": False, "error": "invalid_asset", "errors": ["资产不存在或不可用"]}, status=400
@@ -169,6 +194,8 @@ def batch_import_preview(request):
                 "group": group_value,
                 "secret": entry.secret,
                 "source": entry.source,
+                # 私人资料只保留在个人空间的加密预览中，不返回浏览器或复制到团队。
+                "details": entry.details if target_team is None else {},
             }
         )
 
@@ -177,6 +204,8 @@ def batch_import_preview(request):
         warnings.append(f"有 {duplicates} 条密钥名称重复，导入时会跳过。")
     if ignored_groups:
         warnings.append("团队空间不支持分组，已忽略导入数据中的分组信息")
+    if target_team is not None and any(entry.details for entry in result.entries):
+        warnings.append("为保护个人资料，导入团队时不会复制服务、账号、网址、标签和备注。")
 
     preview_token = store_import_preview(
         request,
@@ -185,6 +214,7 @@ def batch_import_preview(request):
         asset_id=str(target_asset.id) if target_asset else "",
         membership_id=membership.pk if membership else None,
         asset_name=target_asset.name if target_asset else "",
+        asset_version=target_asset.updated_at.isoformat() if target_asset else "",
         entries=stored_entries_payload,
     )
 
@@ -265,12 +295,20 @@ def batch_import_apply(request):
         if not normalized:
             errors.append(f"第 {idx} 条数据无效，已跳过")
             continue
+        details = item.get("details", {}) if preview.get("space") == "personal" else {}
+        if not isinstance(details, dict):
+            return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
+        try:
+            details = clean_details(details) if details else {}
+        except ValueError:
+            return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
         entries.append(
             importers.ParsedEntry(
                 name=name[:importers.MAX_NAME_LEN],
                 secret=normalized,
                 group=group[:importers.MAX_GROUP_LEN],
                 source=item.get("source") or "预览导入",
+                details=details,
             )
         )
         seen.add(name)
@@ -297,7 +335,10 @@ def batch_import_apply(request):
                 target_asset = TeamAsset.objects.select_for_update().filter(
                     pk=preview["asset_id"], team=target_team
                 ).first()
-                if not target_asset or target_asset.name != preview.get("asset_name", target_asset.name):
+                if (
+                    not target_asset or target_asset.name != preview.get("asset_name", target_asset.name)
+                    or preview.get("asset_version") != target_asset.updated_at.isoformat()
+                ):
                     discard_import_preview(request, preview_token)
                     return JsonResponse({"ok": False, "error": "invalid_asset"}, status=409)
         created, skipped = _apply_import_entries(
@@ -394,6 +435,7 @@ def _apply_import_entries(user, entries, *, team=None, asset=None):
             name=entry.name,
             group=groups.get(entry.group),
             secret_encrypted=encrypt_str(entry.secret),
+            **(entry.details if team is None else {}),
         )
         for entry in pending
     ])
@@ -544,23 +586,30 @@ def export_encrypted_package(request):
         )
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
 
-    exportable_entries, skipped_entries = _collect_exportable_entries(queryset)
+    exportable_entries, skipped_entries = _collect_exportable_entries(queryset, validate_secrets=True)
     if not exportable_entries:
-        messages.error(request, "当前密钥均无法解密，无法生成加密导出。请先修复异常数据后再试。")
+        messages.error(request, "当前密钥均无法解密或格式无效，无法生成加密导出。请先修复异常数据后再试。")
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
 
     _notify_export_skips(request, len(skipped_entries))
 
     entry_count = len(exportable_entries)
-    plaintext = "".join(export_row(secret, entry) for entry, secret in exportable_entries).encode("utf-8")
+    version, plaintext = serialize_backup(exportable_entries)
+    try:
+        if len(importers.parse_backup_rows(plaintext.decode(), version).entries) != entry_count:
+            raise ValueError
+    except ValueError:
+        messages.error(request, "备份未通过恢复检查。请检查账号名称、分组和详情是否符合导入要求。")
+        return redirect("totp:backup_center")
     payload = {
         **encrypt_backup(plaintext, passphrase),
+        "version": version,
         "meta": {
             "generated_at": timezone.now().isoformat(),
             "count": entry_count,
             "skipped_unavailable": len(skipped_entries),
             "warnings": (
-                [f"已跳过 {len(skipped_entries)} 条无法解密的密钥"]
+                [f"已跳过 {len(skipped_entries)} 条无法解密或格式无效的密钥"]
                 if skipped_entries
                 else []
             ),
@@ -569,8 +618,8 @@ def export_encrypted_package(request):
 
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     if len(body) > importers.MAX_UPLOAD_BYTES:
-        messages.error(request, "备份超过 2 MB，无法通过本站恢复。请使用文本导出并分批导入。")
-        return redirect("totp:list")
+        messages.error(request, "加密备份超过 2 MB 的恢复上限。请缩短过长的备注后重试，明文 TXT 不包含账号详情。")
+        return redirect("totp:backup_center")
 
     filename = timezone.now().strftime("totp-export-encrypted-%Y%m%d-%H%M%S.json")
     quoted = quote(filename)
@@ -585,21 +634,50 @@ def export_encrypted_package(request):
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(entry_count)
     response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
-    if not _record_export(request, exportable_entries, TOTPEntryAudit.Action.ENCRYPTED_EXPORTED):
+    if not _record_export(
+        request, exportable_entries, TOTPEntryAudit.Action.ENCRYPTED_EXPORTED,
+        package=(body, version, len(skipped_entries)),
+    ):
         return redirect("totp:list")
     return response
 
 
+@sensitive_variables()
+def _seal_offline_entries(entries, passphrase):
+    """每次导出独立生成盐和随机数，与浏览器 Web Crypto 的 PBKDF2 和 AES-GCM 互通。"""
+    salt = os.urandom(16)
+    nonce = os.urandom(12)
+    iterations = 600_000
+    key = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32, salt=salt, iterations=iterations).derive(passphrase.encode())
+    data = json.dumps(entries, ensure_ascii=False, separators=(",", ":")).encode()
+    ciphertext = AESGCM(key).encrypt(nonce, data, None)
+    return {
+        "salt": base64.b64encode(salt).decode(), "nonce": base64.b64encode(nonce).decode(),
+        "ciphertext": base64.b64encode(ciphertext).decode(), "iterations": iterations,
+    }
+
+
 @never_cache
 @login_required
-@require_GET
+@sensitive_post_parameters("passphrase", "passphrase2")
+@require_http_methods(["GET", "POST"])
 @sensitive_variables()
 def export_offline_package(request):
     """生成离线只读 HTML，便于无网络环境查看验证码。"""
 
+    encrypted = request.method == "POST"
     if not _has_recent_reauth(request):
         messages.info(request, "请先验证身份，再导出密钥。")
-        return _reauth_redirect(request)
+        return redirect("totp:backup_center") if encrypted else _reauth_redirect(request)
+
+    if encrypted:
+        passphrase = request.POST.get("passphrase", "")
+        if len(passphrase.strip()) < 12 or len(passphrase) > 256:
+            messages.error(request, "离线包口令至少需要 12 个非首尾空白字符，总长度不超过 256 个字符。")
+            return redirect("totp:backup_center")
+        if passphrase != request.POST.get("passphrase2"):
+            messages.error(request, "两次输入的离线包口令不一致。")
+            return redirect("totp:backup_center")
 
     queryset = (
         TOTPEntry.objects.filter(
@@ -627,9 +705,9 @@ def export_offline_package(request):
         )
         return redirect("totp:list")
 
-    exportable_entries, skipped_entries = _collect_exportable_entries(queryset)
+    exportable_entries, skipped_entries = _collect_exportable_entries(queryset, validate_secrets=True)
     if not exportable_entries:
-        messages.error(request, "当前密钥均无法解密，无法生成离线包。请先修复异常数据后再试。")
+        messages.error(request, "当前密钥均无法解密或格式无效，无法生成离线包。请先修复异常数据后再试。")
         return redirect("totp:list")
 
     _notify_export_skips(request, len(skipped_entries))
@@ -649,7 +727,8 @@ def export_offline_package(request):
         )
 
     generated_at = timezone.now()
-    filename = generated_at.strftime("totp-offline-%Y%m%d-%H%M%S.html")
+    prefix = "totp-offline-encrypted" if encrypted else "totp-offline"
+    filename = generated_at.strftime(f"{prefix}-%Y%m%d-%H%M%S.html")
     quoted = quote(filename)
 
     response = render(
@@ -657,8 +736,10 @@ def export_offline_package(request):
         "totp/offline_package.html",
         {
             "generated_at": generated_at,
-            "owner": request.user,
-            "entries_payload": entries_payload,
+            "owner": None if encrypted else request.user,
+            "encrypted": encrypted,
+            "entries_payload": _seal_offline_entries(entries_payload, passphrase) if encrypted else entries_payload,
+            "csp_nonce": getattr(request, "csp_nonce", None) or secrets.token_urlsafe(16),
             "entry_count": len(entries_payload),
             "skipped_unavailable": len(skipped_entries),
             "site_url": request.build_absolute_uri(reverse("dashboard")),
