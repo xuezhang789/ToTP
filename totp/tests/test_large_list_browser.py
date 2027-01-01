@@ -4,7 +4,7 @@ from urllib.parse import parse_qs, urlsplit
 
 from django.urls import reverse
 
-from totp.models import TOTPEntry, Team, TeamMembership
+from totp.models import Team, TeamAsset, TeamMembership, TOTPEntry
 from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 from totp.utils import encrypt_str
 
@@ -71,6 +71,35 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(page.evaluate("window.pages"), 1)
         self.assertTrue(page.locator(".token-heading h2:focus").is_visible())
 
+    def test_team_asset_change_confirms_permissions_and_persists(self):
+        team = Team.objects.create(owner=self.owner, name="North")
+        TeamMembership.objects.create(user=self.owner, team=team, role=TeamMembership.Role.OWNER)
+        asset = TeamAsset.objects.create(team=team, name="Finance", access=TeamAsset.Access.MANAGERS)
+        entry = TOTPEntry.objects.create(user=self.owner, team=team, name="Mail", secret_encrypted=self.secret)
+        page = self.page
+        page.goto(self._absolute_url(reverse("totp:list")) + f"?space=team:{team.pk}")
+        page.click(".token-toggle")
+        page.select_option(".asset-select", str(asset.pk))
+        page.click("#appConfirmCancelBtn", timeout=3000)
+        page.wait_for_selector(".asset-select:enabled:focus")
+        self.assertEqual(page.input_value(".asset-select"), "")
+        entry.refresh_from_db()
+        self.assertIsNone(entry.asset_id)
+
+        page.select_option(".asset-select", str(asset.pk))
+        page.click("#appConfirmOkBtn")
+        page.wait_for_selector(f'.asset-select[data-current="{asset.pk}"]:enabled')
+        self.assertEqual(page.inner_text(".token-category"), asset.name)
+        entry.refresh_from_db()
+        self.assertEqual(entry.asset_id, asset.pk)
+
+        # 反向调整同样要确认，并沿用上次保存返回的版本。
+        page.select_option(".asset-select", "")
+        page.click("#appConfirmOkBtn")
+        page.wait_for_selector('.asset-select[data-current=""]:enabled')
+        entry.refresh_from_db()
+        self.assertIsNone(entry.asset_id)
+
     def test_typing_updates_links_without_serializing_filters_on_each_keystroke(self):
         self._mail_entries(20)
         self._open("space=personal&sort=name&page=2")
@@ -90,6 +119,20 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(result[0], 0)
         self.assertEqual(result[1], {"space": "personal", "sort": "name", "favorites": "1", "q": "Mail + 团队"})
         self.assertEqual(result[2]["q"], "Mail + 团队")
+
+    def test_delete_returns_focus_to_next_account_then_heading(self):
+        self._mail_entries(2)
+        page = self.page
+        page.goto(self._absolute_url(reverse("totp:list")) + "?space=personal")
+        for target in (".token-toggle:focus", ".token-heading h2:focus"):
+            page.locator(".token-toggle").first.click()
+            page.locator("[data-delete-entry]").first.click()
+            page.fill("#deletePassword", "StrongPass123!")
+            page.click("#deleteSubmit")
+            page.wait_for_selector(target)
+            page.wait_for_selector(".token-panel[aria-busy]", state="detached")
+            self.assertTrue(page.is_visible(target))
+        page.wait_for_selector("tr.no-data")
 
     def test_top_controls_keep_focus_until_the_page_disappears(self):
         self._mail_entries(31)
@@ -157,6 +200,31 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(page.input_value("#entryPageTop"), "2")
         download = page.get_attribute("#exportPlainBtn", "href")
         self.assertIn("page=2", parse_qs(urlsplit(download).query)["return"][0])
+
+    def test_failed_search_after_resume_offers_retry_for_paused_codes(self):
+        self._mail_entries(10)
+        self._open("space=personal")
+        page = self.page
+        page.evaluate("""() => {
+            const fetch = window.fetch;
+            window.fetch = (url, options) => {
+                if (options?.headers?.['X-Requested-With'] !== 'entry-search') return fetch(url, options);
+                window.fetch = fetch;
+                return Promise.resolve(new Response('', {status: 503}));
+            };
+            const q = document.querySelector('#q');
+            q.value = 'Mail 00';
+            q.dispatchEvent(new Event('input'));
+            Object.defineProperty(document, 'hidden', {configurable: true, value: true});
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        page.wait_for_selector('#refreshStatus[data-state="error"]:enabled')
+        self.assertEqual(page.locator(".copy-btn:enabled").count(), 0)
+        page.click("#refreshStatus")
+        page.wait_for_selector(".copy-btn:enabled")
+        self.assertEqual(page.locator(".entry-name").all_text_contents(), ["Mail 00"])
 
     def test_all_teams_reuses_rows_and_matching_source_links(self):
         teams = Team.objects.bulk_create([Team(owner=self.owner, name=f"North {n}") for n in range(10)])

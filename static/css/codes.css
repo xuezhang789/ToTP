@@ -47,6 +47,7 @@ main.app-main:has(.entry-workspace) { padding-block: clamp(1rem, 1.6vw, 1.65rem)
 .token-source a {
   display: inline-flex;
   align-items: center;
+  min-width: 44px;
   min-height: inherit;
   color: inherit;
   text-underline-offset: .18em;
@@ -58,6 +59,7 @@ main.app-main:has(.entry-workspace) { padding-block: clamp(1rem, 1.6vw, 1.65rem)
   align-items: center;
   margin-left: auto;
   min-height: 44px;
+  min-width: 44px;
   flex: none;
   max-width: 46%;
   color: var(--team-ink);
@@ -125,7 +127,7 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
 .token-search .btn-outline-secondary { border-color: var(--app-border-strong); }
 .token-search .dropdown-item { min-height: 44px; display: flex; align-items: center; }
 .token-heading > a { min-height: 44px; }
-.token-panel:not(:has(tr[data-id])) #refreshStatus:disabled { display: none; }
+.token-panel:not(:has(tr[data-id])) #refreshStatus:disabled:not([data-state="error"]) { display: none; }
 .token-panel[aria-busy="true"] #manualRefreshBtn { opacity: .5; }
 
 .token-panel {
@@ -181,7 +183,7 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
 @container (max-width: 25rem) {
   .entry-pager .form-select { padding-left: .25rem; padding-right: 1.25rem; background-position: right .15rem center; font-size: .8rem; }
   .token-heading:has(.entry-pager:not([hidden])) .reset-filters:not([hidden]) { margin-left: .35rem; }
-  .reset-filters:not([hidden]) ~ .entry-pager:not([hidden]) + .token-refresh #refreshStatus:disabled {
+  .reset-filters:not([hidden]) ~ .entry-pager:not([hidden]) + .token-refresh #refreshStatus:disabled:not([data-state="error"]) {
     position: absolute;
     clip-path: inset(50%);
     min-width: 0;
@@ -272,6 +274,10 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
 #refreshStatus[data-state="error"] { color: var(--app-danger); }
 #refreshStatus[data-state="error"] + button { display: none; }
 #manualRefreshBtn[aria-busy="true"] { opacity: .45; }
+@media (prefers-reduced-motion: no-preference) {
+  #manualRefreshBtn[aria-busy="true"] i { animation: token-refresh-turn 1s linear .2s infinite; }
+}
+@keyframes token-refresh-turn { to { transform: rotate(1turn); } }
 
 .token-table,
 .token-table tbody,
@@ -383,7 +389,6 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .token-table .is-open .token-manage { display: flex; }
 .token-table .is-open { background: var(--app-surface-alt); }
 .token-table:not(:has(+ #entryListPagination)) tr[data-id]:last-child { border-radius: 0 0 var(--app-radius-xl) var(--app-radius-xl); }
-.token-manage .form-select { max-width: 18rem; min-height: 44px; }
 
 .token-initial.bi::before { font-size: 1.18em; }
 /* 服务色只用于图标，验证码和操作继续用当前空间的主题色。 */
@@ -461,6 +466,8 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .token-assignment:not(:has(option:nth-child(2))) { display: none; }
 .token-manage .form-select {
   min-width: 0;
+  max-width: 18rem;
+  min-height: 44px;
   flex: 1;
   color: var(--app-muted-color);
   background-color: var(--app-surface);
@@ -507,7 +514,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   .token-search .input-group .btn { width: 44px; padding-inline: 0; }
 }
 @media (max-width: 719.98px) {
-  .token-source { font-size: .78rem; min-height: 28px; gap: .2rem; }
+  .token-source { font-size: .78rem; min-height: 36px; gap: .2rem; }
   .token-identity > div:has(.token-source) { gap: .35rem; }
   .token-table tr:not(:has(.token-toggle)) .token-value { grid-column-end: -1; }
   .token-panel { --token-pad: .65rem; }
@@ -526,6 +533,18 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   .token-identity:has(.token-source, .shared-by) .entry-name > span { grid-area: 2 / 1 / 3 / -1; }
   .token-identity:has(.token-source, .shared-by) .entry-separator { display: none; }
   .entry-name:has(b) + :is(.token-source, .shared-by) { grid-area: 1 / 2; max-width: none; }
+  /* 长团队名称和多个来源独占一行，让团队名与账号都能完整阅读。 */
+  .token-identity > div:has([data-long-source]) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 0;
+  }
+  .token-identity .entry-name + .token-source[data-long-source] {
+    grid-area: 3 / 1 / 4 / -1;
+    justify-self: start;
+    margin-left: 0;
+    max-width: 100%;
+  }
   tr:not(.is-open):has(.token-toggle) .entry-name:has(b) {
     display: flex;
     align-items: baseline;
@@ -702,6 +721,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .entry-pref:hover { color: var(--app-primary-dark); }
 #preferenceDialog {
   width: min(25rem, 94vw);
+  max-height: 90vh;
   max-height: 90dvh;
   padding: clamp(1rem, 4vw, 1.4rem);
   border: 1px solid var(--app-border-color);
@@ -727,6 +747,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .preference-options label + label { border-top: 1px solid var(--app-border-color); }
 .preference-options i { color: var(--app-muted-color); }
 .preference-options label:has(:checked) i { color: var(--app-primary); }
+.preference-options label:focus-within { background: var(--app-primary-soft); }
 .preference-options input { margin: 0 0 0 auto; cursor: pointer; }
 #preferenceDialog::backdrop { background: rgb(15 23 42 / 45%); }
 .reveal-code:not([hidden]) { grid-area: 1 / 1; z-index: 1; align-self: center; justify-self: start; }
@@ -742,7 +763,11 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 }
 @media (max-width: 359.98px) {
   .workspace-tools :is(a, button) { padding-inline: .1rem; }
-  #lockNow i { display: none; }
+  .workspace-tools :is(a, button) i { display: none; }
+}
+@media (pointer: coarse) {
+  .workspace-tools select, .workspace-tools .entry-filter-select, .token-manage .form-select { font-size: 1rem; }
+  .token-source { min-height: 44px; }
 }
 @media (max-width: 768px) {
     /* 预览保留名称和状态并列，分组和来源放在次行。 */

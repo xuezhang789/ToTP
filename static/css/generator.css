@@ -155,6 +155,7 @@ main.app-main:has(.quick-generator) {
   inset: 0;
   border-radius: inherit;
   background: conic-gradient(currentColor var(--life, 0%), rgb(255 255 255 / 22%) 0);
+  -webkit-mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
   mask: radial-gradient(closest-side, transparent calc(100% - 5px), #000 calc(100% - 4px));
 }
 .quick-value .token-life::after {
@@ -167,11 +168,11 @@ main.app-main:has(.quick-generator) {
   font: 650 calc(var(--dial) * .31) / 1 var(--app-code-font);
   color: white;
 }
-#otp-code:disabled + .token-life {
+.quick-result:not([aria-busy=true]) #otp-code:disabled + .token-life {
   background: #123999 url("../brand/shield-dark.svg") center / 50% auto no-repeat;
 }
-#otp-code:disabled + .token-life::before { background: linear-gradient(115deg, #fff, #70e9ff); }
-#otp-code:disabled + .token-life #otp-remaining { visibility: hidden; }
+.quick-result:not([aria-busy=true]) #otp-code:disabled + .token-life::before { background: linear-gradient(115deg, #fff, #70e9ff); }
+.quick-result:not([aria-busy=true]) #otp-code:disabled + .token-life #otp-remaining { visibility: hidden; }
 #otp-code {
   display: inline-flex;
   align-items: center;
@@ -188,7 +189,10 @@ main.app-main:has(.quick-generator) {
   user-select: all;
 }
 #otp-code:disabled { color: #dfebff; opacity: 1; }
-#otp-code:enabled:hover { color: #b8ffff; }
+@media (hover: hover) {
+  #otp-code:enabled:hover { color: #b8ffff; }
+}
+#otp-code:enabled:active { color: #73f6ec; }
 .quick-result :is(#otp-code, #copy-btn):focus-visible { outline: 3px solid #fff; outline-offset: 4px; }
 #generated-at { color: #e2ecff; font-size: .96rem; }
 #copy-btn {
@@ -254,6 +258,13 @@ main.app-main:has(.quick-generator) {
   .settings-workspace:has(.quick-generator) { gap: 1rem; }
   .quick-generator { --space: .85rem; --gutter: clamp(.94rem, 2.5vw, 2rem); --control: 2.85rem; }
   .quick-value { margin-block: 0; }
+}
+@supports not (width: 1cqw) {
+  .quick-value { --dial: 3rem; gap: .65rem; }
+  #otp-code { font-size: min(2.9rem, 5.5vw); }
+  @media (max-width: 899.98px) {
+    #otp-code { font-size: min(2.9rem, 9vw); }
+  }
 }
 @media (forced-colors: active) {
   .quick-generator .account-panel, #quickStatus { border: 1px solid CanvasText; }

@@ -142,7 +142,7 @@
     delete modal.dataset.versions;
     delete modal.dataset.entryId;
     document.getElementById('deleteSelection').replaceChildren();
-    pending?.button.focus({ preventScroll: true });
+    (pending?.returnFocus || pending?.button)?.focus({ preventScroll: true });
     pending = null;
   });
   window.addEventListener('pagehide', clearProof);
@@ -170,11 +170,16 @@
       const list = pending.button.closest('tbody[data-tokens-url]');
       if (list) headers['X-List-Space'] = list.dataset.space;
       const response = await fetch(url, {
-        method: 'POST', body, headers, signal: AbortSignal.timeout(20000),
+        method: 'POST', body, headers, signal: window.appTimeoutSignal(20000),
       });
       const data = await response.json().catch(() => null);
       if (list && response.ok && data?.ok && data.refresh) {
-        pending.button.closest('tr').remove();
+        // 删除按钮即将随账号一起移除，关闭后将键盘焦点留在相邻账号或列表标题。
+        const row = pending.button.closest('tr');
+        pending.returnFocus = row.nextElementSibling?.querySelector('.token-toggle')
+          || row.previousElementSibling?.querySelector('.token-toggle')
+          || list.closest('.token-panel')?.querySelector('.token-heading h2');
+        row.remove();
         list.dispatchEvent(new Event('entrieschange'));
         modal.dataset.listUpdated = data.message;
         busy = false;
@@ -204,7 +209,7 @@
       if (google) google.inert = false;
       if (password) {
         passwordBox.inert = false;
-        password.focus();
+        if (modal.classList.contains('show')) password.focus();
       }
       if (!error.hidden) modalBody.scrollTop = modalBody.scrollHeight;
       busy = false;

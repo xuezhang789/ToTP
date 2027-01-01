@@ -114,10 +114,14 @@
     clearTimeout(row.hideTimer);
     const { reveal, digits, button } = row;
     const code = masked && !shown ? '' : button.dataset.code;
-    if (reveal.getAttribute('aria-pressed') !== String(shown)) reveal.setAttribute('aria-pressed', String(shown));
+    if (reveal.getAttribute('aria-pressed') !== String(shown)) {
+      reveal.setAttribute('aria-pressed', String(shown));
+      reveal.querySelector('i').className = shown ? 'bi bi-eye-slash' : 'bi bi-eye';
+    }
     // 隐私模式下换码仍要更新有效期和复制内容，但占位符不必反复重建。
-    const first = error || code.slice(0, code.length / 2) || '•••';
-    const second = error ? '' : code.slice(code.length / 2) || '•••';
+    const placeholder = button.classList.contains('is-long') ? '••••' : '•••';
+    const first = error || code.slice(0, code.length / 2) || placeholder;
+    const second = error ? '' : code.slice(code.length / 2) || placeholder;
     if (digits[0].textContent !== first) digits[0].textContent = first;
     if (digits[1].textContent !== second) digits[1].textContent = second;
     if (shown) row.hideTimer = setTimeout(() => renderDigits(row), 5000);
@@ -131,6 +135,7 @@
     }
   }
   maskButton?.addEventListener('click', () => {
+    if (masked) tick();
     setMask(!masked);
     try {
       if (masked) sessionStorage.setItem(maskKey, '1');
@@ -147,6 +152,16 @@
     try {
       if (accountMask || sessionStorage.getItem(maskKey) === '1') setMask(true);
     } catch { if (accountMask) setMask(true); }
+  });
+  // 设备休眠和切换窗口不一定触发 visibilitychange。恢复焦点时按截止时间校准。
+  window.addEventListener('focus', () => {
+    if (!document.hidden && !document.body.hidden) tick();
+  });
+  window.addEventListener('blur', () => {
+    if (!masked) return;
+    for (const row of state.values()) {
+      if (row.reveal.getAttribute('aria-pressed') === 'true') renderDigits(row);
+    }
   });
   tbody.addEventListener('click', event => {
     const reveal = event.target.closest('.reveal-code');
@@ -171,6 +186,11 @@
     clearTimeout(retryTimer);
     cancelRequest();
     clearCodes();
+    if (state.size) {
+      refreshStatusEl.disabled = true;
+      refreshStatusEl.dataset.state = 'paused';
+      refreshStatusEl.textContent = '等待同步';
+    }
   }
 
   function retry(callback) {
@@ -187,6 +207,7 @@
 
   async function refreshTokens(force = false, retryExpired = true) {
     if (request || document.hidden || document.body.hidden || !tbody.isConnected || !state.size) return;
+    if (!navigator.onLine) return syncFailed();
     const requestedRows = new Map();
     for (const [id, row] of state) {
       if (force || !row.remaining) requestedRows.set(id, row);
@@ -204,6 +225,7 @@
     const wallStart = Date.now();
     delete refreshStatusEl.dataset.sync;
     if (refreshStatusEl.dataset.state !== 'ok') {
+      refreshStatusEl.dataset.state = 'loading';
       refreshStatusEl.textContent = '刷新中…';
       refreshStatusEl.disabled = true;
     }
@@ -321,12 +343,12 @@
     else refreshTokens();
   });
   tbody.addEventListener('accesslost', pauseAutoRefresh);
-  tbody.addEventListener('refreshcodes', () => state.size ? refreshTokens(true) : loadRows());
+  tbody.addEventListener('refreshcodes', event => state.size ? refreshTokens(!event.detail?.missingOnly) : loadRows());
   function syncFailed() {
     pauseAutoRefresh();
     refreshStatusEl.dataset.state = 'error';
-    refreshStatusEl.disabled = false;
-    refreshStatusEl.textContent = '同步失败，点击重试';
+    refreshStatusEl.disabled = !navigator.onLine;
+    refreshStatusEl.textContent = navigator.onLine ? '同步失败，点击重试' : '网络已断开';
     refreshStatusEl.dataset.sync = '1';
     retry(() => refreshStatusEl.click());
   }

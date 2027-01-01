@@ -57,6 +57,54 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
         self.assertEqual(page.locator(".copy-btn .bi-check-lg").count(), 0)
         self.assertEqual(page.evaluate("feedback"), [])
 
+    def test_window_switch_hides_revealed_code_and_wake_checks_expiry(self):
+        entry, = self.open_list("Mail")
+        page = self.page
+        page.click("#maskCodes")
+        page.click(".reveal-code")
+        self.assertEqual(page.text_content(".code-text"), "123456")
+        page.evaluate("window.dispatchEvent(new Event('blur'))")
+        self.assertEqual(page.text_content(".code-text"), "••••••")
+        page.route("**/api/tokens/**", lambda route: route.fulfill(json={
+            "remaining_ms": 24000, "items": [{"id": entry.pk, "code": "65432100"}],
+        }))
+        self.assertTrue(page.evaluate("""() => {
+            const now = Date.now;
+            Date.now = () => now() + 31000;
+            window.dispatchEvent(new Event('focus'));
+            return document.querySelector('.copy-btn').disabled;
+        }"""))
+        page.wait_for_selector('.copy-btn[data-code="65432100"]')
+        self.assertEqual(page.text_content(".code-text"), "••••••••")
+        page.click(".copy-btn")
+        self.assertEqual(page.evaluate("window.__copiedTexts"), ["65432100"])
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_expiry_during_quick_tool_refresh_preserves_busy_state(self):
+        page = self.page
+        page.route("**" + reverse("totp:external_totp"), lambda route: route.fulfill(json={
+            "ok": True, "digits": 6, "period": 30, "timestamp": 1700000000,
+            "code": "123456", "remaining_ms": 25000,
+        }))
+        page.goto(reverse("totp:external_totp_tool"))
+        page.fill("#secret-input", "TESTINPUT")
+        page.click("#refresh-btn")
+        page.wait_for_selector("#copy-btn:enabled")
+        result = page.evaluate("""() => {
+            let calls = 0;
+            window.fetch = () => {
+                calls++;
+                return new Promise(() => {});
+            };
+            document.querySelector('#refresh-btn').click();
+            const now = Date.now;
+            Date.now = () => now() + 31000;
+            window.dispatchEvent(new Event('focus'));
+            return [calls, document.querySelector('#quickStatus').textContent,
+                    document.querySelector('#otp-code').textContent, document.querySelector('#copy-btn').disabled];
+        }""")
+        self.assertEqual(result, [1, "刷新中…", "••••••", True])
+
     def test_hidden_session_waits_for_verification_and_recovers_from_denied_copy(self):
         self.open_list("Mail")
         page = self.page

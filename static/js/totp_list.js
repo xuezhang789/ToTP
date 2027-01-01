@@ -6,6 +6,7 @@
 
   const form = document.getElementById('searchForm');
   const panel = tbody.closest('.token-panel');
+  const refreshStatus = document.getElementById('refreshStatus');
   const qInput = document.getElementById('q');
   const spaceLink = form.querySelector('.space-picker a[href]');
   const spacePath = spaceLink.getAttribute('href');
@@ -157,6 +158,7 @@
   let pendingPage;
   function cancelSearch() {
     clearTimeout(searchTimer);
+    searchTimer = null;
     searchRequest?.abort();
     searchRequest = null;
     pendingPage = null;
@@ -212,7 +214,7 @@
   }
 
   async function searchEntries({ sync = false, quiet = false, pageUrl = null } = {}) {
-    if (searchRequest) cancelSearch();
+    if (searchTimer || searchRequest) cancelSearch();
     const controller = new AbortController();
     searchRequest = controller;
     pendingPage = pageUrl?.href;
@@ -220,7 +222,7 @@
     const restoring = pageUrl?.href === location.href;
     if (sync) url.searchParams.set('space', tbody.dataset.space);
     else if (!pageUrl) url.search = filterParams();
-    const timeout = setTimeout(() => controller.abort('timeout'), 10000);
+    const timeout = setTimeout(() => controller.abort(), 10000);
     const headers = { 'X-Requested-With': 'entry-search', 'X-List-Viewer': tbody.dataset.viewer };
     // 只对相同条件比较整页版本，关键词变化时仍可按行复用。
     if (sync) {
@@ -238,7 +240,8 @@
       });
       if (controller.signal.aborted) return;
       if (response.status === 204) {
-        if (!quiet || document.getElementById('refreshStatus').dataset.state === 'error') {
+        if (!quiet || refreshStatus.dataset.state === 'error'
+            || (refreshStatus.dataset.state === 'paused' && !editingModal())) {
           syncPending = false;
           tbody.dispatchEvent(new Event('refreshcodes'));
         }
@@ -357,10 +360,11 @@
         focusResults();
       }
     } catch {
-      if (!controller.signal.aborted || controller.signal.reason === 'timeout') {
+      // 用户取消或替换搜索时会清除当前请求。超时仍应反馈，兼容没有 signal.reason 的浏览器。
+      if (searchRequest === controller) {
         if (restoring) window.location.reload();
         else if (pageUrl) window.appToast('danger', '翻页失败，请重试。');
-        else if (sync) tbody.dispatchEvent(new Event('syncfailed'));
+        else if (sync || refreshStatus.dataset.state === 'paused') tbody.dispatchEvent(new Event('syncfailed'));
         else window.appToast('danger', '搜索失败，仍显示上次结果。按回车重试。');
       }
     } finally {
@@ -376,7 +380,6 @@
   function turnPage(number) {
     if (qInput.value !== qInput.defaultValue) {
       if (searchRequest && panel.hasAttribute('aria-busy') && !pendingPage) return;
-      clearTimeout(searchTimer);
       return searchEntries();
     }
     const url = new URL(location.href);
@@ -415,14 +418,20 @@
     const url = new URL(location.href);
     // 快速后退再前进时，即使目标页仍在屏幕上，也要取消未完成的后退请求。
     cancelSearch();
-    if (matchesResults(url)) return;
+    if (matchesResults(url)) {
+      if (qInput.value !== qInput.defaultValue) {
+        qInput.value = qInput.defaultValue;
+        updateSearchControls();
+      }
+      return;
+    }
     if (editingModal()) return location.reload();
     searchEntries({ pageUrl: url });
   });
   // 只在前台核对当前页。空列表同样检查，未变化时不重绘、不打断验证码倒计时。
   function checkList() {
     // 搜索失败后仍要核对上一次显示的结果，避免暂停成员权限和共享状态检查。
-    if (!document.body.hidden && !searchRequest) searchEntries({ sync: true, quiet: true });
+    if (!document.body.hidden && !searchRequest && !searchTimer) searchEntries({ sync: true, quiet: true });
   }
   tbody.addEventListener('entriesmissing', checkList);
   window.appPollVisible(syncPage, checkList, tbody.dataset.space.startsWith('team') ? 10000 : 15000);
@@ -443,8 +452,7 @@
       cancelSearch();
     }
     // 输入后立即切到后台或打开弹窗时，防抖任务会取消，返回后补做搜索。
-    if (qInput.value !== qInput.defaultValue && !document.querySelector('.modal.show')) {
-      clearTimeout(searchTimer);
+    if (qInput.value !== qInput.defaultValue && !editingModal()) {
       searchEntries();
       return;
     }
@@ -452,7 +460,7 @@
       syncPending = true;
       // 删除和共享操作先核对权限和版本，关闭后再恢复验证码。
       if (document.querySelector('#deleteEntryModal.show, #teamShareModal.show, #shareLinkModal.show')) searchEntries({ sync: true, quiet: true });
-      else tbody.dispatchEvent(new Event('refreshcodes'));
+      else resumeMissingCodes();
       return;
     }
     // 历史导航先更新地址栏。若加载途中切到后台，恢复时要同时恢复搜索框和返回链接。
@@ -476,12 +484,16 @@
   qInput.addEventListener('input', queueSearch);
   qInput.addEventListener('compositionend', queueSearch);
   window.addEventListener('pagehide', cancelSearch);
+  // 只有后台挂起或换码后才需要补取。打开对话框不应让有效的验证码再次请求。
+  function resumeMissingCodes() {
+    tbody.dispatchEvent(new CustomEvent('refreshcodes', { detail: { missingOnly: true } }));
+  }
   function pauseSearchForDialog() {
     const pending = searchRequest;
     cancelSearch();
     if (pending) {
       syncPending = true;
-      tbody.dispatchEvent(new Event('refreshcodes'));
+      resumeMissingCodes();
     }
   }
   document.addEventListener('show.bs.modal', pauseSearchForDialog);
@@ -774,7 +786,7 @@
       if (renameForm.querySelector('.entry-details :invalid')) renameForm.querySelector('.entry-details').open = true;
       renameForm.classList.add('was-validated');
       if (window.appFocusFirstInvalid) {
-        window.appFocusFirstInvalid(renameForm, { toastMessage: '请检查填写内容后再提交。' });
+        window.appFocusFirstInvalid(renameForm);
       } else {
         focusElement(renameNameInput);
       }
@@ -805,7 +817,7 @@
         'X-Requested-With': 'fetch',
       },
       body: formData,
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
       credentials: 'same-origin',
     })
       .then(async (resp) => {
@@ -933,20 +945,24 @@
 
   tbody.addEventListener('change', async (event) => {
     const select = event.target.closest('.group-select, .asset-select');
-    if (!select) {
-      return;
-    }
-    const tr = select.closest('tr[data-update-url]');
-    if (!tr) {
-      return;
-    }
+    if (!select || select.disabled) return;
     const asset = select.matches('.asset-select');
+    const tr = select.closest(asset ? 'tr[data-update-asset-url]' : 'tr[data-update-url]');
+    if (!tr) return;
     const url = asset ? tr.dataset.updateAssetUrl : tr.dataset.updateUrl;
     const previous = select.dataset.current ?? '';
     const value = select.value;
+    if (previous === value) return;
     cancelSearch();
     select.disabled = true;
     select.classList.remove('is-valid', 'is-invalid');
+    function finishAssignment() {
+      select.disabled = false;
+      // 选择器禁用时确认框无法归还焦点。仅在用户没有切换到其他控件时恢复。
+      if (select.isConnected && (document.activeElement === document.body
+          || document.activeElement?.closest('#appConfirmModal'))) focusElement(select);
+      if (!searchRequest && (syncPending || qInput.value !== qInput.defaultValue)) syncPage();
+    }
     const formData = new FormData();
     if (asset && categorySelect) {
       const affected = Array.from(categorySelect.options)
@@ -963,7 +979,7 @@
         });
         if (!approved || !select.isConnected) {
           select.value = previous;
-          select.disabled = false;
+          finishAssignment();
           return;
         }
       }
@@ -978,7 +994,7 @@
         'X-CSRFToken': window.appGetCsrfToken ? window.appGetCsrfToken() : '',
       },
       body: formData,
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
     })
       .then(async resp => {
         const data = await resp.json().catch(() => ({}));
@@ -1014,10 +1030,7 @@
         select.classList.add('is-invalid');
         setTimeout(() => select.classList.remove('is-invalid'), 1500);
       })
-      .finally(() => {
-        select.disabled = false;
-        if (!searchRequest && (syncPending || qInput.value !== qInput.defaultValue)) syncPage();
-      });
+      .finally(finishAssignment);
   });
 
   const addGroupModalEl = document.getElementById('addGroupModal');
@@ -1167,7 +1180,7 @@
         'X-Requested-With': 'fetch',
       },
       body: payload,
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
       credentials: 'same-origin',
     })
       .then(async (resp) => {
@@ -1217,7 +1230,7 @@
     clearGroupManageAlert();
     setGroupRowPending(row, true, trigger, '删除中…');
     fetch(url, {
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
       method: 'POST',
       headers: {
         'X-CSRFToken': window.appGetCsrfToken ? window.appGetCsrfToken() : '',
@@ -1474,7 +1487,7 @@
         'X-Requested-With': 'fetch',
       },
       body: formData,
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
     })
       .then(async (resp) => {
         const data = await resp.json().catch(() => ({}));
@@ -1544,7 +1557,7 @@
       const response = await fetch(url, {
         method: 'POST',
         headers: { 'X-CSRFToken': window.appGetCsrfToken(), 'X-Requested-With': 'fetch' },
-        signal: AbortSignal.timeout?.(15000),
+        signal: window.appTimeoutSignal(15000),
       });
       const data = await response.json().catch(() => ({}));
       if (data.error === 'reauth_required' && data.redirect) {
@@ -1626,7 +1639,7 @@
     window.appSetButtonLoading(button, true, { label: '处理中' });
     try {
       const response = await fetch(form.getAttribute('action'), {
-        method: 'POST', body, signal: AbortSignal.timeout?.(15000),
+        method: 'POST', body, signal: window.appTimeoutSignal(15000),
         headers: { 'X-Requested-With': 'fetch', 'X-List-Viewer': tbody.dataset.viewer },
       });
       if (response.redirected) return location.replace(response.url);

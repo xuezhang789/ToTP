@@ -243,7 +243,7 @@
           (params.get('digits') ?? '6') !== '6' || (params.get('period') ?? '30') !== '30') return false;
       const label = decodeURIComponent(url.pathname.slice(1)).trim() || params.get('issuer') || '';
       if (!nameField.value || nameField.value === autoName) {
-        autoName = label.slice(0, 64);
+        autoName = Array.from(label).slice(0, 64).join('');
         nameField.value = autoName;
       }
       return true;

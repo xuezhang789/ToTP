@@ -29,7 +29,7 @@
       if (!pending) showStatus(seconds <= 5 ? '即将刷新' : '自动刷新', seconds <= 5 ? 'warning' : 'on');
     }
   }, () => {
-    clearCode();
+    clearCode(active);
     if (active) refreshCode();
   });
 
@@ -41,14 +41,14 @@
     codeEl.lastElementChild.textContent = code.slice(split);
   }
 
-  function clearCode() {
+  function clearCode(renewing = false) {
     timer.stop();
     displayCode('•'.repeat(Number(form.elements.digits.value)));
     remainEl.textContent = '--';
     resultCard.style.removeProperty('--life');
     resultCard.classList.remove('is-expiring');
-    generatedAtEl.textContent = `生成后每 ${form.elements.period.value} 秒自动刷新`;
-    showStatus('等待生成');
+    generatedAtEl.textContent = renewing ? '正在获取新一轮验证码…' : `生成后每 ${form.elements.period.value} 秒自动刷新`;
+    if (!renewing) showStatus('等待生成');
     codeEl.disabled = copyBtn.disabled = true;
   }
 
@@ -87,6 +87,9 @@
     if (active && copyBtn.disabled) refreshCode();
   }
   document.addEventListener('visibilitychange', () => document.hidden ? cancel() : resume());
+  window.addEventListener('focus', () => {
+    if (!document.hidden && !document.body.hidden) timer.sync();
+  });
   document.addEventListener('sessionverified', resume);
   // 只恢复之前已成功生成的会话。编辑、清空或离开页面都会撤销自动刷新。
   function offline() {
