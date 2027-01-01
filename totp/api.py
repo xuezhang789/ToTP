@@ -71,10 +71,12 @@ def api_tokens(request):
                 value = int(part)
                 if 0 < value < 2**63:
                     ids.add(value)
-        queryset = queryset.filter(id__in=ids)
+        # 个人时间索引适用于翻页，但在未执行 ANALYZE 的大库里，SQLite 也可能用它
+        # 扫描用户的全部条目来匹配十个 ID。按主键取当前页，保留上面的授权条件。
+        queryset = queryset.filter(id__in=ids).order_by("pk")
 
     # 每次重新核对可见范围，移入回收站或撤销成员权限后立即生效。
-    for entry_id, encrypted in queryset.order_by().values_list("pk", "secret_encrypted").iterator(chunk_size=200):
+    for entry_id, encrypted in queryset.values_list("pk", "secret_encrypted").iterator(chunk_size=200):
         try:
             secret = decrypt_str(encrypted)
             code, item_remaining = totp_code_base32(

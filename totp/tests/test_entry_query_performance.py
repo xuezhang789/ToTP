@@ -21,6 +21,24 @@ class EntryQueryTests(TestCase):
         cls.team = Team.objects.create(owner=cls.other, name="Engineering")
         cls.team.memberships.create(user=cls.user, role="member")
 
+    def test_personal_refresh_uses_primary_key_order_and_returns_requested_rows_only(self):
+        from totp.utils import encrypt_str
+
+        cipher = encrypt_str("JBSWY3DPEHPK3PXP")
+        items = TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.user, name=f"Item-{i}", secret_encrypted=cipher) for i in range(20)
+        ])
+        self.client.force_login(self.user)
+        wanted = [row.pk for row in items[::2]]
+        with CaptureQueriesContext(connection) as queries:
+            response = self.client.get(reverse("totp:api_tokens"), {
+                "space": "personal", "ids": ",".join(map(str, reversed(wanted))),
+            })
+        self.assertEqual([item["id"] for item in response.json()["items"]], wanted)
+        reads = [row["sql"] for row in queries if "secret_encrypted" in row["sql"]]
+        self.assertEqual(len(reads), 1)
+        self.assertIn("ORDER BY", reads[0])
+
     def test_recent_pages_keep_all_pins_and_exact_group_counts(self):
         # 相同的创建时间，分页还必须按主键稳定排序。
         now = timezone.now()
