@@ -38,7 +38,7 @@ from .models import (
     log_team_audit,
 )
 from .preferences import back_to_list, personal_order
-from .querysets import entries_queryset_for_list
+from .querysets import creator_links, entries_queryset_for_list, team_page
 from .utils import (
     encrypt_str,
     normalize_google_secret,
@@ -202,10 +202,6 @@ def _get_entry_for_user(user, pk, *, include_deleted=False, require_manage=False
     return entry
 
 
-def _creator_accessible_one_time_links(user):
-    return OneTimeLink.objects.filter(created_by=user, entry__in=TOTPEntry.all_objects.for_user(user))
-
-
 def _active_one_time_links_queryset(queryset, *, now=None):
     return queryset.filter(OneTimeLink.active_condition(now or timezone.now()))
 
@@ -291,6 +287,7 @@ def list_view(request):
     entry_qs, groups = entries_queryset_for_list(
         user=request.user,
         selected_team=selected_team,
+        can_manage=can_manage,
         space=space,
         q=q,
         group_id=group_id,
@@ -313,13 +310,20 @@ def list_view(request):
     revoke_id = request.GET.get("revoke", "")
     if not fragment and revoke_id.isdecimal() and len(revoke_id) <= 19 and int(revoke_id) < 2**63 and _has_recent_reauth(request):
         pending_link = _active_one_time_links_queryset(
-            _creator_accessible_one_time_links(request.user)
+            creator_links(request.user)
         ).filter(pk=revoke_id).values("id", "entry__name").first()
 
-    entry_qs, sort_mode, favorites = personal_order(request, entry_qs)
-    paginator = Paginator(entry_qs, 10)
-    page_number = request.GET.get("page")
-    page_obj = paginator.get_page(page_number)
+    ordered, sort_mode, favorites = personal_order(request, entry_qs)
+    number = request.GET.get("page")
+    if space == "personal":
+        paginator = Paginator(ordered, 10)
+        # 仅“只看收藏”会改变结果范围，其他排序无需为统计总数逐一关联偏好表。
+        if not favorites:
+            paginator.count = entry_qs.count()
+        page_obj = paginator.get_page(number)
+    else:
+        page_obj = team_page(ordered, number, per_page=10)
+        paginator = page_obj.paginator
     if space == "teams":
         # 团队自有条目已经带有来源，仅共享的个人条目需要查询可见团队。
         prefetch_related_objects(
@@ -346,6 +350,11 @@ def list_view(request):
             shares = entry.shared_teams.all()
         else:
             shares = getattr(entry, "visible_teams", ())
+        if space == "teams":
+            # 关键词仅命中团队名时，进入单个团队后应清除。共享账号仅按名称匹配。
+            # 初次渲染和复用旧行都返回相同的来源链接参数。
+            keep_query = q.lower() not in entry.team.name.lower() if entry.team_id else q.lower() in entry.name.lower()
+            entry.source_query = q if keep_query else ""
         source = entry.user.username if selected_team and not entry.team_id else None
         # 仅在本次授权查询命中后比较版本。共享范围、来源或权限改变时不复用旧行。
         entry.row_revision = _page_revision(
@@ -356,7 +365,7 @@ def list_view(request):
         entry.unchanged = entry.row_revision in known_rows
         rows.append(entry.row_revision)
     counts = {group.pk: group.entry_count for group in groups}
-    revision = _page_revision(request.user.pk, space, options, counts, paginator.count, page_obj.number, rows)
+    revision = _page_revision(request.user.pk, space, q, options, counts, paginator.count, page_obj.number, rows)
     if fragment and request.headers.get("X-List-Revision") == revision:
         return HttpResponse(status=204)
 

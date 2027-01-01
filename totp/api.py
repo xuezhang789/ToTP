@@ -103,7 +103,7 @@ def api_tokens(request):
     payload = {"remaining": remaining, "remaining_ms": remaining * 1000 - timestamp_ms % 1000, "items": items}
     if role:
         payload["role"] = role
-    response = JsonResponse(payload)
+    response = JsonResponse(payload, json_dumps_params={"separators": (",", ":")})
     response["Cache-Control"] = "no-store"
     response["Pragma"] = "no-cache"
     return response

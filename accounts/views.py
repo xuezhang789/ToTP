@@ -35,6 +35,7 @@ from google.oauth2 import id_token
 from project.mail import mail_available
 from project.utils import client_ip
 from totp.models import OneTimeLink, TOTPEntry
+from totp.querysets import creator_links
 
 from . import auth_service, captcha
 from .forms import (
@@ -657,18 +658,16 @@ def profile_view(request):
     security_alerts: list[dict[str, str]] = []
     entry_qs = TOTPEntry.objects.for_user(user)
     stale_cutoff = now - timedelta(days=90)
+    # for_user 通过子查询判断团队和共享权限，每条账号只出现一次。
     entry_counts = entry_qs.aggregate(
-        total_entries=Count("id", distinct=True),
-        personal_entries=Count("id", filter=Q(team__isnull=True, user=user), distinct=True),
-        stale_entries=Count("id", filter=Q(created_at__lt=stale_cutoff), distinct=True),
+        total_entries=Count("id"),
+        personal_entries=Count("id", filter=Q(team__isnull=True, user=user)),
+        stale_entries=Count("id", filter=Q(created_at__lt=stale_cutoff)),
     )
     total_entries = entry_counts.get("total_entries") or 0
     personal_entries = entry_counts.get("personal_entries") or 0
     team_entries = total_entries - personal_entries
-    active_links = (
-        OneTimeLink.active.filter(created_by=user, entry__in=TOTPEntry.all_objects.for_user(user))
-        .count()
-    )
+    active_links = creator_links(user).filter(OneTimeLink.active_condition(now)).count()
     if active_links:
         security_alerts.append({
             "message": f"有 {active_links} 条一次性访问链接仍有效，请撤销不再使用的链接。",

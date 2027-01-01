@@ -13,7 +13,7 @@ from django.core.cache import cache
 from django.core.mail import get_connection
 from django.core.paginator import Paginator
 from django.db import IntegrityError, transaction
-from django.db.models import F, Q
+from django.db.models import Count, F, Q
 from django.http import Http404, JsonResponse, StreamingHttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -40,11 +40,11 @@ from .models import (
     log_entry_audit,
     log_team_audit,
 )
+from .querysets import creator_links
 from .recipients import check_recipient, recipient_fields
 from .utils import decrypt_str, normalize_google_secret, totp_code_base32
 from .views import (
     _active_one_time_links_queryset,
-    _creator_accessible_one_time_links,
     _get_entry_for_user,
     _get_team_membership,
     _has_recent_reauth,
@@ -161,6 +161,29 @@ def _filter_one_time_link_queryset(
     return queryset, days_value
 
 
+def _link_listing(queryset, *, team=False):
+    # 列表不需要链接摘要、密文、账号资料或用户凭据。导出沿用单独的字段范围。
+    fields = [
+        "audience", "recipient_email", "recipient_user__username", "expires_at", "created_at",
+        "note", "max_views", "view_count", "revoked_at", "first_viewed_at", "last_viewed_at",
+        "last_view_ip", "last_view_user_agent", "entry__is_deleted", "entry__name",
+        "entry__team__name", "entry__asset__name", "entry__group__name",
+    ]
+    if team:
+        fields.append("created_by__username")
+    return queryset.select_related("recipient_user").only(*fields).order_by("-created_at", "-pk")
+
+
+def _link_page(queryset, number, now):
+    # 在同一个筛选范围和时间点统计两种总数，避免对每条链接重复核对权限。
+    counts = queryset.aggregate(
+        total=Count("pk"), active=Count("pk", filter=OneTimeLink.active_condition(now)),
+    )
+    paginator = Paginator(queryset, 20)
+    paginator.count = counts["total"]
+    return paginator.get_page(number), counts["active"]
+
+
 def _build_link_records(page_obj):
     status_labels = {
         "active": "可用",
@@ -209,7 +232,7 @@ def one_time_link_audit(request):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = _creator_accessible_one_time_links(request.user).select_related(
+    queryset = creator_links(request.user).select_related(
         "entry",
         "entry__group",
         "entry__asset",
@@ -225,13 +248,12 @@ def one_time_link_audit(request):
         space=space,
         team_id=team_id,
     )
-    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = _link_listing(queryset)
 
-    paginator = Paginator(queryset, 20)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now)
+    paginator = page_obj.paginator
     records = _build_link_records(page_obj)
 
-    active_count = _active_one_time_links_queryset(queryset, now=now).count()
     params = request.GET.copy()
     params.pop("page", None)
     params["space"] = space
@@ -240,7 +262,7 @@ def one_time_link_audit(request):
     querystring = params.urlencode()
     memberships = TeamMembership.objects.filter(
         user=request.user, team__dissolved_at__isnull=True
-    ).select_related("team").order_by("team__name") if space == "team" else []
+    ).select_related("team").only("team__name").order_by("team__name") if space == "team" else []
     is_filtered = bool(status or team_id or q or days_value or unvisited)
 
     team_label_map = {str(m.team_id): m.team.name for m in memberships}
@@ -334,7 +356,7 @@ def one_time_link_audit_export(request):
     days_raw = (request.GET.get("days") or "").strip()
     unvisited = (request.GET.get("unvisited") or "").strip()
 
-    queryset = _creator_accessible_one_time_links(request.user).select_related(
+    queryset = creator_links(request.user).select_related(
         "entry",
         "entry__team",
     )
@@ -444,19 +466,18 @@ def one_time_link_team_audit(request, team_id: int):
         creator=creator,
         team_id=team_id,
     )
-    queryset = queryset.select_related("recipient_user").defer("entry__secret_encrypted").order_by("-created_at", "-pk")
+    queryset = _link_listing(queryset, team=True)
 
-    paginator = Paginator(queryset, 20)
-    page_obj = paginator.get_page(request.GET.get("page"))
+    page_obj, active_count = _link_page(queryset, request.GET.get("page"), now)
+    paginator = page_obj.paginator
     records = _build_link_records(page_obj)
 
-    active_count = _active_one_time_links_queryset(queryset, now=now).count()
     params = request.GET.copy()
     params.pop("page", None)
     querystring = params.urlencode()
     creator_memberships = (
         TeamMembership.objects.filter(team_id=team_id)
-        .select_related("user")
+        .select_related("user").only("role", "user__username")
         .order_by("user__username")
     )
     is_filtered = bool(status or creator or q or days_value or unvisited)
@@ -730,7 +751,7 @@ def _send_link_reminder(connection, team, items, audit_url):
 @require_POST
 @transaction.atomic
 def batch_invalidate_one_time_links(request):
-    return _revoke_selected(request, _creator_accessible_one_time_links(request.user))
+    return _revoke_selected(request, creator_links(request.user))
 
 
 def _revoke_selected(request, accessible):
@@ -914,7 +935,7 @@ def invalidate_one_time_link(request, pk: int):
         return _reauth_json(request)
 
     link = get_object_or_404(
-        _creator_accessible_one_time_links(request.user).select_related("entry", "entry__team"),
+        creator_links(request.user).select_related("entry", "entry__team"),
         pk=pk,
     )
     if not link.is_active:
