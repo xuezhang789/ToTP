@@ -1,60 +1,41 @@
-<div class="modal fade" id="addGroupModal" tabindex="-1" aria-labelledby="addGroupModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
+<div class="modal fade code-modal" id="addGroupModal" tabindex="-1" aria-labelledby="addGroupModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
         <div class="modal-content app-modal-shell border-0 shadow">
-            <form method="post" action="{% url 'totp:add_group' %}">
-                {% csrf_token %}
-                <div class="modal-header app-modal-header">
-                    <div class="app-modal-title-wrap">
-                        <h5 class="modal-title app-modal-title" id="addGroupModalLabel">管理分组</h5>
+            <div class="modal-header app-modal-header">
+                <h2 class="modal-title app-modal-title" id="addGroupModalLabel"><i class="bi bi-folder2" aria-hidden="true"></i>管理分组</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                <form method="post" action="{% url 'totp:add_group' %}{% querystring space='personal' %}">
+                    {% csrf_token %}
+                    <label class="form-label" for="addGroupName">新分组名称</label>
+                    <div class="d-flex gap-2">
+                        <input id="addGroupName" name="name" class="form-control" placeholder="例如 工作邮箱" required maxlength="40" data-autofocus aria-describedby="groupNameHint">
+                        <button class="btn btn-primary text-nowrap" type="submit">新建分组</button>
                     </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
-                </div>
-                <div class="modal-body app-modal-body">
-                    <div class="mb-3">
-                        <label class="form-label" for="addGroupName">新分组名称</label>
-                        <input id="addGroupName" name="name" class="form-control" placeholder="如：工作" required maxlength="40" data-autofocus>
-                        <div class="form-text">最多 40 个字符。</div>
-                    </div>
-
-                    <div class="app-modal-panel app-modal-panel-subtle">
-                        <div class="app-modal-section-head">
-                            <div>
-                                <div class="app-modal-section-title">管理已有分组</div>
-                            </div>
+                    <div class="form-text" id="groupNameHint">最多 40 个字符。</div>
+                </form>
+                <section aria-labelledby="existingGroupsLabel">
+                    <h3 class="app-modal-section-title" id="existingGroupsLabel">已有分组</h3>
+                    <div id="groupManageAlert" class="alert alert-danger d-none small py-2 px-3" role="alert"></div>
+                    <div id="groupManageList">
+                        <div id="groupManageEmpty" class="text-muted small py-3 text-center{% if groups %} d-none{% endif %}">暂无分组</div>
+                        {% for g in groups %}
+                        <div class="group-edit-row" data-group-id="{{ g.id }}"
+                             data-entry-count="{{ g.entry_count|default:0 }}"
+                             data-rename-url="{% url 'totp:rename_group' pk=g.id %}"
+                             data-delete-url="{% url 'totp:delete_group' pk=g.id %}">
+                            <input type="text" class="form-control group-name-input" value="{{ g.name }}"
+                                   maxlength="40" aria-label="分组名称" id="groupName-{{ g.id }}">
+                            <span class="text-muted small text-nowrap group-count">{{ g.entry_count|default:0 }} 条</span>
+                            <button type="button" class="btn btn-outline-secondary group-save-btn" aria-describedby="groupName-{{ g.id }}">保存</button>
+                            <button type="button" class="btn btn-link text-danger text-decoration-none group-delete-btn" aria-describedby="groupName-{{ g.id }}">删除</button>
                         </div>
-                        <div id="groupManageAlert" class="alert alert-danger d-none small py-2 px-3" role="alert"></div>
-                        <div class="list-group" id="groupManageList">
-                            <div id="groupManageEmpty" class="list-group-item text-muted small {% if groups %}d-none{% endif %}">
-                                暂无分组
-                            </div>
-                            {% for g in groups %}
-                            <div class="list-group-item d-flex align-items-center flex-wrap gap-2"
-                                 data-group-id="{{ g.id }}"
-                                 data-entry-count="{{ g.entry_count|default:0 }}"
-                                 data-rename-url="{% url 'totp:rename_group' pk=g.id %}"
-                                 data-delete-url="{% url 'totp:delete_group' pk=g.id %}">
-                                <div class="flex-grow-1 min-width-0">
-                                    <input type="text" class="form-control group-name-input" value="{{ g.name }}"
-                                           maxlength="40" aria-label="分组名称">
-                                </div>
-                                <div class="text-muted small text-nowrap group-count">
-                                    {{ g.entry_count|default:0 }} 条
-                                </div>
-                                <div class="d-flex flex-wrap gap-2">
-                                    <button type="button" class="btn btn-outline-secondary group-save-btn">保存</button>
-                                    <button type="button" class="btn btn-outline-danger group-delete-btn">删除</button>
-                                </div>
-                            </div>
-                            {% endfor %}
-                        </div>
-                        <div class="form-text mt-2">删除后，分组内的密钥会移动到「未分组」。</div>
+                        {% endfor %}
                     </div>
-                </div>
-                <div class="modal-footer app-modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-                    <button class="btn btn-primary" type="submit">新建分组</button>
-                </div>
-            </form>
+                    <div class="form-text mt-2">删除分组后，组内账号会移到「未分组」。</div>
+                </section>
+            </div>
         </div>
     </div>
 </div>

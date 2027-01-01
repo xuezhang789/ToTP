@@ -70,7 +70,7 @@
     const form = button.form;
     const permanent = form.id === 'trashForm';
     const body = new FormData(form);
-    let target, name, team = button.dataset.team;
+    let target, name, details, team = button.dataset.team;
     const selection = document.getElementById('deleteSelection');
     selection.replaceChildren();
     selection.hidden = true;
@@ -85,6 +85,10 @@
         const row = form.querySelector('.trash-checkbox[value="' + id + '"]').closest('tr');
         name = row.querySelector('.entry-name').textContent;
         team = row.querySelector('.entry-space-badge')?.textContent;
+        // 回收站允许同名记录，确认时同时显示归属和本次删除时间。
+        const assignment = row.querySelector('.trash-assignment').textContent;
+        const deletedAt = row.querySelector('.trash-deleted time')?.textContent;
+        details = deletedAt ? assignment + ' · 删除于 ' + deletedAt : assignment;
         if (ids.length > 1) {
           const item = document.createElement('li');
           if (team && !body.get('team')) {
@@ -93,7 +97,12 @@
             badge.textContent = team;
             item.append(badge);
           }
-          item.append(name);
+          const title = document.createElement('span');
+          title.textContent = name;
+          const note = document.createElement('span');
+          note.className = 'd-block text-muted';
+          note.textContent = details;
+          item.append(title, note);
           selection.append(item);
         }
       }
@@ -110,7 +119,14 @@
     pending = { body, url: form.getAttribute('action'), button, target };
     document.getElementById('deleteTitle').textContent = permanent ? '永久删除' : '删除密钥';
     document.getElementById('deleteMessage').textContent = permanent ? '永久删除' + label + '？' : '将' + label + '移入回收站？';
-    document.getElementById('deleteHint').textContent = permanent ? '永久删除后无法恢复。' : button.dataset.deleteEntry;
+    const hint = document.getElementById('deleteHint');
+    hint.textContent = permanent ? '永久删除后无法恢复。' : button.dataset.deleteEntry;
+    if (permanent && selection.hidden) {
+      const note = document.createElement('span');
+      note.className = 'd-block mb-1';
+      note.textContent = details;
+      hint.prepend(note);
+    }
     submit.textContent = permanent ? '永久删除' : '移入回收站';
     showError('');
     if (google) prepareGoogle(target);

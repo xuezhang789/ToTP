@@ -1,19 +1,13 @@
 (function (global) {
   const DEFAULT_TEXTS = {
-    previewSummary: '预览结果如下，请确认后导入：',
     parseError: '解析失败，请检查格式',
     applyError: '导入失败，请稍后再试',
   };
 
-  function defaultSummary(summary, state) {
-    if (!summary) {
-      return DEFAULT_TEXTS.previewSummary;
-    }
-    const base = `共 ${summary.total} 条，预计新增 ${summary.new} 条，跳过 ${summary.existing} 条重复。`;
-    if (state.targetLabel && state.targetSpace !== 'personal') {
-      return `导入到 ${state.targetLabel}。团队成员可查看和复制验证码。${base}`;
-    }
-    return `导入到个人空间。${base}`;
+  function defaultSummary(summary) {
+    if (!summary.new) return `识别到的 ${summary.total} 条账号均已存在，无需重复导入。`;
+    return `识别到 ${summary.total} 条，预计新增 ${summary.new} 条`
+      + (summary.existing ? `，跳过同名账号 ${summary.existing} 条。` : '。');
   }
 
   function getCsrfToken() {
@@ -32,19 +26,13 @@
     if (!button) {
       return;
     }
+    button.disabled = loading;
     if (loading) {
-      button.disabled = true;
-      if (!button.dataset.originalLabel) {
-        button.dataset.originalLabel = button.innerHTML;
-      }
-      const text = label || button.dataset.originalLabel || '';
-      button.innerHTML = `<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>${text}`;
-    } else {
-      button.disabled = false;
-      if (button.dataset.originalLabel) {
-        button.innerHTML = button.dataset.originalLabel;
-        delete button.dataset.originalLabel;
-      }
+      button.dataset.originalLabel = button.textContent;
+      button.textContent = label;
+    } else if (button.dataset.originalLabel) {
+      button.textContent = button.dataset.originalLabel;
+      delete button.dataset.originalLabel;
     }
   }
 
@@ -77,7 +65,7 @@
           space: config.defaultSpace || 'personal',
           modal: event.currentTarget === modalEl ? 'import' : 'export_encrypted',
         });
-        for (const key of ['q', 'group', 'asset', 'page']) {
+        for (const key of ['q', 'group', 'asset', 'page', 'favorites', 'sort']) {
           const value = new URLSearchParams(location.search).get(key);
           if (value) next.set(key, value);
         }
@@ -89,6 +77,8 @@
       document.getElementById('exportEncryptedModal')?.addEventListener('show.bs.modal', confirmBeforeInput);
     }
 
+    const importBody = modalEl.querySelector('.modal-body');
+    const importSource = document.getElementById('importSource');
     const importModeRadios = modalEl.querySelectorAll('input[name="importMode"]');
     const importManualPanel = document.getElementById('importManualPanel');
     const importManualText = document.getElementById('importManualText');
@@ -97,18 +87,26 @@
     const password = document.getElementById('backupPassword');
     const passwordField = document.getElementById('backupPasswordField');
     let previewRequest;
+    let applyRequest;
     const importSpaceSelect = document.getElementById('importSpaceSelect');
     const importAssetField = document.getElementById('importAssetField');
     const importAssetSelect = document.getElementById('importAssetSelect');
     const importAssetUrlTemplate = document.getElementById('teamAssetOptionsUrlForImport');
+    const importCancelBtn = document.getElementById('importCancelBtn');
+    const importEditBtn = document.getElementById('importEditBtn');
     const importPreviewBtn = document.getElementById('importPreviewBtn');
     const importApplyBtn = document.getElementById('importApplyBtn');
+    const importFileName = document.getElementById('importFileName');
     const importErrorAlert = document.getElementById('importErrorAlert');
     const importWarningAlert = document.getElementById('importWarningAlert');
     const importWarningList = document.getElementById('importWarningList');
     const importPreviewWrapper = document.getElementById('importPreviewWrapper');
     const importPreviewBody = document.getElementById('importPreviewBody');
     const importPreviewSummary = document.getElementById('importPreviewSummary');
+    const importPreviewTarget = document.getElementById('importPreviewTarget');
+    const importPreviewAccess = document.getElementById('importPreviewAccess');
+    const importPreviewCounts = document.getElementById('importPreviewCounts');
+    const importGroupHeading = document.getElementById('importGroupHeading');
 
     const state = {
       previewToken: '',
@@ -148,12 +146,13 @@
       importAssetSelect.replaceChildren();
       const emptyOption = document.createElement('option');
       emptyOption.value = '';
-      emptyOption.textContent = '未归属';
+      emptyOption.textContent = '未归属 · 全员可用';
       importAssetSelect.appendChild(emptyOption);
       (items || []).forEach((item) => {
         const opt = document.createElement('option');
         opt.value = String(item.id);
-        opt.textContent = item.name;
+        opt.textContent = item.access_label ? item.name + ' · ' + item.access_label : item.name;
+        opt.dataset.version = item.version || '';
         importAssetSelect.appendChild(opt);
       });
     }
@@ -161,10 +160,12 @@
     async function refreshAssetField(requireSelection = false) {
       const teamId = parseTeamId(getCurrentSpace());
       importAssetField.classList.toggle('d-none', !teamId);
+      importAssetField.hidden = !teamId;
       assetRequestController?.abort();
       assetRequestController = null;
       setAssetOptions([]);
-      importAssetSelect.disabled = !!teamId;
+      importAssetSelect.disabled = true;
+      importPreviewBtn.disabled = !!teamId;
       if (!teamId) return;
 
       const controller = new AbortController();
@@ -180,15 +181,15 @@
         if (!response.ok || !data.ok) throw new Error();
         setAssetOptions(data.assets);
         if (state.targetAssetId) importAssetSelect.value = state.targetAssetId;
+        importAssetSelect.disabled = false;
         if (requireSelection || importAssetSelect.selectedIndex < 0) {
           state.targetAssetId = '';
           const placeholder = new Option('请重新选择资产', '', false, true);
           placeholder.disabled = true;
           importAssetSelect.prepend(placeholder);
           importAssetSelect.selectedIndex = 0;
-          showImportError('资产已变更，请重新选择并预览。');
+          showImportError('资产已变更，请重新选择并预览。', importAssetSelect);
         }
-        importAssetSelect.disabled = false;
       } catch {
         if (controller === assetRequestController) {
           importAssetSelect.options[0].textContent = '资产加载失败，请重试';
@@ -196,7 +197,10 @@
         }
       } finally {
         clearTimeout(timeout);
-        if (controller === assetRequestController) assetRequestController = null;
+        if (controller === assetRequestController) {
+          assetRequestController = null;
+          importPreviewBtn.disabled = false;
+        }
       }
     }
 
@@ -205,141 +209,95 @@
       return active ? active.value : 'manual';
     }
 
-    function hideImportFeedback() {
-      importErrorAlert?.classList.add('d-none');
-      if (importWarningAlert && importWarningList) {
-        importWarningAlert.classList.add('d-none');
-        importWarningList.replaceChildren();
-      }
-    }
-
-    function showImportError(message) {
-      if (global.appNotify) {
-        global.appNotify({ alertEl: importErrorAlert, variant: 'danger', message: message || DEFAULT_TEXTS.parseError });
-        return;
-      }
-      if (!importErrorAlert) {
-        return;
-      }
-      importErrorAlert.textContent = message;
-      importErrorAlert.classList.toggle('d-none', !message);
-    }
-
-    function focusImportInput(mode) {
-      const focusTarget = (element) => {
-        if (!element) {
-          return;
-        }
-        if (global.appFocusElement) {
-          global.appFocusElement(element);
-          return;
-        }
-        element.focus();
-      };
-      if (mode === 'file') {
-        focusTarget(importFileInput);
-        return;
-      }
-      focusTarget(importManualText);
+    function showImportError(message, field) {
+      window.appHideSensitiveFields(modalEl);
+      // 窄屏下将目标错误放在选择器旁，避免提示被输入区推到屏幕外。
+      if (field === importSpaceSelect || field === importAssetSelect) importSource.before(importErrorAlert);
+      else importSource.after(importErrorAlert);
+      importErrorAlert.textContent = message || DEFAULT_TEXTS.parseError;
+      importErrorAlert.classList.remove('d-none');
+      importErrorAlert.hidden = false;
+      (field || importErrorAlert).focus({ preventScroll: true });
+      importErrorAlert.scrollIntoView({ block: 'nearest' });
     }
 
     function showImportWarnings(warnings) {
-      if (!importWarningAlert || !importWarningList) {
-        return;
-      }
       importWarningList.replaceChildren();
-      if (warnings && warnings.length) {
-        warnings.forEach((text) => {
-          const li = document.createElement('li');
-          li.textContent = text;
-          importWarningList.appendChild(li);
-        });
-        importWarningAlert.classList.remove('d-none');
-      } else {
-        importWarningAlert.classList.add('d-none');
+      for (const text of warnings) {
+        const li = document.createElement('li');
+        li.textContent = text;
+        importWarningList.appendChild(li);
       }
+      importWarningAlert.hidden = !warnings.length;
     }
 
+    // 目的地在预览时仍可修改。返回编辑只撤销本次预览，保留原始文本或文件。
     function clearPreviewState() {
       previewRequest?.abort();
       previewRequest = null;
-      importPreviewBtn.hidden = false;
-      importPreviewBody?.replaceChildren();
       setButtonLoading(importPreviewBtn, false);
+      importPreviewBtn.disabled = !!assetRequestController;
       state.previewToken = '';
-      if (importPreviewWrapper) importPreviewWrapper.hidden = true;
-      if (importPreviewSummary) {
-        importPreviewSummary.textContent = DEFAULT_TEXTS.previewSummary;
-      }
-      if (importApplyBtn) {
-        importApplyBtn.hidden = true;
-        importApplyBtn.disabled = true;
-      }
+      importErrorAlert.classList.add('d-none');
+      importErrorAlert.hidden = true;
+      importErrorAlert.textContent = '';
+      importSource.hidden = false;
+      importPreviewWrapper.hidden = true;
+      importPreviewBody.replaceChildren();
+      importPreviewTarget.textContent = '';
+      importPreviewAccess.textContent = '';
+      importPreviewCounts.textContent = '';
+      showImportWarnings([]);
+      importEditBtn.hidden = true;
+      importCancelBtn.hidden = false;
+      importPreviewBtn.hidden = false;
+      importApplyBtn.hidden = true;
+      importApplyBtn.disabled = true;
     }
 
     function setImportMode(mode) {
       window.appHideSensitiveFields(modalEl);
-      if (mode === 'file') {
-        importManualPanel?.classList.add('d-none');
-        importFilePanel?.classList.remove('d-none');
-      } else {
-        importManualPanel?.classList.remove('d-none');
-        importFilePanel?.classList.add('d-none');
-      }
-      hideImportFeedback();
+      importManualPanel.hidden = mode !== 'manual';
+      importFilePanel.hidden = mode !== 'file';
       clearPreviewState();
-      if (importApplyBtn) {
-        delete importApplyBtn.dataset.originalLabel;
-        importApplyBtn.innerHTML = '确认导入';
-      }
-      setButtonLoading(importPreviewBtn, false);
     }
 
     function resetModal() {
-      state.previewToken = '';
-      state.targetLabel = '';
-      state.targetAssetId = '';
-      if (assetRequestController) {
-        assetRequestController.abort();
-        assetRequestController = null;
+      if (applyRequest) {
+        applyRequest.abort();
+        setApplying(false);
       }
       state.targetSpace = null;
-      if (importAssetSelect) {
-        importAssetSelect.value = '';
-      }
-
-      if (importManualText) {
-        importManualText.value = '';
-      }
-      if (importFileInput) {
-        importFileInput.value = '';
-        password.value = '';
-        passwordField.classList.add('d-none');
-      }
-      hideImportFeedback();
-      importPreviewBody?.replaceChildren();
-      clearPreviewState();
-      setButtonLoading(importPreviewBtn, false);
-      if (importModeRadios.length) {
-        importModeRadios.forEach((radio) => {
-          radio.checked = radio.value === 'manual';
-        });
-        setImportMode('manual');
-      }
+      state.targetLabel = '';
+      state.targetAssetId = '';
+      assetRequestController?.abort();
+      assetRequestController = null;
+      importAssetSelect.value = '';
+      importManualText.value = '';
+      importFileInput.value = '';
+      importFileName.textContent = '未选择文件';
+      password.value = '';
+      passwordField.hidden = true;
+      for (const radio of importModeRadios) radio.checked = radio.defaultChecked;
+      setImportMode(currentImportMode());
+      importBody.scrollTop = 0;
     }
 
     function renderImportPreview(entries, summary) {
-      if (!importPreviewWrapper || !importPreviewBody) {
-        return;
-      }
-      importPreviewBody.replaceChildren();
-      entries.forEach((entry) => {
+      window.appHideSensitiveFields(modalEl);
+      const personal = state.targetSpace === 'personal';
+      importGroupHeading.hidden = !personal;
+      const rows = document.createDocumentFragment();
+      for (const entry of entries) {
         const tr = document.createElement('tr');
         const nameTd = document.createElement('td');
+        nameTd.className = 'text-break';
         nameTd.textContent = entry.name || '—';
 
         const groupTd = document.createElement('td');
-        groupTd.textContent = entry.group || '—';
+        groupTd.hidden = !personal;
+        groupTd.className = 'text-break';
+        groupTd.textContent = personal ? entry.group || '未分组' : '';
 
         const sourceTd = document.createElement('td');
         sourceTd.textContent = entry.source || '—';
@@ -348,50 +306,52 @@
         statusTd.className = 'text-nowrap';
         const badge = document.createElement('span');
         badge.className = entry.exists ? 'badge text-bg-secondary' : 'badge text-bg-success';
-        badge.textContent = entry.exists ? '已存在' : '新建';
+        badge.textContent = entry.exists ? '跳过' : '新增';
         statusTd.appendChild(badge);
 
-        tr.appendChild(nameTd);
-        tr.appendChild(groupTd);
-        tr.appendChild(sourceTd);
-        tr.appendChild(statusTd);
-        importPreviewBody.appendChild(tr);
-      });
-      if (importPreviewSummary) {
-        importPreviewSummary.textContent = config.summaryFormatter(summary, state);
+        tr.append(nameTd, groupTd, sourceTd, statusTd);
+        rows.appendChild(tr);
       }
+      importPreviewBody.replaceChildren(rows);
+      importPreviewTarget.textContent = '导入到 ' + state.targetLabel;
+      importPreviewAccess.textContent = personal ? '仅自己可用' : '可用范围 · ' + state.assetAccess;
+      importPreviewCounts.textContent = config.summaryFormatter(summary, state);
+      importSource.hidden = true;
       importPreviewWrapper.hidden = false;
+      importPreviewBtn.hidden = true;
+      importEditBtn.hidden = false;
+      const hasNew = summary.new > 0;
+      importCancelBtn.hidden = hasNew;
+      importApplyBtn.hidden = !hasNew;
+      importApplyBtn.disabled = !hasNew;
+      if (hasNew) importApplyBtn.textContent = '确认导入 ' + summary.new + ' 条';
+      importBody.scrollTop = 0;
+      importPreviewSummary.focus({ preventScroll: true });
+      importPreviewSummary.scrollIntoView({ block: 'nearest' });
     }
 
     function handleSpaceChange() {
-      state.targetSpace = getCurrentSpace();
-      state.targetLabel = '';
+      window.appHideSensitiveFields(modalEl);
       state.targetAssetId = '';
-      if (importAssetSelect) {
-        importAssetSelect.value = '';
-      }
-      refreshAssetField();
       clearPreviewState();
-      hideImportFeedback();
+      refreshAssetField();
     }
 
     function handleAssetChange() {
-      state.targetAssetId = (importAssetSelect?.value || '').trim();
+      window.appHideSensitiveFields(modalEl);
+      state.targetAssetId = importAssetSelect.value;
       clearPreviewState();
-      hideImportFeedback();
     }
 
     function submitPreview() {
       window.appHideSensitiveFields(modalEl);
-      hideImportFeedback();
       clearPreviewState();
       const mode = currentImportMode();
       const formData = new FormData();
       formData.append('mode', mode);
       const currentSpace = getCurrentSpace();
       if (!currentSpace) {
-        showImportError('请选择要导入到的团队。');
-        importSpaceSelect.focus();
+        showImportError('请选择要导入到的团队。', importSpaceSelect);
         return;
       }
       formData.append('space', currentSpace);
@@ -403,17 +363,20 @@
       }
       if (teamId && importAssetSelect) {
         if (importAssetSelect.selectedOptions[0]?.disabled) {
-          showImportError('请先选择资产或“未归属”。');
-          importAssetSelect.focus();
+          showImportError('请先选择资产或“未归属”。', importAssetSelect);
           return;
         }
         formData.append('asset_id', (importAssetSelect.value || '').trim());
+        if (importAssetSelect.value) formData.append('asset_version', importAssetSelect.selectedOptions[0].dataset.version);
       }
       if (mode === 'file') {
         const file = importFileInput?.files?.[0];
         if (!file) {
-          showImportError('请选择要导入的文件');
-          focusImportInput(mode);
+          showImportError('请选择要导入的文件。', importFileInput);
+          return;
+        }
+        if (!file.size || file.size > 2 * 1024 * 1024) {
+          showImportError(file.size ? '文件超过 2 MB，请分批导入。' : '文件为空，请重新选择。', importFileInput);
           return;
         }
         formData.append('file', file);
@@ -421,14 +384,13 @@
       } else {
         const value = importManualText?.value.trim() || '';
         if (!value) {
-          showImportError('请粘贴待导入的内容');
-          focusImportInput(mode);
+          showImportError('请粘贴待导入的内容。', importManualText);
           return;
         }
         formData.append('manual_text', value);
       }
 
-      setButtonLoading(importPreviewBtn, true, '解析中...');
+      setButtonLoading(importPreviewBtn, true, '正在预览…');
 
       const controller = new AbortController();
       previewRequest = controller;
@@ -451,22 +413,14 @@
             throw new Error(message);
           }
           password.value = '';
-          state.previewToken = data.preview_token || '';
+          state.previewToken = data.summary.new ? data.preview_token : '';
           state.targetSpace = currentSpace;
-          state.targetLabel = data.target_label || (state.targetSpace === 'personal' ? '个人空间' : '');
-          if (data.asset_name) state.targetLabel += ' / ' + data.asset_name;
-          state.targetAssetId = (data.asset_id || '').toString();
-          if (importAssetSelect) {
-            importAssetSelect.value = state.targetAssetId;
-          }
-          renderImportPreview(data.entries, data.summary);
+          state.targetLabel = data.target_label;
+          state.assetAccess = data.asset_access_label;
+          if (teamId) state.targetLabel += ' / ' + (data.asset_name || '未归属资产');
+          state.targetAssetId = String(data.asset_id || '');
           showImportWarnings(data.warnings || []);
-          const hasNew = data.summary.new > 0;
-          importPreviewBtn.hidden = true;
-          importApplyBtn.hidden = !hasNew;
-          importApplyBtn.disabled = !hasNew;
-          if (!hasNew) importPreviewSummary.textContent += ' 无需重复导入。';
-          importPreviewWrapper.scrollIntoView({ block: 'nearest' });
+          renderImportPreview(data.entries, data.summary);
           if (typeof config.onPreviewSuccess === 'function') {
             config.onPreviewSuccess(data);
           }
@@ -475,33 +429,43 @@
           if (controller !== previewRequest) return;
           const network = controller.signal.aborted || err instanceof TypeError;
           showImportError(network ? '预览失败，请检查网络后重试。' : err.message || DEFAULT_TEXTS.parseError);
-          importErrorAlert.scrollIntoView({ block: 'nearest' });
         })
         .finally(() => {
           clearTimeout(timeout);
           if (controller === previewRequest) {
             previewRequest = null;
             setButtonLoading(importPreviewBtn, false);
+            importPreviewBtn.disabled = !!assetRequestController;
           }
         });
     }
 
-    const importBody = modalEl.querySelector('.modal-body');
     modalEl.addEventListener('hide.bs.modal', event => {
-      if (importBody.inert) event.preventDefault();
+      if (applyRequest) event.preventDefault();
     });
 
+    function setApplying(busy) {
+      if (!busy) applyRequest = null;
+      importBody.inert = busy;
+      importEditBtn.disabled = busy;
+      modalEl.querySelector('.btn-close').disabled = busy;
+      setButtonLoading(importApplyBtn, busy, '正在导入…');
+    }
+
     function submitApply() {
-      if (importBody.inert) return;
+      if (applyRequest) return;
       window.appHideSensitiveFields(modalEl);
-      if (!state.previewToken) {
-        showImportError('请先完成预览');
+      if (!state.previewToken || getCurrentSpace() !== state.targetSpace || importAssetSelect.value !== state.targetAssetId) {
+        clearPreviewState();
+        showImportError('请重新核对导入位置并预览。');
         return;
       }
-      importBody.inert = true;
-      setButtonLoading(importApplyBtn, true, '导入中...');
+      const controller = new AbortController();
+      applyRequest = controller;
+      setApplying(true);
+      const timeout = setTimeout(() => controller.abort(), 30000);
       fetch(config.applyUrl, {
-        signal: AbortSignal.timeout?.(30000),
+        signal: controller.signal,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -512,6 +476,7 @@
       })
         .then(async (resp) => {
           const data = await resp.json().catch(() => ({}));
+          if (controller !== applyRequest) return;
           if (data && data.error === 'reauth_required' && data.redirect) {
             window.location.href = data.redirect;
             return;
@@ -526,8 +491,9 @@
               : (data.error || DEFAULT_TEXTS.applyError);
             throw new Error(message);
           }
-          importBody.inert = false;
           if (typeof config.onApplySuccess === 'function') {
+            setApplying(false);
+            clearPreviewState();
             config.onApplySuccess(data);
             return;
           }
@@ -538,13 +504,13 @@
           }
         })
         .catch((err) => {
-          importBody.inert = false;
-          setButtonLoading(importApplyBtn, false);
+          if (controller !== applyRequest) return;
+          setApplying(false);
           clearPreviewState();
-          const connectionError = err.name === 'TimeoutError' || err instanceof TypeError;
+          const connectionError = controller.signal.aborted || err instanceof TypeError;
           showImportError(connectionError ? '未能确认导入结果，请检查列表后重新预览。' : err.message || DEFAULT_TEXTS.applyError);
-          importErrorAlert.scrollIntoView({ block: 'nearest' });
-        });
+        })
+        .finally(() => clearTimeout(timeout));
     }
 
     if (importModeRadios.length) {
@@ -562,17 +528,23 @@
     importSpaceSelect?.addEventListener('change', handleSpaceChange);
     importAssetSelect?.addEventListener('change', handleAssetChange);
     function inputChanged() {
-      clearPreviewState();
-      hideImportFeedback();
+      if (previewRequest || !importPreviewWrapper.hidden || importErrorAlert.textContent) clearPreviewState();
     }
     importManualText?.addEventListener('input', inputChanged);
     password.addEventListener('input', inputChanged);
     importFileInput?.addEventListener('change', () => {
       window.appHideSensitiveFields(modalEl);
       clearPreviewState();
-      hideImportFeedback();
       password.value = '';
-      passwordField.classList.toggle('d-none', !/\.json$/i.test(importFileInput.files[0]?.name || ''));
+      const filename = importFileInput.files[0]?.name || '';
+      importFileName.textContent = filename || '未选择文件';
+      passwordField.hidden = !/\.json$/i.test(filename);
+    });
+    importEditBtn.addEventListener('click', () => {
+      clearPreviewState();
+      importBody.scrollTop = 0;
+      const field = currentImportMode() === 'file' ? importFileInput : importManualText;
+      field.focus();
     });
     importPreviewBtn?.addEventListener('click', submitPreview);
     importApplyBtn?.addEventListener('click', submitApply);

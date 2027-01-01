@@ -8,6 +8,12 @@
   const assetField = document.querySelector('[data-asset-field]');
   const assetSelect = document.getElementById('entryAssetSelect');
   const assetUrlTemplateInput = document.getElementById('teamAssetOptionsUrl');
+  const modal = document.getElementById('addModal');
+  const modalBody = modal.querySelector('.modal-body');
+  const qrInput = document.getElementById('qrFile');
+  const pickFromGallery = document.getElementById('pickFromGallery');
+  const secretField = document.getElementById('secretInput');
+  const nameField = document.getElementById('addEntryName');
 
   function buildAssetUrl(teamId) {
     const template = assetUrlTemplateInput?.value || '';
@@ -24,18 +30,19 @@
     assetSelect.replaceChildren();
     const emptyOption = document.createElement('option');
     emptyOption.value = '';
-    emptyOption.textContent = '未归属';
+    emptyOption.textContent = '未归属 · 全员可用';
     assetSelect.appendChild(emptyOption);
     (items || []).forEach((item) => {
       const opt = document.createElement('option');
       opt.value = String(item.id);
-      opt.textContent = item.name;
+      opt.textContent = item.access_label ? item.name + ' · ' + item.access_label : item.name;
+      opt.dataset.version = item.version || '';
       assetSelect.appendChild(opt);
     });
   }
 
   let assetRequest;
-  function refreshTeamFields() {
+  function refreshTeamFields(requireSelection = false) {
     assetRequest?.abort();
     assetRequest = null;
     const isTeam = !teamSelect.disabled;
@@ -62,9 +69,16 @@
         setAssetOptions(data.assets || []);
         assetSelect.disabled = false;
         const config = window.TotpListConfig;
-        if (config.defaultSpace === 'team:' + teamId && config.defaultAsset) {
+        if (config.defaultSpace === 'team:' + teamId && config.defaultAsset && config.defaultAsset !== '0') {
           assetSelect.value = config.defaultAsset;
-          if (!assetSelect.value) assetSelect.selectedIndex = 0;
+        }
+        if (requireSelection || assetSelect.selectedIndex < 0) {
+          const placeholder = new Option('请重新选择资产', '', false, true);
+          placeholder.disabled = true;
+          assetSelect.prepend(placeholder);
+          assetSelect.selectedIndex = 0;
+          window.appInlineAlert(addAlert, 'warning', '资产或访问范围已变化，请重新选择资产并核对可见范围。');
+          assetSelect.focus();
         }
       })
       .catch(() => {
@@ -81,11 +95,12 @@
     addAlert.classList.add('d-none');
     refreshTeamFields();
   });
-  const modal = document.getElementById('addModal');
-  modal.addEventListener('show.bs.modal', refreshTeamFields);
+  modal.addEventListener('show.bs.modal', () => refreshTeamFields());
+  modal.addEventListener('shown.bs.modal', () => { modalBody.scrollTop = 0; });
   let saving = false;
   modal.addEventListener('hide.bs.modal', event => {
     if (saving) event.preventDefault();
+    else cancelScan();
   });
   addForm.addEventListener('submit', async event => {
     event.preventDefault();
@@ -100,7 +115,25 @@
       if (!assetRequest) refreshTeamFields();
       return;
     }
+    if (!teamSelect.disabled && assetSelect.selectedOptions[0]?.disabled) {
+      window.appInlineAlert(addAlert, 'warning', '请重新选择资产或“未归属”。');
+      assetSelect.focus();
+      return;
+    }
+    // 仅给提交数据补全名称。首次校验失败后允许用户继续修改服务名和账号。
     nameField.value = nameField.value.trim();
+    const displayName = nameField.value || [addForm.elements.service.value.trim(), addForm.elements.account.value.trim()].filter(Boolean).join(' ');
+    nameField.required = !displayName;
+    if (Array.from(displayName).length > 64) {
+      window.appInlineAlert(addAlert, 'warning', '请填写不超过 64 个字符的显示名称。');
+      nameField.focus();
+      return;
+    }
+    if (addForm.querySelector('.entry-details :invalid')) {
+      addForm.querySelector('.entry-details').open = true;
+      addForm.reportValidity();
+      return;
+    }
     if (!addForm.checkValidity()) {
       addForm.classList.add('was-validated');
       const invalid = window.appFocusFirstInvalid(addForm);
@@ -109,18 +142,21 @@
       return;
     }
     saving = true;
-    addForm.querySelector('.space-target').inert = true;
+    modalBody.inert = true;
     window.appSetButtonLoading(addSubmitBtn, true, { label: '保存中' });
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 15000);
     try {
       const headers = { 'X-Requested-With': 'fetch' };
       const params = new URLSearchParams(location.search);
-      if (!['page', 'group', 'asset', 'q'].some(key => params.get(key))) {
+      if (!['page', 'group', 'asset', 'q', 'favorites'].some(key => params.get(key))) {
         headers['X-List-Space'] = window.TotpListConfig.defaultSpace;
       }
+      const body = new FormData(addForm);
+      body.set('name', displayName);
+      if (body.get('asset_id')) body.set('asset_version', assetSelect.selectedOptions[0].dataset.version);
       const response = await fetch(addForm.action, {
-        method: 'POST', body: new FormData(addForm), headers, signal: controller.signal,
+        method: 'POST', body, headers, signal: controller.signal,
       });
       if (response.redirected) {
         window.location.assign(response.url);
@@ -131,9 +167,13 @@
         return;
       }
       const data = await response.json();
+      modalBody.inert = false;
       if (!response.ok || !data.ok) {
         window.appInlineAlert(addAlert, 'danger', data.message || '保存失败，请检查权限。');
-        window.appFocusElement(addForm.elements.namedItem(data.field));
+        if (data.field === 'asset_id') return refreshTeamFields(true);
+        const field = addForm.elements.namedItem(data.field);
+        if (field?.closest('details')) field.closest('details').open = true;
+        field?.focus();
         return;
       }
       secretField.value = '';
@@ -149,7 +189,7 @@
     } finally {
       clearTimeout(timeout);
       saving = false;
-      addForm.querySelector('.space-target').inert = false;
+      modalBody.inert = false;
       window.appSetButtonLoading(addSubmitBtn, false);
     }
   });
@@ -158,50 +198,36 @@
   const ZXING_INTEGRITY = 'sha384-DOP3OlIzNeWpufSZMxZihUYSqCAZFirsVmSAVg8ItvU9ac1FcQF6ZHjQ9CbCznNS';
   let readerPromise = null;
 
-  function loadScriptOnce(src) {
-    return new Promise((resolve, reject) => {
-      if (window.ZXing?.BrowserQRCodeReader) {
-        resolve(window.ZXing);
-        return;
-      }
-      const existing = document.getElementById('zxing-script');
-      if (existing) {
-        existing.addEventListener('load', () => resolve(window.ZXing), { once: true });
-        existing.addEventListener('error', () => reject(new Error('ZXing 加载失败')), { once: true });
-        return;
-      }
-      const script = document.createElement('script');
-      script.id = 'zxing-script';
-      script.src = src;
-      script.integrity = ZXING_INTEGRITY;
-      script.crossOrigin = 'anonymous';
-      script.async = true;
-      script.onload = () => resolve(window.ZXing);
-      script.onerror = () => reject(new Error('ZXing 加载失败'));
-      document.head.appendChild(script);
-    });
-  }
-
   function ensureCodeReader() {
-    if (readerPromise) {
-      return readerPromise;
+    if (window.ZXing?.BrowserQRCodeReader) return Promise.resolve(window.ZXing);
+    if (!readerPromise) {
+      readerPromise = new Promise((resolve, reject) => {
+        const script = document.createElement('script');
+        script.id = 'zxing-script';
+        script.src = ZXING_SRC;
+        script.integrity = ZXING_INTEGRITY;
+        script.crossOrigin = 'anonymous';
+        const timeout = setTimeout(fail, 10000);
+        function fail() {
+          clearTimeout(timeout);
+          script.onload = script.onerror = null;
+          script.remove();
+          readerPromise = null;
+          reject(new Error('ZXing 加载失败'));
+        }
+        script.onload = () => {
+          if (!window.ZXing?.BrowserQRCodeReader) return fail();
+          clearTimeout(timeout);
+          resolve(window.ZXing);
+        };
+        script.onerror = fail;
+        document.head.appendChild(script);
+      });
     }
-    readerPromise = loadScriptOnce(ZXING_SRC).then((ZXing) => {
-      if (!ZXing?.BrowserQRCodeReader) {
-        throw new Error('未找到二维码识别器');
-      }
-      return ZXing;
-    }).catch((error) => {
-      readerPromise = null;
-      document.getElementById('zxing-script')?.remove();
-      throw error;
-    });
     return readerPromise;
   }
 
-  const secretField = document.getElementById('secretInput');
-  const nameField = document.getElementById('addEntryName');
-  let scanVersion = 0;
+  let activeScan;
   let autoName = '';
   let scanned = false;
 
@@ -227,66 +253,53 @@
   }
 
   const unsupported = '需要标准 TOTP 设置链接（SHA1、6 位、30 秒）。';
+  function cancelScan() {
+    if (!activeScan) return;
+    if (activeScan.url) URL.revokeObjectURL(activeScan.url);
+    activeScan = null;
+    qrInput.disabled = addSubmitBtn.disabled = false;
+    window.appSetButtonLoading(pickFromGallery, false);
+  }
+
   secretField.addEventListener('input', () => {
-    scanVersion++;
+    cancelScan();
     scanned = false;
     const text = secretField.value.trim();
-    const invalid = /^otpauth:/i.test(text) && !fillLabel(text);
-    if (!/^otpauth:/i.test(text) && nameField.value === autoName) nameField.value = autoName = '';
+    const isLink = /^otpauth:/i.test(text);
+    const invalid = isLink && !fillLabel(text);
+    if ((!isLink || invalid) && nameField.value === autoName) nameField.value = autoName = '';
     secretField.setCustomValidity(invalid ? unsupported : '');
     window.appInlineAlert(addAlert, 'danger', invalid ? unsupported : '');
   });
 
-  async function decodeQrFile(file, qrInput) {
-    const addAlert = document.getElementById('addEntryAlert');
-    const pickFromGallery = document.getElementById('pickFromGallery');
-    function showError(message) {
-      if (window.appNotify) {
-        window.appNotify({ alertEl: addAlert, variant: 'danger', message });
-        return;
-      }
-      if (!addAlert) return;
-      addAlert.textContent = message;
-      addAlert.classList.remove('d-none');
+  async function decodeQrFile(file) {
+    if (saving || !modal.classList.contains('show')) return;
+    cancelScan();
+    window.appInlineAlert(addAlert, 'danger', '');
+    // 更换图片后不能误存上一张图片解出的密钥。
+    if (scanned) {
+      secretField.value = '';
+      if (nameField.value === autoName) nameField.value = autoName = '';
+      scanned = false;
     }
-    function clearError() {
-      if (!addAlert) return;
-      addAlert.textContent = '';
-      addAlert.classList.add('d-none');
+    if (file.size > 8 * 1024 * 1024) {
+      window.appInlineAlert(addAlert, 'danger', '请选择 8 MB 以内的二维码图片。');
+      return;
     }
-    function setLoading(flag) {
-      addSubmitBtn.disabled = flag;
-      if (qrInput) {
-        qrInput.disabled = flag;
-      }
-      if (pickFromGallery) {
-        window.appSetButtonLoading(pickFromGallery, flag, { label: '识别中' });
-      }
-    }
-    const version = ++scanVersion;
-    let imageUrl;
+    // 手动输入、粘贴新图片或关闭弹窗时，旧任务不再更新字段和按钮。
+    const scan = {};
+    activeScan = scan;
+    qrInput.disabled = addSubmitBtn.disabled = true;
+    window.appSetButtonLoading(pickFromGallery, true, { label: '识别中' });
     try {
-      clearError();
-      // 更换图片后不能误存上一张图片解出的密钥。
-      if (scanned) {
-        secretField.value = '';
-        if (nameField.value === autoName) nameField.value = autoName = '';
-        scanned = false;
-      }
-      if (file.size > 8 * 1024 * 1024) {
-        showError('请选择 8 MB 以内的二维码图片');
-        return;
-      }
-      setLoading(true);
       const ZXing = await ensureCodeReader();
-      if (version !== scanVersion) return;
-      imageUrl = URL.createObjectURL(file);
+      if (scan !== activeScan) return;
       const image = new Image();
-      image.src = imageUrl;
+      scan.url = image.src = URL.createObjectURL(file);
       await image.decode();
-      if (version !== scanVersion) return;
+      if (scan !== activeScan) return;
       if (image.naturalWidth * image.naturalHeight > 16000000) {
-        showError('图片分辨率过高，请裁剪至二维码区域');
+        window.appInlineAlert(addAlert, 'danger', '图片分辨率过高，请裁剪至二维码区域。');
         return;
       }
       // 截图与相机照片的像素密度不同，先原尺寸读取，失败后换一个尺寸重试。
@@ -308,12 +321,12 @@
         }
       }
       if (!result) {
-        showError('未识别到二维码，请裁剪图片或粘贴设置链接。');
+        window.appInlineAlert(addAlert, 'danger', '未识别到二维码，请裁剪图片或粘贴设置链接。');
         return;
       }
       const text = (result?.getText?.() || result?.text || '').trim();
       if (!fillLabel(text)) {
-        showError(unsupported);
+        window.appInlineAlert(addAlert, 'danger', unsupported);
         return;
       }
       // 保留原始参数供服务端再次校验。
@@ -323,45 +336,41 @@
       secretField.setCustomValidity('');
       window.appInlineAlert(addAlert, 'success', '二维码已识别，请核对名称和保存空间。');
     } catch {
-      if (version === scanVersion) showError('未能识别二维码，请换一张清晰图片或粘贴设置链接。');
+      if (scan === activeScan) {
+        window.appInlineAlert(addAlert, 'danger', scan.url
+          ? '未能识别二维码，请换一张清晰图片或粘贴设置链接。'
+          : '二维码识别组件加载失败，请重试或直接粘贴密钥。');
+      }
     } finally {
-      if (imageUrl) URL.revokeObjectURL(imageUrl);
-      setLoading(false);
-      if (qrInput) {
-        qrInput.value = '';
-      }
+      if (scan === activeScan) cancelScan();
     }
   }
 
-  function attachListener() {
-    const qrInput = document.getElementById('qrFile');
-    const pickFromGallery = document.getElementById('pickFromGallery');
-    if (!qrInput || !pickFromGallery) {
-      return;
-    }
+  pickFromGallery.addEventListener('click', () => qrInput.click());
+  qrInput.addEventListener('change', () => {
+    const file = qrInput.files?.[0];
+    qrInput.value = '';
+    if (file) decodeQrFile(file);
+  });
+  modal.addEventListener('paste', event => {
+    const data = event.clipboardData;
+    if (!data || data.types.includes('text/plain')) return;
+    const image = Array.from(data.files).find(file => file.type.startsWith('image/'));
+    if (!image) return;
+    event.preventDefault();
+    decodeQrFile(image);
+  });
 
-    qrInput.addEventListener('change', async (event) => {
-      const file = event.target.files?.[0];
-      if (!file) {
-        return;
-      }
-      await decodeQrFile(file, qrInput);
-    });
-
-    pickFromGallery.addEventListener('click', () => {
-      qrInput.click();
-    });
-  }
-
-  attachListener();
   function clearEntryForm() {
-    scanVersion++;
+    cancelScan();
     autoName = '';
     scanned = false;
     addForm.reset();
+    nameField.required = true;
+    addForm.querySelector('.entry-details').open = false;
     secretField.setCustomValidity('');
     addForm.classList.remove('was-validated');
-    addAlert.classList.add('d-none');
+    window.appInlineAlert(addAlert, 'danger', '');
     assetRequest?.abort();
     assetRequest = null;
   }

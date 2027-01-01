@@ -1,0 +1,4 @@
+<div class="code-account{% if selected_team %} code-account-team{% endif %}">
+    <span>{% if selected_team %}<i class="bi bi-people" aria-hidden="true"></i> {{ selected_team.name }}{% else %}<i class="bi bi-person" aria-hidden="true"></i> 个人空间{% endif %}</span>
+    <strong id="{{ name_id }}"></strong>
+</div>

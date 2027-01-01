@@ -346,6 +346,40 @@
     };
   }
 
+  // Bootstrap 同时打开两个模态框会丢失外层的焦点约束与滚动锁。
+  // 复用当前窗口，只切换正文所在的面板，保留原表单与滚动位置。
+  function confirmInModal(parent, trigger, { modalEl, okBtn, cancelBtn }) {
+    const original = parent.querySelector('.modal-dialog');
+    const panel = modalEl.querySelector('.modal-dialog');
+    const labels = ['aria-labelledby', 'aria-describedby'].map(key => [key, parent.getAttribute(key)]);
+    original.hidden = true;
+    parent.append(panel);
+    for (const [key] of labels) parent.setAttribute(key, modalEl.getAttribute(key));
+    return new Promise(resolve => {
+      const binding = new AbortController();
+      function finish(confirmed) {
+        binding.abort();
+        modalEl.append(panel);
+        original.hidden = false;
+        for (const [key, value] of labels) {
+          if (value) parent.setAttribute(key, value);
+          else parent.removeAttribute(key);
+        }
+        trigger.focus({ preventScroll: true });
+        resolve(confirmed);
+      }
+      const options = { signal: binding.signal };
+      okBtn.addEventListener('click', () => finish(true), options);
+      // 取消、右上角、Esc 和点击背景都返回原窗口。
+      parent.addEventListener('hide.bs.modal', event => {
+        event.preventDefault();
+        finish(false);
+      }, options);
+      window.addEventListener('pagehide', () => finish(false), options);
+      cancelBtn.focus({ preventScroll: true });
+    });
+  }
+
   function appConfirm({
     title = '请确认操作',
     message = '',
@@ -374,6 +408,8 @@
       hintEl.classList.add('d-none');
     }
 
+    const parent = triggerEl?.closest('.code-modal.show');
+    if (parent) return confirmInModal(parent, triggerEl, { modalEl, okBtn, cancelBtn });
     const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
     return new Promise((resolve) => {
       let settled = false;
@@ -386,7 +422,8 @@
         if (!triggerEl || !(triggerEl instanceof HTMLElement) || !triggerEl.isConnected) {
           return;
         }
-        appFocusElement(triggerEl);
+        const menu = triggerEl.closest('.dropdown-menu:not(.show)');
+        appFocusElement(menu?.closest('.dropdown')?.querySelector('.dropdown-toggle') || triggerEl);
       }
       function settle(value) {
         if (settled) return;

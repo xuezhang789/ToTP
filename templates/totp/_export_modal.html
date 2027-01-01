@@ -1,0 +1,42 @@
+<div class="modal fade code-modal" id="exportEncryptedModal" tabindex="-1" aria-labelledby="exportEncryptedModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form method="post" class="modal-content app-modal-shell" action="{% url 'totp:export_encrypted' %}" data-app-no-nav>
+            {% csrf_token %}
+            <div class="modal-header app-modal-header">
+                <h2 id="exportEncryptedModalLabel" class="modal-title app-modal-title"><i class="bi bi-file-earmark-lock" aria-hidden="true"></i>加密备份</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                <div class="code-note">
+                    <strong>个人空间 · 加密 JSON 文件</strong>
+                    <p>包含全部有效个人密钥、分组和账号详情，不受当前筛选影响。团队密钥和回收站内容不在备份范围内。</p>
+                </div>
+                <div>
+                    <label class="form-label" for="exportPassword">备份口令</label>
+                    <div class="access-input">
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <input class="form-control" type="password" id="exportPassword" name="passphrase" minlength="8" required
+                               spellcheck="false" autocapitalize="off" autocomplete="new-password" data-autofocus aria-describedby="exportHint">
+                        {% include 'accounts/_password_toggle.html' with field_id='exportPassword' toggle_label='备份口令' multiple=True only %}
+                    </div>
+                    <div id="exportHint" class="form-text">至少 8 个字符，首尾空格不计入。</div>
+                </div>
+                <div>
+                    <label class="form-label" for="exportPasswordAgain">确认备份口令</label>
+                    <div class="access-input">
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <input class="form-control" type="password" id="exportPasswordAgain" name="passphrase2" minlength="8" required
+                               spellcheck="false" autocapitalize="off" autocomplete="new-password" aria-describedby="exportMatch">
+                        {% include 'accounts/_password_toggle.html' with field_id='exportPasswordAgain' toggle_label='确认口令' multiple=True only %}
+                    </div>
+                    <div id="exportMatch" class="form-text" role="status"></div>
+                </div>
+                <p class="code-warning"><i class="bi bi-exclamation-triangle" aria-hidden="true"></i>恢复备份时必须输入此口令，请与备份文件分开保管。</p>
+            </div>
+            <div class="modal-footer app-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button type="submit" class="btn btn-primary"><i class="bi bi-download" aria-hidden="true"></i> 下载备份</button>
+            </div>
+        </form>
+    </div>
+</div>

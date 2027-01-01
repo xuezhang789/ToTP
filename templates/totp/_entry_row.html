@@ -5,7 +5,7 @@
     <td class="token-identity">
         <span class="token-initial" aria-hidden="true">{{ e.name|first|upper }}</span>
         <div>
-            <strong class="entry-name" id="entry-name-{{ e.id }}">{{ e.name }}</strong>
+            <strong class="entry-name" id="entry-name-{{ e.id }}"{% if e.team_id or selected_space == 'personal' %} data-service="{{ e.service }}" data-account="{{ e.account }}"{% endif %}>{{ e.name }}</strong>
             {% if all_teams %}
             {% if e.team_id %}
             <a class="token-source" id="source-{{ e.id }}" href="?space=team:{{ e.team_id }}{% if q and q|lower not in e.team.name|lower %}&amp;q={{ q|urlencode }}{% endif %}" title="查看团队 · {{ e.team.name }}">
@@ -22,13 +22,29 @@
             <small class="shared-by"><i class="bi bi-people" aria-hidden="true"></i> {{ e.user.username }} 共享</small>
             {% else %}
             {% if not e.team_id and writable_teams and e.shared_teams.all %}
-            <small class="shared-count"><i class="bi bi-people" aria-hidden="true"></i> 已共享至 {{ e.shared_teams.all|length }} 个团队</small>
+            <small class="shared-count" title="已共享至 {{ e.shared_teams.all|length }} 个团队"><i class="bi bi-people" aria-hidden="true"></i> 已共享<span>至 {{ e.shared_teams.all|length }} 个团队</span></small>
             {% endif %}
-            <small class="token-category">{% if e.team %}{{ e.asset.name }}{% else %}{{ e.group.name }}{% endif %}</small>
+            {% if e.team %}
+            <button type="button" class="entry-category-filter" data-filter-asset="{{ e.asset_id|default:'' }}" aria-pressed="{% if asset_id and asset_id == e.asset_id|stringformat:'s' %}true{% else %}false{% endif %}"
+                    title="按此资产筛选或取消筛选">
+                <i class="bi bi-folder2" aria-hidden="true"></i><span class="token-category">{{ e.asset.name }}</span>
+            </button>
+            {% else %}
+            <button type="button" class="entry-category-filter" data-filter-group="{{ e.group_id|default:'' }}" aria-pressed="{% if group_id and group_id == e.group_id|stringformat:'s' %}true{% else %}false{% endif %}"
+                    title="按此分组筛选或取消筛选">
+                <i class="bi bi-folder2" aria-hidden="true"></i><span class="token-category">{{ e.group.name }}</span>
+            </button>
             {% endif %}
+            {% endif %}
+            <button type="button" class="entry-pref" data-url="{% url 'totp:preference' e.pk %}" data-rank="{{ e.personal_rank|default:'' }}"
+                    data-pinned="{{ e.is_pinned|yesno:'1,0,0' }}" data-favorite="{{ e.is_favorite|yesno:'1,0,0' }}"
+                    aria-label="收藏、置顶与排序" aria-haspopup="dialog" aria-describedby="entry-name-{{ e.pk }}" title="收藏、置顶与排序">
+                <i aria-hidden="true" class="bi bi-{% if e.is_pinned %}pin-angle-fill{% elif e.is_favorite %}star-fill{% else %}star{% endif %}"></i>
+            </button>
         </div>
     </td>
     <td class="token-value">
+        <button type="button" class="reveal-code" aria-label="短暂显示 {{ e.name }} 的验证码" aria-pressed="false" hidden><i class="bi bi-eye" aria-hidden="true"></i></button>
         <button type="button" class="copy-btn code-text" data-code="" disabled title="复制验证码" aria-label="复制验证码" aria-describedby="entry-name-{{ e.id }} {% if all_teams %}source-{{ e.id }} {% endif %}code-{{ e.id }}"><span id="code-{{ e.id }}"><span>•••</span><span>•••</span></span><i class="bi bi-copy" aria-hidden="true"></i></button>
         <span class="token-life" role="timer" aria-label="剩余秒数"><span>--</span></span>
     </td>
@@ -64,20 +80,20 @@
             </select>
             {% endif %}
         </label>
-        <button class="rename-btn" type="button" data-entry-name="{{ e.name }}" aria-label="重命名 {{ e.name }}" title="重命名">
+        <button class="rename-btn" type="button" aria-haspopup="dialog" data-website="{{ e.website }}" data-tags="{{ e.tags }}" data-notes="{{ e.notes }}" data-entry-name="{{ e.name }}" aria-label="重命名 {{ e.name }}" title="重命名与编辑详情">
             <i class="bi bi-pencil" aria-hidden="true"></i>重命名
         </button>
         {% if not e.team_id and writable_teams %}
         <button type="button" class="team-share-btn" data-shared="{% for team in e.shared_teams.all %}{{ team.pk }},{% endfor %}"
                 title="管理团队共享" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-people" aria-hidden="true"></i><span>{% if e.shared_teams.all %}管理共享{% else %}团队共享{% endif %}</span></button>
         {% endif %}
-        <button class="share-link-btn" type="button" data-entry-id="{{ e.id }}" data-entry-name="{{ e.name }}"
+        <button class="share-link-btn" type="button" aria-haspopup="dialog" data-entry-id="{{ e.id }}" data-entry-name="{{ e.name }}"
                 title="生成限时分享链接" aria-label="生成限时分享链接" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-link-45deg" aria-hidden="true"></i>分享链接</button>
         <form method="post" action="{% url 'totp:delete' e.id %}?{{ request.GET.urlencode }}">
             {% csrf_token %}
             <input type="hidden" name="previous" value="{{ e.name }}">
             <input type="hidden" name="version" value="{{ e.updated_at.isoformat }}">
-            <button type="button" title="移入回收站" aria-label="删除 {{ e.name }}"
+            <button type="button" title="移入回收站" aria-haspopup="dialog" aria-label="删除 {{ e.name }}"
                     data-team="{{ e.team.name }}" data-delete-entry="密钥可在 30 天内恢复。分享链接{% if not e.team_id and writable_teams and e.shared_teams.all %}和团队共享{% endif %}将立即失效。"><i class="bi bi-trash" aria-hidden="true"></i>删除</button>
         </form>
         {% endif %}

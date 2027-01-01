@@ -1,21 +1,7 @@
 <div class="token-heading">
-    <h2><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
+    <h2 tabindex="-1"><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id or favorites %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
     {% if not fragment %}
-    {% if selected_team and team_assets or asset_id %}
-    <select form="searchForm" id="asset" name="asset" class="form-select entry-filter-select" aria-label="按资产筛选">
-        <option value="">全部资产</option>
-        <option value="0" {% if asset_id == '0' %}selected{% endif %}>未归属资产</option>
-        {% if missing_category %}<option selected disabled>资产已不可用</option>{% endif %}
-        {% for item in team_assets %}
-        <option value="{{ item.pk }}" {% if item.pk|stringformat:'s' == asset_id %}selected{% endif %}>{{ item.name }}</option>
-        {% endfor %}
-    </select>
-    {% endif %}
-    {% if selected_team and can_manage %}
-    <a class="manage-team small text-decoration-none d-inline-flex align-items-center gap-1" href="{% url 'totp:team_home' selected_team.id %}">
-        <i class="bi bi-people" aria-hidden="true"></i>团队管理
-    </a>
-    {% endif %}
+    <a class="reset-filters" id="{% if selected_space == 'personal' %}resetPersonalFilters{% else %}resetTeamFilters{% endif %}" href="?space={{ selected_space }}{% if request.GET.sort %}&amp;sort={{ sort_mode }}{% endif %}"{% if not entries or not q and not group_id and not asset_id and not favorites %} hidden{% endif %}>清除筛选</a>
     {% include 'totp/_refresh.html' %}
     {% endif %}
 </div>
@@ -35,10 +21,10 @@
         <tr class="no-data">
             <td colspan="3" class="text-center text-muted py-5">
                 <div class="token-empty">
-                    {% if q or group_id or asset_id %}
+                    {% if q or group_id or asset_id or favorites %}
                         <i class="bi bi-search" aria-hidden="true"></i>
                         <strong>没有匹配的密钥</strong>
-                        <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space={{ selected_space|urlencode }}">清除筛选</a>
+                        <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space={{ selected_space|urlencode }}{% if request.GET.sort %}&amp;sort={{ sort_mode }}{% endif %}">清除筛选</a>
                     {% elif all_teams %}
                         <i class="bi bi-people" aria-hidden="true"></i>
                         <strong>还没有可用的团队验证码</strong>

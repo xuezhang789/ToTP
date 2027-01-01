@@ -1,34 +1,38 @@
-<div class="modal fade" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered modal-fullscreen-sm-down">
-        <div class="modal-content app-modal-shell border-0 shadow">
-            <form id="addEntryForm" class="needs-validation" novalidate method="post" action="{% url 'totp:add' %}">
-                {% csrf_token %}
-                <div class="modal-header app-modal-header">
-                    <div class="app-modal-title-wrap">
-                        <h5 class="modal-title app-modal-title" id="addModalLabel">添加账号</h5>
-                        <div class="app-modal-copy">二维码仅在浏览器内识别。支持 SHA1、6 位、30 秒。</div>
-                    </div>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
-                </div>
-                <div class="modal-body app-modal-body">
-                    <div id="addEntryAlert" class="alert alert-danger d-none" role="alert"></div>
-                    <input type="file" id="qrFile" accept="image/*" hidden>
-                    <button type="button" id="pickFromGallery" data-autofocus class="btn btn-outline-primary w-100">
-                        <i class="bi bi-qr-code-scan"></i>选择二维码图片
-                    </button>
-                    <div>
+<div class="modal fade code-modal" id="addModal" tabindex="-1" aria-labelledby="addModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <form id="addEntryForm" class="modal-content app-modal-shell needs-validation" novalidate method="post" action="{% url 'totp:add' %}">
+            {% csrf_token %}
+            <div class="modal-header app-modal-header">
+                <h2 class="modal-title app-modal-title" id="addModalLabel"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加账号</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                <div id="addEntryAlert" class="alert alert-danger d-none" role="alert"></div>
+                <div>
+                    <div class="code-secret-head">
                         <label class="form-label" for="secretInput">密钥或设置链接</label>
-                        <div class="access-input">
-                            <i class="bi bi-key" aria-hidden="true"></i>
-                            <input type="password" id="secretInput" name="secret" autocomplete="off" spellcheck="false" autocapitalize="off"
-                                   class="form-control" placeholder="粘贴密钥或 otpauth:// 链接" required>
-                            {% include 'accounts/_password_toggle.html' with field_id='secretInput' toggle_label='密钥' multiple=True only %}
-                        </div>
+                        <input type="file" id="qrFile" accept="image/*" hidden>
+                        <button type="button" id="pickFromGallery" data-autofocus class="btn btn-sm btn-outline-primary"
+                                aria-label="选择二维码图片" aria-describedby="addSecretHint">
+                            <i class="bi bi-qr-code-scan" aria-hidden="true"></i> 选择二维码
+                        </button>
                     </div>
-                    <div>
-                        <label class="form-label" for="addEntryName">名称</label>
-                        <input id="addEntryName" name="name" maxlength="64" class="form-control" placeholder="例如 GitHub · 工作邮箱" required>
+                    <div class="access-input">
+                        <i class="bi bi-key" aria-hidden="true"></i>
+                        <input type="password" id="secretInput" name="secret" autocomplete="off" spellcheck="false" autocapitalize="off"
+                               class="form-control" placeholder="粘贴密钥或 otpauth:// 链接" required aria-describedby="addSecretHint">
+                        {% include 'accounts/_password_toggle.html' with field_id='secretInput' toggle_label='密钥' multiple=True only %}
                     </div>
+                    <div class="form-text" id="addSecretHint">也可粘贴二维码图片，仅在本机识别。支持 SHA1、6 位、30 秒。</div>
+                </div>
+                <div>
+                    <label class="form-label" for="addEntryName">名称</label>
+                    <input id="addEntryName" name="name" maxlength="64" class="form-control" placeholder="例如 GitHub 工作邮箱"
+                           autocomplete="off" required aria-describedby="addNameHint">
+                    <div class="form-text" id="addNameHint">留空时使用下方的服务名称和账号。</div>
+                </div>
+                {% include 'totp/_details.html' %}
+                <div class="code-destination">
                     {% include 'totp/_space_select.html' with field_id='entryTeamSelect' label='保存到' field_name='team_id' team_prefix='' %}
                     <input type="hidden" id="teamAssetOptionsUrl" value="{% url 'totp:team_asset_options' 0 %}">
                     <div class="d-none" data-asset-field>
@@ -47,11 +51,11 @@
                         </select>
                     </div>
                 </div>
-                <div class="modal-footer app-modal-footer">
-                    <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-                    <button class="btn btn-primary" id="addEntrySubmitBtn" type="submit">保存</button>
-                </div>
-            </form>
-        </div>
+            </div>
+            <div class="modal-footer app-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+                <button class="btn btn-primary" id="addEntrySubmitBtn" type="submit">保存</button>
+            </div>
+        </form>
     </div>
 </div>

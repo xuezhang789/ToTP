@@ -5,6 +5,7 @@
   }
 
   const form = document.getElementById('searchForm');
+  const panel = tbody.closest('.token-panel');
   const qInput = document.getElementById('q');
   const spaceLink = form.querySelector('.space-picker a[href]');
   const spacePath = spaceLink.getAttribute('href');
@@ -12,47 +13,66 @@
   const clearBtn = document.getElementById('clearBtn');
   const groupManageList = document.getElementById('groupManageList');
 
-  // 只匹配已有图标库中的完整服务名，账号信息始终留在本页。
-  const serviceIcons = new Set([
-    'amazon', 'apple', 'discord', 'dropbox', 'facebook', 'github', 'gitlab', 'google',
-    'instagram', 'linkedin', 'microsoft', 'paypal', 'slack', 'steam', 'stripe', 'telegram',
-  ]);
-  function formatName(label) {
-    const name = label.textContent;
-    label.title = name;
-    const index = name.search(/ · |[:：](?!\/)/);
-    const provider = index > 0 ? name.slice(0, index) : name;
-    const icon = label.closest('.token-identity').querySelector('.token-initial');
-    const key = provider.trim().toLowerCase();
-    if (serviceIcons.has(key)) {
-      icon.className = 'token-initial bi bi-' + key;
-      icon.textContent = '';
-    } else {
-      const initial = Array.from(name)[0]?.toUpperCase() || '';
-      if (icon.textContent !== initial) {
-        icon.className = 'token-initial';
-        icon.textContent = initial;
-      }
-    }
-    if (index <= 0) return;
-    const account = document.createElement('span');
-    // 宽屏分行展示，保留原分隔符供窄屏及重命名、分享操作读取。
-    const separator = document.createElement('span');
-    separator.className = 'entry-separator';
-    separator.textContent = name.startsWith(' · ', index) ? ' · ' : name[index];
-    account.append(separator, name.slice(index + separator.textContent.length));
-    const service = document.createElement('b');
-    service.textContent = provider;
-    label.replaceChildren(service, account);
-  }
-  tbody.querySelectorAll('.entry-name').forEach(formatName);
+  tbody.querySelectorAll('.entry-name').forEach(window.appFormatEntryName);
 
+  const prefDialog = document.getElementById('preferenceDialog');
+  const prefForm = prefDialog.querySelector('form');
+  const sortForm = document.getElementById('sortForm');
+  const currentCodeLink = document.querySelector('.code-nav a[aria-current="page"]');
+  const resetFilters = panel.querySelector('.reset-filters');
+  const favorites = document.getElementById('favoritesFilter');
+
+  // 输入防抖期间也以当前控件为准，避免收藏、排序带回上次的关键词和页码。
+  function filterParams() {
+    const params = new URLSearchParams(new FormData(form));
+    const keyword = qInput.value.trim();
+    if (keyword) params.set('q', keyword);
+    else params.delete('q');
+    return params;
+  }
+  sortForm.addEventListener('change', () => {
+    cancelSearch();
+    sortForm.action = sortForm.action.split('?')[0] + '?' + filterParams();
+    sortForm.requestSubmit();
+  });
+  currentCodeLink?.addEventListener('click', event => {
+    if (event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey
+        || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const heading = panel.querySelector('.token-heading h2');
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: 'start' });
+  });
+  prefDialog.querySelector('button[type=button]').addEventListener('click', () => prefDialog.close());
+  tbody.addEventListener('click', event => {
+    const button = event.target.closest('.entry-pref');
+    if (!button) return;
+    const data = button.dataset;
+    prefForm.action = data.url + location.search;
+    prefForm.elements.previous.value = [data.favorite, data.pinned, data.rank].join(':');
+    prefForm.elements.favorite.checked = data.favorite === '1';
+    prefForm.elements.pinned.checked = data.pinned === '1';
+    prefForm.elements.rank.value = data.rank;
+    document.getElementById('preferenceAccount').textContent = button.closest('tr').querySelector('.entry-name').textContent;
+    prefDialog.showModal();
+  });
+  prefDialog.addEventListener('close', () => {
+    if (syncPending || qInput.value !== qInput.defaultValue) syncPage();
+  });
   function updateSearchControls() {
+    const params = filterParams();
+    if (currentCodeLink) currentCodeLink.href = location.pathname + location.search;
+    resetFilters.hidden = !tbody.querySelector('tr[data-id]')
+      || !(qInput.defaultValue || form.elements.favorites || categorySelect?.value);
+    if (form.elements.favorites) params.delete('favorites');
+    else params.set('favorites', '1');
+    favorites.href = '?' + params;
     const keyword = qInput.value.trim();
     // 跨空间只保留关键词，不携带原空间的分组、资产和页码。
     spaceLink.href = spacePath + (keyword ? '&q=' + encodeURIComponent(keyword) : '');
     const hasSearch = qInput.value || qInput.defaultValue;
-    clearBtn.classList.toggle('d-none', !hasSearch && !categorySelect?.value);
+    const clearGroup = categorySelect?.name === 'group' && categorySelect.value;
+    clearBtn.classList.toggle('d-none', !hasSearch && !clearGroup);
     const label = hasSearch ? '清除搜索' : '清除筛选';
     if (clearBtn.title !== label) {
       clearBtn.title = label;
@@ -89,9 +109,17 @@
     submitWithoutCategory();
   });
   categorySelect?.addEventListener('change', () => form.requestSubmit());
+  // 分组和资产与上方筛选框共用导航，添加账号的默认归属随筛选同步。
+  tbody.addEventListener('click', event => {
+    const filter = event.target.closest('.entry-category-filter');
+    if (!filter || !categorySelect) return;
+    const value = filter.getAttribute('data-filter-' + categorySelect.name);
+    if (!value) return;
+    categorySelect.value = categorySelect.value === value ? '' : value;
+    form.requestSubmit();
+  });
   let searchTimer;
   let searchRequest;
-  const panel = tbody.closest('.token-panel');
   function cancelSearch() {
     clearTimeout(searchTimer);
     searchRequest?.abort();
@@ -100,7 +128,7 @@
   }
   let syncPending = false;
   function editingModal() {
-    return document.querySelector('.modal.show, .token-manage select:disabled');
+    return prefDialog.open || document.querySelector('.modal.show, .token-manage select:disabled');
   }
   function editing() {
     return qInput.value !== qInput.defaultValue || editingModal();
@@ -111,7 +139,7 @@
     const rows = Array.from(nextBody.rows, row => {
       if (!row.dataset.keep) {
         const label = row.querySelector('.entry-name');
-        if (label) formatName(label);
+        if (label) window.appFormatEntryName(label);
         return row;
       }
       const current = old.get(row.dataset.id);
@@ -143,7 +171,7 @@
     const url = pageUrl || new URL(window.location.href);
     const restoring = pageUrl?.href === location.href;
     if (sync) url.searchParams.set('space', tbody.dataset.space);
-    else if (!pageUrl) url.search = new URLSearchParams(new FormData(form));
+    else if (!pageUrl) url.search = filterParams();
     const timeout = setTimeout(() => controller.abort('timeout'), 10000);
     const headers = { 'X-Requested-With': 'entry-search', 'X-List-Viewer': tbody.dataset.viewer };
     // 只对相同条件比较整页版本，关键词变化时仍可按行复用。
@@ -360,6 +388,9 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden) cancelSearch(); });
   window.addEventListener('offline', cancelSearch);
   spaceLink.addEventListener('click', cancelSearch);
+  favorites.addEventListener('click', event => {
+    if (!event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) cancelSearch();
+  });
   function queueSearch(event) {
     cancelSearch();
     updateSearchControls();
@@ -404,7 +435,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.isComposing || document.querySelector('.modal.show')) return;
+    if (event.isComposing || prefDialog.open || document.querySelector('.modal.show')) return;
     const key = event.key;
     const target = event.target;
     const isTypingTarget = target instanceof HTMLElement
@@ -429,6 +460,15 @@
   // 只读成员不渲染管理弹窗，也无需注册对应的事件。
   if (!window.TotpListConfig) return;
   const config = window.TotpListConfig;
+
+  // 菜单项在下拉菜单关闭后不可聚焦，返回可见的菜单按钮。
+  document.addEventListener('hidden.bs.modal', event => {
+    const openedFromMenu = Array.from(form.querySelectorAll('.code-actions [data-bs-target]'))
+      .some(button => button.dataset.bsTarget === '#' + event.target.id);
+    if (openedFromMenu) {
+      form.querySelector('.dropdown-toggle')?.focus({ preventScroll: true });
+    }
+  });
 
   // 仅打开最近操作时读取审计，避免初次加载和空间切换反复查询。
   const activity = document.getElementById('activityModal');
@@ -466,21 +506,33 @@
   });
 
   const exportModal = document.getElementById('exportEncryptedModal');
-  const backupForm = exportModal.querySelector('form');
-  const confirmation = document.getElementById('exportPasswordAgain');
-  backupForm.addEventListener('input', () => {
-    const password = document.getElementById('exportPassword').value.trim();
-    confirmation.setCustomValidity(confirmation.value && confirmation.value.trim() !== password ? '两次口令不一致，请重新输入。' : '');
-  });
-  // 浏览器已构建下载请求，清空表单不会影响本次提交。
-  backupForm.addEventListener('formdata', () => {
-    backupForm.reset();
-    window.bootstrap.Modal.getInstance(exportModal)?.hide();
-  });
-  exportModal.addEventListener('hidden.bs.modal', () => {
-    confirmation.setCustomValidity('');
-    backupForm.reset();
-  });
+  if (exportModal) {
+    const backupForm = exportModal.querySelector('form');
+    const password = document.getElementById('exportPassword');
+    const confirmation = document.getElementById('exportPasswordAgain');
+    const match = document.getElementById('exportMatch');
+    function checkBackupPassword() {
+      const value = password.value.trim();
+      const tooShort = Array.from(value).length < 8;
+      const different = confirmation.value && confirmation.value.trim() !== value;
+      password.setCustomValidity(tooShort ? '备份口令至少需要 8 个字符。' : '');
+      confirmation.setCustomValidity(different ? '两次口令不一致，请重新输入。' : '');
+      match.textContent = different ? '两次口令不一致。' : !tooShort && confirmation.value ? '两次口令一致。' : '';
+      match.classList.toggle('is-mismatch', Boolean(different));
+    }
+    backupForm.addEventListener('input', checkBackupPassword);
+    // 浏览器已构建下载请求，此时清空口令不影响本次提交。
+    backupForm.addEventListener('formdata', () => {
+      backupForm.reset();
+      window.bootstrap.Modal.getInstance(exportModal)?.hide();
+    });
+    exportModal.addEventListener('hidden.bs.modal', () => {
+      backupForm.reset();
+      confirmation.setCustomValidity('');
+      password.setCustomValidity('');
+      match.textContent = '';
+    });
+  }
 
   const importPreviewUrl = config.importPreviewUrl || '';
   const importApplyUrl = config.importApplyUrl || '';
@@ -490,7 +542,6 @@
   const renameNameInput = document.getElementById('renameNameInput');
   const renameAlert = document.getElementById('renameAlert');
   const renameSubmitBtn = document.getElementById('renameSubmitBtn');
-  const renameSpinner = document.getElementById('renameSpinner');
   let renameModalInstance = null;
   let renameTargetRow = null;
   let renameSubmitUrl = '';
@@ -538,24 +589,17 @@
   }
 
   function setRenameLoading(flag) {
-    if (!renameSubmitBtn) {
-      return;
-    }
-    if (window.appSetButtonLoading) {
-      window.appSetButtonLoading(renameSubmitBtn, flag, { label: '保存中' });
-      return;
-    }
-    renameSubmitBtn.disabled = flag;
-    if (renameSpinner) {
-      renameSpinner.classList.toggle('d-none', !flag);
-    }
+    window.appSetButtonLoading(renameSubmitBtn, flag, { label: '保存中' });
+    renameForm.querySelector('.modal-body').inert = flag;
   }
 
   function resetRenameModal() {
     renameTargetRow = null;
     renameSubmitUrl = '';
+    document.getElementById('editingAccount').textContent = '';
     if (renameForm) {
       renameForm.reset();
+      renameForm.classList.remove('was-validated');
     }
     inlineAlert(renameAlert, 'danger', '');
     setRenameLoading(false);
@@ -615,6 +659,11 @@
     if (!url) {
       return;
     }
+    const label = tr.querySelector('.entry-name');
+    for (const field of ['service', 'account', 'website', 'tags', 'notes']) {
+      renameForm.elements[field].value = label.dataset[field] || trigger.dataset[field] || '';
+    }
+    renameForm.querySelector('details').open = !!(label.dataset.service || label.dataset.account || trigger.dataset.website || trigger.dataset.tags || trigger.dataset.notes);
     renameTargetRow = tr;
     renameSubmitUrl = url;
     if (renameEntryIdInput) {
@@ -623,9 +672,8 @@
     const currentName = trigger.dataset.entryName
       || tr.querySelector('.entry-name')?.textContent?.trim()
       || '';
-    if (renameNameInput) {
-      renameNameInput.value = currentName;
-    }
+    renameNameInput.value = currentName;
+    document.getElementById('editingAccount').textContent = currentName;
     inlineAlert(renameAlert, 'danger', '');
     setRenameLoading(false);
     renameModalInstance =
@@ -637,20 +685,17 @@
     }
   });
 
-  renameForm?.addEventListener('submit', (event) => {
-    event.preventDefault();
-    renameSubmitBtn?.click();
-  });
-
-  renameNameInput?.addEventListener('input', () => {
+  renameForm?.addEventListener('input', () => {
     inlineAlert(renameAlert, 'danger', '');
   });
 
-  renameSubmitBtn?.addEventListener('click', () => {
+  renameForm.addEventListener('submit', event => {
+    event.preventDefault();
     if (!renameTargetRow || !renameSubmitUrl || !renameNameInput || renameSubmitBtn.disabled) {
       return;
     }
     if (renameForm && typeof renameForm.checkValidity === 'function' && !renameForm.checkValidity()) {
+      if (renameForm.querySelector('.entry-details :invalid')) renameForm.querySelector('.entry-details').open = true;
       renameForm.classList.add('was-validated');
       if (window.appFocusFirstInvalid) {
         window.appFocusFirstInvalid(renameForm, { toastMessage: '请检查填写内容后再提交。' });
@@ -672,8 +717,9 @@
     inlineAlert(renameAlert, 'danger', '');
     setRenameLoading(true);
 
-    const formData = new FormData();
-    formData.append('name', value);
+    const formData = new FormData(renameForm);
+    formData.set('name', value);
+    formData.set('version', renameTargetRow.querySelector('[name="version"]').value);
     formData.append('previous', renameTargetRow.querySelector('.rename-btn').dataset.entryName);
 
     fetch(renameSubmitUrl, {
@@ -690,30 +736,37 @@
         const data = await resp.json().catch(() => ({}));
         if (resp.status === 409 || resp.status === 404) syncPending = true;
         if (!resp.ok || !data.ok) {
-          const message = data.message || '保存失败，请稍后再试';
-          throw new Error(message);
+          const error = new Error(data.message || '保存失败，请稍后再试');
+          error.field = data.field;
+          throw error;
         }
         return data;
       })
       .then((data) => {
-        // 名称参与搜索，关闭弹窗后按原页码重新核对匹配结果。
-        if (qInput.defaultValue) syncPending = true;
+        // 名称参与搜索和排序，关闭弹窗后按原页码重新核对匹配结果。
+        if (qInput.defaultValue || sortForm.elements.sort.value === 'name') syncPending = true;
         delete renameTargetRow.dataset.rev;
         tbody.dataset.revision = '';
         const newName = data.name || value;
         const nameEl = renameTargetRow?.querySelector('.entry-name');
         if (nameEl) {
           nameEl.textContent = newName;
-          formatName(nameEl);
+          const trigger = renameTargetRow.querySelector('.rename-btn');
+          for (const [key, text] of Object.entries(data.details || {})) {
+            const target = ['service', 'account'].includes(key) ? nameEl : trigger;
+            target.dataset[key] = text;
+          }
+          window.appFormatEntryName(nameEl);
           const row = renameTargetRow;
           row.querySelector('.token-toggle').setAttribute('aria-label', '管理 ' + newName);
+          row.querySelector('.reveal-code').setAttribute('aria-label', '短暂显示 ' + newName + ' 的验证码');
           const remove = row.querySelector('[data-delete-entry]');
           remove.form.elements.previous.value = newName;
           remove.form.elements.version.value = data.version;
           remove.setAttribute('aria-label', '删除 ' + newName);
           const select = row.querySelector('select');
           select.setAttribute('aria-label', newName + (select.matches('.asset-select') ? ' 的资产' : ' 的分组'));
-          window.appToast('success', '名称已更新');
+          window.appToast('success', newName === trigger.dataset.entryName ? '账号资料已保存' : '名称已更新');
         }
         const renameBtn = renameTargetRow?.querySelector('.rename-btn');
         if (renameBtn) {
@@ -732,11 +785,11 @@
         }
       })
       .catch((err) => {
-        showRenameError(err.name === 'Error' ? err.message : '保存失败，请检查网络后重试。');
-        focusElement(renameNameInput, { select: true });
-      })
-      .finally(() => {
         setRenameLoading(false);
+        showRenameError(err.name === 'Error' ? err.message : '保存失败，请检查网络后重试。');
+        const field = renameForm.elements.namedItem(err.field) || renameNameInput;
+        if (field.closest('details')) field.closest('details').open = true;
+        focusElement(field, { select: true });
       });
   });
 
@@ -793,10 +846,16 @@
 
   function syncCategory(select) {
     const label = select.closest('tr').querySelector('.token-category');
-    if (label) label.textContent = select.value ? select.selectedOptions[0].textContent : '';
+    if (!label) return;
+    label.textContent = select.value ? select.selectedOptions[0].textContent : '';
+    const filter = label.closest('.entry-category-filter');
+    if (filter && categorySelect) {
+      filter.setAttribute('data-filter-' + categorySelect.name, select.value);
+      filter.setAttribute('aria-pressed', String(!!select.value && categorySelect.value === select.value));
+    }
   }
 
-  tbody.addEventListener('change', (event) => {
+  tbody.addEventListener('change', async (event) => {
     const select = event.target.closest('.group-select, .asset-select');
     if (!select) {
       return;
@@ -813,6 +872,26 @@
     select.disabled = true;
     select.classList.remove('is-valid', 'is-invalid');
     const formData = new FormData();
+    if (asset && categorySelect) {
+      const affected = Array.from(categorySelect.options)
+        .filter(option => option.value && [previous, value].includes(option.value));
+      for (const option of affected) formData.set('asset_version_' + option.value, option.dataset.version);
+      if (affected.some(option => option.dataset.access !== 'all')) {
+        const target = affected.find(option => option.value === value);
+        const approved = await window.appConfirm({
+          title: '调整受限资产归属',
+          message: target && target.dataset.access !== 'all'
+            ? '将按目标资产的权限提供验证码。'
+            : '移出受限资产后，全体团队成员均可使用验证码。',
+          hint: '此账号的有效分享链接将立即撤销。', confirmText: '确认调整', triggerEl: select,
+        });
+        if (!approved || !select.isConnected) {
+          select.value = previous;
+          select.disabled = false;
+          return;
+        }
+      }
+    }
     formData.append(asset ? 'asset_id' : 'group_id', value);
     formData.append('previous', previous);
     formData.append('version', tr.querySelector('[data-delete-entry]').form.elements.version.value);
@@ -866,6 +945,15 @@
   const groupManageAlert = document.getElementById('groupManageAlert');
   const groupManageEmpty = document.getElementById('groupManageEmpty');
 
+  // 搜索和翻页会局部更新列表。新建分组后回到当前的个人筛选结果。
+  addGroupModalEl?.addEventListener('show.bs.modal', () => {
+    const create = addGroupModalEl.querySelector('form');
+    const url = new URL(create.action);
+    url.search = location.search;
+    url.searchParams.set('space', 'personal');
+    create.action = url;
+  });
+
   function clearGroupManageAlert() {
     inlineAlert(groupManageAlert, 'danger', '');
   }
@@ -879,8 +967,11 @@
     if (!groupManageList || !groupManageEmpty) {
       return;
     }
-    const hasItems = Boolean(groupManageList.querySelector('[data-group-id]'));
-    groupManageEmpty.classList.toggle('d-none', hasItems);
+    const count = groupManageList.querySelectorAll('[data-group-id]').length;
+    groupManageEmpty.classList.toggle('d-none', count > 0);
+    const badge = document.getElementById('personalGroupCount');
+    if (badge) badge.textContent = count;
+    if (categorySelect?.name === 'group') categorySelect.hidden = !count && !categorySelect.value;
   }
 
   function setGroupRowPending(row, pending, activeBtn, label) {
@@ -965,7 +1056,7 @@
         return data;
       })
       .then((data) => {
-        input.value = data.name;
+        input.defaultValue = input.value = data.name;
         updateGroupOptions(row.dataset.groupId, data.name);
         if (qInput.defaultValue) window.location.reload();
         showGroupManageAlert('success', '分组名称已更新');
@@ -985,13 +1076,12 @@
       return;
     }
     const count = Number(row.dataset.entryCount || '0');
-    const message =
-      count > 0
-        ? `该分组下还有 ${count} 条密钥，删除后将移动到“未分组”。是否继续？`
-        : '确定删除该分组？';
+    const name = row.querySelector('.group-name-input').defaultValue;
+    const message = `删除分组「${name}」？` + (count ? `组内的 ${count} 个账号将移到「未分组」。` : '');
     const confirmed = window.appConfirm
       ? await window.appConfirm({
           title: '删除分组',
+          triggerEl: trigger,
           message,
           confirmText: '删除',
           confirmVariant: 'danger',
@@ -1055,9 +1145,7 @@
   });
 
   groupManageList?.addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter') {
-      return;
-    }
+    if (event.isComposing || event.key !== 'Enter') return;
     const input = event.target.closest('.group-name-input');
     if (!input) {
       return;
@@ -1070,6 +1158,7 @@
   });
 
   addGroupModalEl?.addEventListener('hidden.bs.modal', () => {
+    groupManageList.querySelectorAll('.group-name-input').forEach(input => { input.value = input.defaultValue; });
     clearGroupManageAlert();
   });
 
@@ -1081,6 +1170,8 @@
   const shareLinkEntryId = document.getElementById('shareLinkEntryId');
   const shareLinkDuration = document.getElementById('shareLinkDuration');
   const shareLinkMaxViews = document.getElementById('shareLinkMaxViews');
+  const shareAudience = document.getElementById('shareAudience');
+  const shareRecipient = document.getElementById('shareRecipient');
   const shareLinkNote = document.getElementById('shareLinkNote');
   const shareOptions = document.getElementById('shareLinkOptions');
   const shareLinkResult = document.getElementById('shareLinkResult');
@@ -1088,7 +1179,8 @@
   const shareLinkUrl = document.getElementById('shareLinkUrl');
   const shareLinkCopyBtn = document.getElementById('shareLinkCopyBtn');
   const shareLinkSubmitBtn = document.getElementById('shareLinkSubmitBtn');
-  const shareLinkSpinner = document.getElementById('shareLinkSpinner');
+  const copyStatus = document.getElementById('shareCopyStatus');
+  let shareTrigger;
   const shareLinkSummary = document.getElementById('shareLinkSummary');
   const shareLinkInvalidateBtn = document.getElementById('shareLinkInvalidateBtn');
   let shareModalInstance = null;
@@ -1102,54 +1194,47 @@
     notify(shareLinkAlert, variant, message);
   }
 
-  function resetShareModal() {
+  function updateShareAudience() {
+    const isEmail = shareAudience.value === 'email';
+    const restricted = shareAudience.value !== 'anyone';
+    document.getElementById('shareRecipientField').hidden = !restricted;
+    document.getElementById('shareRecipientLabel').textContent = isEmail ? '接收人邮箱' : '接收人用户名';
+    document.getElementById('shareAudienceHint').textContent = !restricted ? '无需登录或验证，请谨慎转发。'
+      : isEmail ? '接收人打开链接后，需使用指定邮箱收到的验证码。' : '接收人需登录指定的本站账号。';
+    shareRecipient.disabled = !restricted;
+    shareRecipient.required = restricted;
+    shareRecipient.value = '';
+    shareRecipient.type = isEmail ? 'email' : 'text';
+    shareRecipient.maxLength = isEmail ? 254 : 150;
+    shareRecipient.placeholder = isEmail ? 'name@example.com' : '填写完整的本站用户名';
     clearShareLinkAlert();
+  }
+  shareAudience.addEventListener('change', updateShareAudience);
+
+  function resetShareModal() {
+    shareLinkForm.reset();
+    updateShareAudience();
     shareOptions.hidden = false;
+    shareLinkCopyBtn.className = 'btn btn-primary';
     shareLinkCopyBtn.textContent = '复制';
-    shareLinkCopyBtn.classList.remove('btn-success', 'btn-danger');
-    shareLinkCopyBtn.classList.add('btn-outline-success');
-    shareLinkResult?.classList.add('d-none');
+    shareLinkResult.classList.add('d-none');
     shareLinkSubmitBtn.hidden = false;
-    shareModalEl.querySelector('.modal-footer [data-bs-dismiss]').textContent = '取消';
-    if (shareLinkUrl) {
-      shareLinkUrl.value = '';
-    }
-    shareLinkSummary?.replaceChildren();
-    if (shareLinkInvalidateBtn) {
-      shareLinkInvalidateBtn.classList.add('d-none');
-      shareLinkInvalidateBtn.dataset.linkId = '';
-      shareLinkInvalidateBtn.disabled = false;
-    }
-    if (shareLinkDuration) {
-      shareLinkDuration.value = '10';
-    }
-    if (shareLinkMaxViews) {
-      shareLinkMaxViews.value = '3';
-    }
-    if (shareLinkNote) {
-      shareLinkNote.value = '';
-    }
-    if (shareLinkSpinner) {
-      shareLinkSpinner.classList.add('d-none');
-    }
-    if (shareLinkSubmitBtn) {
-      shareLinkSubmitBtn.disabled = false;
-    }
-    shareLinkForm?.classList.remove('was-validated');
+    const dismiss = shareModalEl.querySelector('.modal-footer [data-bs-dismiss]');
+    dismiss.textContent = '取消';
+    dismiss.className = 'btn btn-outline-secondary';
+    shareLinkUrl.value = '';
+    copyStatus.textContent = '';
+    shareLinkSummary.replaceChildren();
+    shareLinkInvalidateBtn.classList.add('d-none');
+    delete shareLinkInvalidateBtn.dataset.linkId;
+    shareLinkInvalidateBtn.disabled = false;
+    setShareSubmitting(false);
   }
 
   function setShareSubmitting(flag) {
-    if (!shareLinkSubmitBtn) {
-      return;
-    }
-    if (window.appSetButtonLoading) {
-      window.appSetButtonLoading(shareLinkSubmitBtn, flag, { label: '生成中' });
-      return;
-    }
-    shareLinkSubmitBtn.disabled = flag;
-    if (shareLinkSpinner) {
-      shareLinkSpinner.classList.toggle('d-none', !flag);
-    }
+    // 提交后锁定本次接收范围、次数与期限，避免界面与生成结果不符。
+    shareOptions.inert = flag;
+    window.appSetButtonLoading(shareLinkSubmitBtn, flag, { label: '生成中' });
   }
 
   function resolveShareLinkUrl(payload) {
@@ -1166,54 +1251,44 @@
   }
 
   function handleShareLinkCreateSuccess(data) {
+    if ((data.audience || 'anyone') !== shareAudience.value) {
+      showShareLinkAlert('danger', '接收范围与所选设置不一致，请立即到分享链接审计中核对并撤销。');
+      return;
+    }
     const shareUrl = resolveShareLinkUrl(data);
     if (!shareUrl) {
       showShareLinkAlert('danger', '无法读取分享链接，请到分享链接审计中核对。');
       return;
     }
-    if (shareLinkUrl) {
-      shareLinkUrl.value = shareUrl;
-    }
-    if (shareLinkResult) {
-      shareLinkResult.classList.remove('d-none');
-    }
+    shareLinkUrl.value = shareUrl;
+    shareLinkResult.classList.remove('d-none');
     shareOptions.hidden = true;
+    shareRecipient.value = '';
     renderShareSummary(data);
-    if (shareLinkInvalidateBtn) {
-      shareLinkInvalidateBtn.classList.remove('d-none');
-      shareLinkInvalidateBtn.dataset.linkId = String(data.id || '');
-    }
+    shareLinkInvalidateBtn.classList.remove('d-none');
+    shareLinkInvalidateBtn.dataset.linkId = String(data.id || '');
     shareLinkSubmitBtn.hidden = true;
-    shareModalEl.querySelector('.modal-footer [data-bs-dismiss]').textContent = '完成';
+    const dismiss = shareModalEl.querySelector('.modal-footer [data-bs-dismiss]');
+    dismiss.textContent = '完成';
+    dismiss.className = 'btn btn-primary';
     shareModalEl.querySelector('.modal-body').scrollTop = 0;
-
+    shareLinkCopyBtn.focus({ preventScroll: true });
     copyShareLink();
   }
 
   function renderShareSummary(payload) {
-    if (!shareLinkSummary) {
-      return;
-    }
     shareLinkSummary.replaceChildren();
-    if (!payload) {
-      return;
+    function detail(label, value) {
+      const term = document.createElement('dt');
+      const text = document.createElement('dd');
+      term.textContent = label;
+      text.textContent = value;
+      shareLinkSummary.append(term, text);
     }
-    if (payload.expires_at) {
-      const expires = new Date(payload.expires_at);
-      const li = document.createElement('li');
-      li.textContent = `有效期至：${expires.toLocaleString()}`;
-      shareLinkSummary.appendChild(li);
-    }
-    if (payload.max_views) {
-      const li = document.createElement('li');
-      li.textContent = `最多查看 ${payload.max_views} 次`;
-      shareLinkSummary.appendChild(li);
-    }
-    if (payload.note) {
-      const li = document.createElement('li');
-      li.textContent = `备注：${payload.note}`;
-      shareLinkSummary.appendChild(li);
-    }
+    detail('接收人', payload.recipient_label || '获得链接的任何人');
+    if (payload.expires_at) detail('有效期至', new Date(payload.expires_at).toLocaleString());
+    if (payload.max_views) detail('可查看次数', payload.max_views + ' 次');
+    if (payload.note) detail('备注', payload.note);
   }
 
   tbody.addEventListener('click', (event) => {
@@ -1223,10 +1298,11 @@
     }
     const entryId = trigger.dataset.entryId;
     const entryName = trigger.dataset.entryName || `#${entryId}`;
+    shareTrigger = trigger;
+    resetShareModal();
     shareLinkEntryId.value = entryId;
     shareLinkEntryId.dataset.version = trigger.closest('tr').querySelector('[name="version"]').value;
     shareLinkEntryLabel.textContent = entryName;
-    resetShareModal();
     if (window.bootstrap && typeof window.bootstrap.Modal === 'function') {
       shareModalInstance = window.bootstrap.Modal.getOrCreateInstance(shareModalEl);
       shareModalInstance.show();
@@ -1237,29 +1313,33 @@
     if (shareLinkSubmitBtn.disabled || shareLinkInvalidateBtn.disabled) event.preventDefault();
   });
   function clearShareLink() {
-    if (shareLinkEntryId) {
-      shareLinkEntryId.value = '';
-    }
+    shareLinkEntryId.value = '';
+    shareLinkEntryLabel.textContent = '';
     resetShareModal();
   }
-  shareModalEl?.addEventListener('hidden.bs.modal', clearShareLink);
+  shareModalEl.addEventListener('hidden.bs.modal', () => {
+    clearShareLink();
+    shareTrigger?.focus({ preventScroll: true });
+    shareTrigger = null;
+  });
   window.addEventListener('pagehide', clearShareLink);
 
   shareLinkForm?.addEventListener('submit', event => {
     event.preventDefault();
-    shareLinkSubmitBtn.click();
-  });
-  shareLinkSubmitBtn?.addEventListener('click', () => {
     if (!shareLinkEntryId?.value || shareLinkSubmitBtn.hidden || shareLinkSubmitBtn.disabled) {
       return;
     }
     clearShareLinkAlert();
+    shareRecipient.value = shareRecipient.value.trim();
+    if (!shareRecipient.reportValidity()) return;
     const entryId = shareLinkEntryId.value;
     setShareSubmitting(true);
     const formData = new FormData();
     formData.append('version', shareLinkEntryId.dataset.version);
     formData.append('duration', shareLinkDuration?.value || '10');
     formData.append('max_views', shareLinkMaxViews?.value || '3');
+    formData.append('audience', shareAudience.value);
+    formData.append('recipient', shareAudience.value === 'anyone' ? '' : shareRecipient.value);
     formData.append('note', (shareLinkNote?.value || '').trim());
 
     const createUrl = (config.oneTimeCreateUrlTemplate || '').replace('/0/', `/${shareLinkEntryId.value}/`);
@@ -1290,7 +1370,9 @@
         if (shareLinkEntryId.value === entryId) handleShareLinkCreateSuccess(data);
       })
       .catch((err) => {
+        if (shareLinkEntryId.value !== entryId) return;
         showShareLinkAlert('danger', err.name === 'Error' ? err.message : '未能确认生成结果，请到分享链接审计中核对。');
+        shareModalEl.querySelector('.modal-body').scrollTop = 0;
       })
       .finally(() => setShareSubmitting(false));
   });
@@ -1301,11 +1383,12 @@
     clearShareLinkAlert();
     try {
       await window.appCopyWithFeedback(shareLinkCopyBtn, url, {
-        clearClasses: ['btn-outline-success'], successAnnounce: '分享链接已复制',
+        clearClasses: ['btn-primary'], successAnnounce: '分享链接已复制',
       });
+      if (shareLinkUrl.value === url) copyStatus.textContent = '已复制到剪贴板，请仅发送给预定接收人。';
     } catch {
       if (shareLinkUrl.value === url) {
-        showShareLinkAlert('warning', '浏览器未允许复制，请手动复制链接。');
+        copyStatus.textContent = '未能自动复制，请手动复制下方链接。';
         focusElement(shareLinkUrl, { select: true });
       }
     }
@@ -1328,6 +1411,7 @@
     }
     if (!await window.appConfirm({
       title: '撤销分享链接', message: `撤销「${name}」的分享链接 #${linkId}？持有者将无法再打开该链接。`,
+      triggerEl: shareLinkInvalidateBtn,
       confirmText: '撤销链接',
     })) return;
     const url = config.oneTimeInvalidateUrlTemplate.replace('/0/', `/${linkId}/`);
@@ -1359,9 +1443,15 @@
   });
 
   const teamShare = document.getElementById('teamShareModal');
+  let teamShareTrigger;
+  teamShare?.addEventListener('hidden.bs.modal', () => {
+    teamShareTrigger?.focus({ preventScroll: true });
+    teamShareTrigger = null;
+  });
   function openTeamShare(trigger) {
     if (!teamShare || !trigger) return;
     const row = trigger.closest('tr');
+    teamShareTrigger = trigger;
     const target = teamShare.querySelector('#shareTarget');
     const form = teamShare.querySelector('form');
     const submit = form.querySelector('[type=submit]');
@@ -1377,10 +1467,15 @@
     target.value = Array.from(target.options).find(opt => shared.has(opt.value))?.value ?? target.options[0].value;
     target.onchange = () => {
       const active = shared.has(target.value);
+      const status = teamShare.querySelector('#shareTargetState');
+      status.textContent = active ? '已共享' : '未共享';
+      status.classList.toggle('is-on', active);
       submit.value = active ? 'revoke' : 'share';
       submit.textContent = active ? '取消共享' : '确认共享';
       submit.className = active ? 'btn btn-danger' : 'btn btn-primary';
-      teamShare.querySelector('#shareScope').textContent = active
+      const scope = teamShare.querySelector('#shareScope');
+      scope.classList.toggle('is-revoking', active);
+      scope.textContent = active
         ? '取消后，全体成员将无法再通过此团队查看验证码。个人账号和其他团队不受影响。'
         : '全体成员可见账号名称，可查看和复制验证码。密钥仍由你保管。';
     };

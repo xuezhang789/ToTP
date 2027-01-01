@@ -1,0 +1,24 @@
+<div class="space-context">
+    <div class="space-identity">
+        <i class="bi bi-person-fill" aria-hidden="true"></i>
+        <strong>个人验证码</strong>
+        <span class="account-state"><span id="personalGroupCount">{{ groups|length }}</span> 个分组</span>
+    </div>
+    <nav class="space-nav personal-nav" aria-label="个人验证码导航">
+        <a href="{% url 'totp:list' %}?space=personal" aria-current="page">
+            <i class="bi bi-stopwatch" aria-hidden="true"></i><span>验证码</span>
+        </a>
+        <button type="button" data-bs-toggle="modal" data-bs-target="#addGroupModal" aria-haspopup="dialog" aria-label="管理分组">
+            <i class="bi bi-folder2" aria-hidden="true"></i><span><span class="space-nav-extra">管理</span>分组</span>
+        </button>
+        <a href="{% url 'totp:backup_center' %}" aria-label="备份与恢复中心">
+            <i class="bi bi-database-check" aria-hidden="true"></i><span>备份<span class="space-nav-extra">与恢复</span></span>
+        </a>
+        <a href="{% url 'totp:one_time_audit' %}" aria-label="分享链接审计">
+            <i class="bi bi-link-45deg" aria-hidden="true"></i><span>分享<span class="space-nav-extra">链接</span></span>
+        </a>
+        <button type="button" data-bs-toggle="modal" data-bs-target="#activityModal" aria-haspopup="dialog" aria-label="最近操作记录">
+            <i class="bi bi-clock-history" aria-hidden="true"></i><span><span class="space-nav-extra">最近操作</span><span class="d-sm-none">记录</span></span>
+        </button>
+    </nav>
+</div>

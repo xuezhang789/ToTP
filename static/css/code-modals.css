@@ -1,0 +1,298 @@
+/* 只在验证码列表加载。长表单滚动正文，操作按钮始终可见。 */
+.modal {
+  --bs-modal-width: min(32rem, 100% - 2rem);
+  --dialog-pad: clamp(1rem, 3vw, 1.35rem);
+  --dialog-gap: 1rem;
+}
+:is(#addModal, #renameModal, #addGroupModal) { --bs-modal-width: min(37rem, 100% - 2rem); }
+#importModal .modal-dialog { --bs-modal-width: min(42rem, 100% - 2rem); }
+.modal .modal-dialog {
+  --bs-modal-margin: clamp(.75rem, 3vh, 1.75rem);
+  margin-block: var(--bs-modal-margin);
+  max-width: var(--bs-modal-width);
+}
+.modal[aria-hidden="true"] { display: none; }
+.modal .modal-dialog-scrollable { max-height: calc(100dvh - 2 * var(--bs-modal-margin)); }
+.modal .app-modal-shell {
+  background: var(--app-surface);
+  color: var(--app-text-color);
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-xl);
+  box-shadow: 0 18px 60px rgb(11 28 58 / 14%);
+}
+.modal .app-modal-header, .modal .app-modal-footer {
+  align-items: center;
+  gap: .65rem;
+  padding: .8rem var(--dialog-pad);
+  border-color: var(--app-border-color);
+}
+.modal .app-modal-header { padding-right: calc(var(--dialog-pad) - .35rem); }
+.modal .app-modal-title, #preferenceTitle {
+  display: flex;
+  align-items: center;
+  gap: .65rem;
+  font-size: 1.1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.modal .app-modal-title > i, #preferenceTitle > i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.15rem;
+  height: 2.15rem;
+  border-radius: var(--app-radius-lg);
+  color: var(--app-primary-dark);
+  background: var(--app-primary-soft);
+}
+.modal .app-modal-copy { padding-left: 2.8rem; }
+#teamShareTitle > i { color: var(--team-ink); background: var(--team-soft); }
+#deleteEntryModal .app-modal-title > i {
+  color: var(--app-danger);
+  background: color-mix(in srgb, currentColor 10%, var(--app-surface));
+}
+.modal .app-modal-header .btn-close {
+  flex: none;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  background-color: transparent;
+  background-size: .85rem;
+  border-color: transparent;
+}
+.modal .app-modal-header .btn-close:is(:hover, :focus-visible) { background-color: var(--app-surface-alt); }
+.modal .app-modal-body, .code-fields:not([hidden]), .code-destination,
+.space-target-controls, #importSource:not([hidden]), #importPreviewWrapper:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--dialog-gap);
+}
+.modal .app-modal-body {
+  padding: 1.1rem var(--dialog-pad);
+  overscroll-behavior: contain;
+  scroll-padding-block: 1rem;
+}
+.modal .app-modal-body .alert {
+  padding: .65rem .85rem;
+  margin: 0;
+  font-size: .9rem;
+  line-height: 1.6;
+}
+.modal .app-modal-footer { background: var(--app-surface-alt); }
+.modal .app-modal-footer > .btn {
+  flex: 0 0 auto;
+  padding-inline: 1.15rem;
+  min-width: 5.25rem;
+  margin: 0;
+}
+.modal .app-modal-footer > .btn-primary { min-width: 6.5rem; }
+.modal .app-modal-body :is(.form-label, .detail-fields label, .entry-details summary) {
+  color: var(--app-text-color);
+  font-weight: 600;
+  font-size: .92rem;
+}
+.modal .app-modal-body .form-label { margin-bottom: .4rem; }
+.modal :is(.form-control, .form-select, .btn) { min-height: 44px; min-width: 0; }
+.modal .btn { font-size: .92rem; }
+.modal .form-select { text-overflow: ellipsis; }
+.modal .form-text { font-size: .84rem; line-height: 1.55; color: var(--app-muted-color); }
+.modal .form-text:empty { display: none; }
+.modal :is([hidden], .d-none) { display: none !important; }
+.code-actions .dropdown-item { gap: .7rem; }
+.code-actions .dropdown-item > i { color: var(--app-muted-color); }
+.token-table .is-open .token-manage {
+  margin-top: .3rem;
+  padding-block: .55rem .25rem;
+  border-top: 1px solid var(--app-border-color);
+}
+
+/* 添加与编辑 */
+.code-secret-head, .code-field-head, .entry-details summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  min-height: 44px;
+}
+.code-secret-head, .code-field-head { margin-bottom: .4rem; }
+.code-field-head { min-height: 1.65rem; }
+.modal :is(.code-secret-head, .code-field-head) .form-label { margin: 0; }
+#pickFromGallery { padding-inline: .7rem; font-size: .88rem; }
+.entry-details {
+  border-block: 1px solid var(--app-border-color);
+  padding-block: .2rem;
+}
+.entry-details summary { list-style: none; cursor: pointer; }
+.entry-details summary::-webkit-details-marker { display: none; }
+.entry-details summary i { font-size: .85rem; color: var(--app-muted-color); padding-inline: .4rem; }
+.entry-details[open] summary i { transform: rotate(180deg); }
+.modal .entry-details[open] summary { color: var(--app-primary-dark); }
+.detail-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .8rem;
+  padding: .5rem 0 .8rem;
+}
+.detail-fields :is(.detail-notes, p) { grid-column: 1 / -1; margin: 0; }
+.detail-fields .form-control { margin-top: .35rem; font-weight: 400; }
+.code-destination, .space-target-controls { gap: .8rem; }
+.code-destination .space-picker label { padding-inline: .45rem; font-size: .92rem; }
+.code-destination .team-audience { color: var(--team-ink); }
+@media (min-width: 576px) {
+  .space-target-controls:has(.space-select:enabled),
+  .code-destination:has([data-group-field]:not(.d-none)) {
+    grid-template-columns: 1.15fr minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+/* 导入来源和预览 */
+#importSource:not([hidden]), #importPreviewWrapper:not([hidden]) { gap: .85rem; }
+.import-modes {
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface-alt);
+  padding: .22rem;
+  gap: .25rem;
+}
+.modal .import-modes .btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  flex: 1 1 0;
+  border: 1px solid transparent;
+  border-radius: var(--app-radius-md);
+  background: transparent;
+  color: var(--app-muted-color);
+}
+.import-modes .btn-check:checked + .btn {
+  background: var(--app-surface);
+  color: var(--app-primary-dark);
+  font-weight: 650;
+  border-color: var(--app-border-color);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 6%);
+}
+.import-modes .btn-check:focus-visible + .btn { outline: 2px solid var(--app-primary); }
+#importPreviewSummary {
+  background: var(--app-primary-soft);
+  border-color: transparent;
+  border-radius: var(--app-radius-md);
+  padding: .85rem 1rem;
+  font-size: .92rem;
+  overflow-wrap: anywhere;
+}
+#importPreviewTarget { color: var(--app-primary-dark); }
+#importPreviewAccess { margin-top: .25rem; }
+#importWarningList { max-height: 8rem; overflow-y: auto; }
+#importPreviewTable thead { position: sticky; top: 0; z-index: 1; }
+.import-file-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .45rem .9rem;
+  padding: .75rem;
+  min-height: 4.25rem;
+  border-radius: var(--app-radius-md);
+  border: 1px dashed var(--app-border-strong);
+  color: var(--app-primary-dark);
+  background: var(--app-surface-alt);
+  font-size: .9rem;
+}
+.import-file-picker:is(:hover, :focus-within) { border-color: currentColor; background: var(--app-primary-soft); }
+.import-file-picker:focus-within { box-shadow: var(--app-shadow-focus); }
+#importFileInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#importFileInput::file-selector-button { cursor: pointer; }
+#importFileName { flex: 1 1 8rem; min-width: 0; color: var(--app-muted-color); }
+
+/* 账号归属、共享范围与备份提醒 */
+.code-account, .code-note, .code-summary, #appConfirmHint:not(.d-none) {
+  padding: .8rem .95rem;
+  margin: 0;
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface-alt);
+  font-size: .9rem;
+  line-height: 1.6;
+}
+.code-account { display: flex; align-items: baseline; flex-wrap: wrap; gap: .25rem .75rem; }
+.code-account span { color: var(--app-primary-dark); font-size: .84rem; }
+.code-account-team span { color: var(--team-ink); }
+.code-account strong { font-size: .98rem; }
+.code-account span i { margin-right: .12rem; }
+.code-note p { margin: .25rem 0 0; }
+#shareScope { background: var(--team-soft); color: var(--team-ink); }
+#shareTarget small { color: var(--team-ink); }
+#shareScope.is-revoking, #appConfirmHint:not(.d-none) {
+  color: var(--app-warning) !important;
+  background: color-mix(in srgb, var(--app-warning) 9%, var(--app-surface));
+}
+.modal .app-modal-body:has(#appConfirmMessage) { gap: .5rem; }
+.code-warning {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  color: var(--app-warning);
+  margin: 0;
+  font-size: .86rem;
+}
+#exportMatch, .link-created { color: var(--app-success); }
+#exportMatch.is-mismatch { color: var(--app-danger); }
+.link-created { display: flex; align-items: center; gap: .5rem; font-weight: 650; }
+#shareLinkCopyBtn { min-width: 5.8rem; }
+#shareLinkUrl { font-family: var(--bs-font-monospace); font-size: .9rem; }
+.code-summary {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: .6rem 1rem;
+}
+.code-summary dt { color: var(--app-muted-color); font-weight: 450; }
+.code-summary dd { margin: 0; }
+.code-audit-link {
+  justify-self: start;
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  gap: .5rem;
+  color: var(--app-primary-dark);
+  text-decoration: none;
+  font-size: .9rem;
+}
+.code-audit-link:hover { text-decoration: underline; }
+
+@media (max-width: 575.98px) {
+  .modal { --dialog-gap: .85rem; }
+  .modal .modal-fullscreen-sm-down {
+    max-height: 100dvh;
+    max-width: 100%;
+    width: 100%;
+    height: 100dvh;
+    margin: 0;
+  }
+  .modal-fullscreen-sm-down .app-modal-shell { border: 0; border-radius: 0; }
+  .modal-fullscreen-sm-down .app-modal-header { padding-top: max(.6rem, var(--app-safe-top)); }
+  .modal .app-modal-body { padding-block: .85rem; }
+  .modal .app-modal-footer { padding-block: .7rem max(.7rem, var(--app-safe-bottom)); }
+  .modal .app-modal-footer > .btn { flex: 1 1 0; padding-inline: .45rem; min-width: 0; }
+  .modal .app-modal-footer > .btn-primary { flex-grow: 1.3; }
+  .modal .app-modal-footer > .btn:only-child { flex: 1; }
+  .modal .form-control, .modal .form-select { font-size: 1rem; }
+  .detail-fields { grid-template-columns: minmax(0, 1fr); }
+  .modal .import-modes .btn { padding-inline: .2rem; font-size: .86rem; }
+  #pickFromGallery { padding-inline: .4rem; font-size: .84rem; }
+  #secretInput::placeholder { font-size: .86rem; }
+}
+@media (max-height: 620px) {
+  .modal { --dialog-gap: .7rem; }
+  .modal .app-modal-header { padding-block: max(.35rem, var(--app-safe-top)) .35rem; }
+  .modal .app-modal-footer { padding-block: .45rem max(.45rem, var(--app-safe-bottom)); }
+  .modal .app-modal-body { padding-block: .7rem; }
+}

@@ -1,8 +1,8 @@
-<div class="modal fade" id="deleteEntryModal" tabindex="-1" aria-labelledby="deleteTitle" aria-describedby="deleteMessage deleteHint" aria-hidden="true">
+<div class="modal fade{% if selected_space %} code-modal{% endif %}" id="deleteEntryModal" tabindex="-1" aria-labelledby="deleteTitle" aria-describedby="deleteMessage deleteHint" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
         <form method="post" class="modal-content app-modal-shell" data-app-no-nav>
             <div class="modal-header app-modal-header">
-                <h2 class="modal-title app-modal-title" id="deleteTitle">删除密钥</h2>
+                <h2 class="modal-title app-modal-title">{% if selected_space %}<i class="bi bi-trash3" aria-hidden="true"></i>{% endif %}<span id="deleteTitle">删除密钥</span></h2>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
             <div class="modal-body app-modal-body">

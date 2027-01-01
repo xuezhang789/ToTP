@@ -5,6 +5,15 @@
   const tokensUrl = tbody.dataset.tokensUrl;
   const refreshStatusEl = document.getElementById('refreshStatus');
   const manualRefreshBtn = document.getElementById('manualRefreshBtn');
+  const maskButton = document.getElementById('maskCodes');
+  // 仅在当前标签中保留手动隐藏选择，不持久化明文显示状态或验证码。
+  const maskKey = 'totp:mask:' + tbody.dataset.viewer;
+  let accountMask = maskButton?.getAttribute('aria-pressed') === 'true';
+  let masked = accountMask;
+  try {
+    masked ||= sessionStorage.getItem(maskKey) === '1';
+  } catch { /* 浏览器禁用存储时使用账号默认设置。 */ }
+  maskButton?.setAttribute('aria-pressed', String(masked));
   let state = new Map();
   let request = null;
   let tickTimer;
@@ -20,6 +29,7 @@
       const current = state.get(id);
       keep.set(id, current?.button === button ? current : {
         button,
+        reveal: tr.querySelector('.reveal-code'),
         digits: button.querySelectorAll('span > span'),
         seconds: tr.querySelector('.token-life span'),
       });
@@ -31,6 +41,7 @@
       else displayCode(row, '');
     }
     state = keep;
+    for (const row of state.values()) row.reveal.hidden = !masked;
     // 整页结果已换掉时，不让上一页的慢请求阻塞新验证码。
     if (!state.size || (request && !reused)) {
       pauseAutoRefresh();
@@ -74,7 +85,7 @@
   }
 
   function displayCode(row, code, error = '') {
-    const { button, digits, seconds } = row;
+    const { button, seconds } = row;
     if (!code) {
       row.remaining = null;
       row.rendered = null;
@@ -86,13 +97,57 @@
     button.classList.toggle('is-error', !!error);
     button.setAttribute('aria-label', error || (code ? '复制验证码' : '等待刷新'));
     button.classList.toggle('is-long', code.length === 8);
-    digits[0].textContent = error || code.slice(0, code.length / 2) || '•••';
-    digits[1].textContent = error ? '' : code.slice(code.length / 2) || '•••';
+    renderDigits(row, false, error);
     if (!code) {
       seconds.textContent = '--';
       button.parentElement.classList.remove('is-expiring');
     }
   }
+
+  function renderDigits(row, shown = false, error = '') {
+    clearTimeout(row.hideTimer);
+    const { reveal, digits, button } = row;
+    const code = masked && !shown ? '' : button.dataset.code;
+    reveal.hidden = !masked;
+    reveal.disabled = !button.dataset.code;
+    reveal.setAttribute('aria-pressed', String(shown));
+    digits[0].textContent = error || code.slice(0, code.length / 2) || '•••';
+    digits[1].textContent = error ? '' : code.slice(code.length / 2) || '•••';
+    if (shown) row.hideTimer = setTimeout(() => renderDigits(row), 5000);
+  }
+  function setMask(value) {
+    masked = value;
+    maskButton.setAttribute('aria-pressed', String(masked));
+    for (const row of state.values()) {
+      if (row.button.classList.contains('is-error')) row.reveal.hidden = !masked;
+      else renderDigits(row);
+    }
+  }
+  maskButton?.addEventListener('click', () => {
+    setMask(!masked);
+    try {
+      if (masked) sessionStorage.setItem(maskKey, '1');
+      else sessionStorage.removeItem(maskKey);
+    } catch { /* 禁用存储不影响本页的遮罩操作。 */ }
+  });
+  tbody.addEventListener('privacychange', ({ detail }) => {
+    // 其他页面打开默认遮罩时立即隐藏。关闭默认遮罩不应自动公开当前页的验证码。
+    if (detail && !accountMask) setMask(true);
+    accountMask = detail;
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    try {
+      if (accountMask || sessionStorage.getItem(maskKey) === '1') setMask(true);
+    } catch { if (accountMask) setMask(true); }
+  });
+  tbody.addEventListener('click', event => {
+    const reveal = event.target.closest('.reveal-code');
+    if (!reveal || !masked) return;
+    tick();
+    const row = state.get(Number(reveal.closest('tr').dataset.id));
+    if (row?.button.dataset.code) renderDigits(row, reveal.getAttribute('aria-pressed') !== 'true');
+  });
 
   function clearCodes() {
     clearTimeout(tickTimer);
@@ -154,6 +209,7 @@
         refreshStatusEl.disabled = false;
         refreshStatusEl.textContent = '请重新登录';
         refreshStatusEl.dataset.login = '1';
+        document.dispatchEvent(new Event('sessionended'));
         return;
       }
       if (response.status === 403) {
