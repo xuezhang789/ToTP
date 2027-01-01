@@ -1,3 +1,4 @@
+{% load l10n %}{% localize off %}
 <div class="token-heading">
     <h2 tabindex="-1"><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id or favorites %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
     {% if not fragment %}
@@ -51,3 +52,4 @@
     </tbody>
 </table>
 {% if not keep_pagination %}{% include 'totp/_pagination.html' with pagination_label='密钥分页' %}{% endif %}
+{% endlocalize %}

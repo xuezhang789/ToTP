@@ -1,3 +1,4 @@
+{% load totp_pagination %}
 {% if page_obj.has_other_pages %}
 <nav id="entryListPagination" aria-label="{{ pagination_label }}">
     <ul class="pagination justify-content-center align-items-center flex-wrap mb-0">
@@ -8,9 +9,7 @@
         <li class="entry-page-jump">
             {% if page_obj.paginator.num_pages <= 100 %}
             <select id="entryPage" class="form-select" aria-label="跳转到指定页" autocomplete="off">
-                {% for num in page_obj.paginator.page_range %}
-                <option value="{{ num }}"{% if num == page_obj.number %} selected{% endif %}>第 {{ num }} / {{ page_obj.paginator.num_pages }} 页</option>
-                {% endfor %}
+                {% page_options page_obj.paginator.num_pages page_obj.number %}
             </select>
             {% else %}
             <span aria-current="page">第 {{ page_obj.number }} / {{ page_obj.paginator.num_pages }} 页</span>
