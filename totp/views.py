@@ -851,9 +851,10 @@ def _trash_entries(user, space, team_id, filters):
     return entries.order_by("-deleted_at", "-pk")
 
 
-def _trash_version(entry):
-    # 同一主键可多次进入回收站，每次删除必须单独确认。
-    return _page_revision(entry.pk, entry.deleted_at, entry.name, entry.team_id, entry.asset_id, entry.group_id)
+def _trash_version(entry, asset):
+    # 恢复后沿用资产当前的访问范围。删除批次或授权发生变化时需要重新核对。
+    fields = (entry.pk, entry.deleted_at, entry.name, entry.team_id, entry.asset_id, entry.group_id)
+    return _page_revision(*fields, asset.access, asset.updated_at) if asset else _page_revision(*fields)
 
 
 @login_required
@@ -868,14 +869,14 @@ def trash_view(request):
     filters = _trash_filters(request.GET)
     teams = [m for m in _team_memberships_for_user(request.user) if m.can_manage_entries] if space == "team" else []
     entry_qs = _trash_entries(request.user, space, team_id, filters).select_related("group", "team", "asset").only(
-        "name", "is_deleted", "deleted_at", "group__name", "team__name", "asset__name",
+        "name", "is_deleted", "deleted_at", "group__name", "team__name", "asset__name", "asset__access", "asset__updated_at",
     )
     paginator = Paginator(entry_qs, 15)
     page_number = request.GET.get("page")
     page_obj = paginator.get_page(page_number)
     rows = []
     for entry in page_obj:
-        entry.trash_version = _trash_version(entry)
+        entry.trash_version = _trash_version(entry, entry.asset)
         entry.days_left = entry.recycle_remaining_days
         entry.expires_at = entry.deleted_at + TOTPEntry.TRASH_RETENTION if entry.deleted_at else None
         rows.append((
@@ -958,12 +959,20 @@ def _apply_trash_action(request, action, selected_ids):
         params["page"] = int(page)
     trash_url = reverse("totp:trash") + ("?" + urlencode(params) if params else "")
 
-    entries = list(
-        _trash_entries(request.user, space, team_id, filters).select_for_update().filter(pk__in=selected_ids)
-        .only("pk", "team_id", "name", "deleted_at", "asset_id", "group_id")
-    )
+    selected = _trash_entries(request.user, space, team_id, filters).filter(pk__in=selected_ids)
+    # 与资产编辑、移动密钥保持相同的加锁顺序，整批使用同一份资产快照。
+    assets = {}
+    if space == "team":
+        assets = {
+            a.pk: a for a in TeamAsset.objects.select_for_update().filter(
+                pk__in=selected.order_by().values("asset_id")
+            ).only("access", "updated_at").order_by("pk")
+        }
+    entries = list(selected.select_for_update().only("pk", "team_id", "name", "deleted_at", "asset_id", "group_id"))
+    versions = {str(e.pk): _trash_version(e, assets.get(e.asset_id)) for e in entries}
     if len(entries) != len(selected_ids) or any(
-        request.POST.get(f"version_{entry.pk}") not in (None, _trash_version(entry))
+        (entry.asset_id and entry.asset_id not in assets)
+        or request.POST.get(f"version_{entry.pk}") not in (None, versions[str(entry.pk)])
         for entry in entries
     ):
         return _delete_result(request, trash_url, conflict="所选密钥或权限已变化，本次未操作。请重新选择。")
@@ -973,7 +982,7 @@ def _apply_trash_action(request, action, selected_ids):
             pending = request.session.get("trash_reviews", {})
             scope = _page_revision(space, team_id, params.get("page", 1), filters)
             pending.pop(scope, None)
-            pending[scope] = {str(e.pk): _trash_version(e) for e in entries}
+            pending[scope] = versions
             request.session["trash_reviews"] = dict(list(pending.items())[-4:])
             messages.info(request, "请先确认身份，返回后核对勾选的密钥再恢复。")
             return _reauth_redirect(request, next_url=trash_url)

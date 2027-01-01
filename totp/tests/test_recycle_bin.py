@@ -305,6 +305,32 @@ class RecycleBinTests(TestCase):
         self.assertRedirects(self.client.post(reverse("totp:trash_bulk"), payload), filtered_url)
         self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
 
+    def test_team_restore_rechecks_asset_visibility_for_the_entire_selection(self):
+        team = Team.objects.create(owner=self.user, name="Ops")
+        team.memberships.create(user=self.user, role="owner")
+        asset = TeamAsset.objects.create(team=team, name="项目", access="managers")
+        restricted = self._trashed("Mail", team=team, asset=asset)
+        other = self._trashed("Docs", team=team)
+        filters = {"space": "team", "team": str(team.pk)}
+        url = reverse("totp:trash")
+        old = self.client.get(url, filters)
+        payload = {**filters, "action": "restore", "selected": [restricted.pk, other.pk]}
+        payload.update({f"version_{e.pk}": e.trash_version for e in old.context["entries"]})
+        asset.access = "all"
+        asset.save()
+        sync = self.client.get(
+            url, filters, HTTP_X_REQUESTED_WITH="trash-sync", HTTP_X_TRASH_REVISION=old.context["revision"],
+        )
+        self.assertNotEqual(sync.headers["X-Trash-Revision"], old.context["revision"])
+        response = self.client.post(reverse("totp:trash_bulk"), payload, HTTP_X_REQUESTED_WITH="fetch")
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(TOTPEntry.all_objects.filter(is_deleted=True).count(), 2)
+        current = self.client.get(url, filters)
+        self.assertContains(current, "全员可用")
+        payload.update({f"version_{e.pk}": e.trash_version for e in current.context["entries"]})
+        self.client.post(reverse("totp:trash_bulk"), payload)
+        self.assertEqual(TOTPEntry.objects.filter(team=team).count(), 2)
+
     def test_team_bulk_actions_recheck_filters_before_changing_any_selection(self):
         team = Team.objects.create(owner=self.user, name="Ops")
         team.memberships.create(user=self.user, role="owner")

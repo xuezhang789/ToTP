@@ -105,6 +105,7 @@
                         {% if e.team %}
                         <span class="entry-space-badge">{{ e.team.name }}</span>
                         <small class="trash-assignment"><i class="bi bi-folder2" aria-hidden="true"></i>{{ e.asset.name|default:"未归属资产" }}</small>
+                        <small class="trash-assignment">恢复后{% if e.asset %}{{ e.asset.get_access_display }}{% else %}全员可用{% endif %}</small>
                         {% else %}
                         <span class="trash-assignment"><i class="bi bi-folder2" aria-hidden="true"></i>{{ e.group.name|default:"未分组" }}</span>
                         {% endif %}
