@@ -41,51 +41,63 @@ from .views import (
 @sensitive_variables()
 def _collect_exportable_entries(queryset, *, validate_secrets=False):
     exportable_entries = []
-    skipped_entries = []
+    skipped_count = 0
     for entry in queryset.iterator(chunk_size=200):
         try:
             secret = decrypt_str(entry.secret_encrypted)
         except Exception:
-            skipped_entries.append(entry)
+            skipped_count += 1
             continue
         if validate_secrets:
             secret = normalize_google_secret(secret)
             if not secret:
-                skipped_entries.append(entry)
+                skipped_count += 1
                 continue
         exportable_entries.append((entry, secret))
-    return exportable_entries, skipped_entries
+    return exportable_entries, skipped_count
+
+
+def _export_batches(entries, size=500):
+    for start in range(0, len(entries), size):
+        yield entries[start:start + size]
 
 
 @transaction.atomic
+@sensitive_variables()
 def _record_export(request, entries, action, *, package=None):
     """在发送文件前完成复核与审计，避免下载过程中写入已删除条目的外键。"""
     extra = ("secret_encrypted",)
     if action == TOTPEntryAudit.Action.ENCRYPTED_EXPORTED:
         extra += DETAIL_FIELDS
-    expected = {
-        entry.pk: [
-            entry.updated_at, entry.name, entry.group_id, entry.group.name if entry.group_id else None,
-            *(getattr(entry, key) for key in extra),
-        ]
-        for entry, _ in entries
-    }
-    current = TOTPEntry.objects.select_for_update(of=("self",)).filter(
-        user=request.user, team__isnull=True, pk__in=expected
-    ).values_list("pk", "updated_at", "name", "group_id", "group__name", *extra)
-    if {pk: values for pk, *values in current} != expected:
-        messages.warning(request, "导出期间密钥发生变化，请刷新后重新导出。")
-        return False
+    # 按主键复核，避免 SQLite 每批都通过个人列表的时间索引扫描整个账号。
+    rows = TOTPEntry.objects.select_for_update(of=("self",)).filter(
+        user=request.user, team__isnull=True
+    ).order_by("pk").values_list("pk", "updated_at", "name", "group_id", "group__name", *extra)
+    for batch in _export_batches(entries):
+        expected = {
+            entry.pk: [
+                entry.updated_at, entry.name, entry.group_id, entry.group.name if entry.group_id else None,
+                *(getattr(entry, key) for key in extra),
+            ]
+            for entry, _ in batch
+        }
+        current = rows.filter(pk__in=expected).iterator()
+        if {pk: values for pk, *values in current} != expected:
+            messages.warning(request, "导出期间密钥发生变化，请刷新后重新导出。")
+            return False
+
+    # 全部批次复核通过后才登记备份和审计，仍由同一个事务统一提交或回滚。
     if package:
         from .backup_center import record_package
         record_package(request.user, entries, *package)
-    TOTPEntryAudit.objects.bulk_create([
-        TOTPEntryAudit(
-            entry=entry, actor=request.user, action=action,
-            old_value=entry.name, metadata={"space": "personal"},
-        )
-        for entry, _ in entries
-    ], batch_size=500)
+    for batch in _export_batches(entries):
+        TOTPEntryAudit.objects.bulk_create([
+            TOTPEntryAudit(
+                entry_id=entry.pk, actor_id=request.user.pk, action=action,
+                old_value=entry.name, metadata={"space": "personal"},
+            )
+            for entry, _ in batch
+        ])
     return True
 
 
@@ -508,12 +520,12 @@ def export_entries(request):
         messages.info(request, "暂无可导出的个人密钥。")
         return redirect("totp:list")
 
-    exportable_entries, skipped_entries = _collect_exportable_entries(queryset)
+    exportable_entries, skipped_count = _collect_exportable_entries(queryset)
     if not exportable_entries:
         messages.error(request, "当前密钥均无法解密，无法导出。请先修复异常数据后再试。")
         return redirect("totp:list")
 
-    _notify_export_skips(request, len(skipped_entries))
+    _notify_export_skips(request, skipped_count)
 
     filename = timezone.now().strftime("totp-export-%Y%m%d-%H%M%S.txt")
     quoted = quote(filename)
@@ -530,7 +542,7 @@ def export_entries(request):
     response["Cache-Control"] = "no-store"
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(len(exportable_entries))
-    response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
+    response["X-Export-Skipped-Unavailable"] = str(skipped_count)
     return response
 
 
@@ -575,12 +587,12 @@ def export_encrypted_package(request):
         )
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
 
-    exportable_entries, skipped_entries = _collect_exportable_entries(queryset, validate_secrets=True)
+    exportable_entries, skipped_count = _collect_exportable_entries(queryset, validate_secrets=True)
     if not exportable_entries:
         messages.error(request, "当前密钥均无法解密或格式无效，无法生成加密导出。请先修复异常数据后再试。")
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
 
-    _notify_export_skips(request, len(skipped_entries))
+    _notify_export_skips(request, skipped_count)
 
     entry_count = len(exportable_entries)
     version, plaintext = serialize_backup(exportable_entries)
@@ -603,10 +615,10 @@ def export_encrypted_package(request):
         "meta": {
             "generated_at": timezone.now().isoformat(),
             "count": entry_count,
-            "skipped_unavailable": len(skipped_entries),
+            "skipped_unavailable": skipped_count,
             "warnings": (
-                [f"已跳过 {len(skipped_entries)} 条无法解密或格式无效的密钥"]
-                if skipped_entries
+                [f"已跳过 {skipped_count} 条无法解密或格式无效的密钥"]
+                if skipped_count
                 else []
             ),
         },
@@ -629,10 +641,10 @@ def export_encrypted_package(request):
     response["Cache-Control"] = "no-store"
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(entry_count)
-    response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
+    response["X-Export-Skipped-Unavailable"] = str(skipped_count)
     if not _record_export(
         request, exportable_entries, TOTPEntryAudit.Action.ENCRYPTED_EXPORTED,
-        package=(body, version, len(skipped_entries)),
+        package=(body, version, skipped_count),
     ):
         return redirect("totp:list")
     return response
@@ -701,12 +713,12 @@ def export_offline_package(request):
         )
         return redirect("totp:list")
 
-    exportable_entries, skipped_entries = _collect_exportable_entries(queryset, validate_secrets=True)
+    exportable_entries, skipped_count = _collect_exportable_entries(queryset, validate_secrets=True)
     if not exportable_entries:
         messages.error(request, "当前密钥均无法解密或格式无效，无法生成离线包。请先修复异常数据后再试。")
         return redirect("totp:list")
 
-    _notify_export_skips(request, len(skipped_entries))
+    _notify_export_skips(request, skipped_count)
 
     entries_payload = []
     for entry, secret in exportable_entries:
@@ -737,7 +749,7 @@ def export_offline_package(request):
             "entries_payload": _seal_offline_entries(entries_payload, passphrase) if encrypted else entries_payload,
             "csp_nonce": getattr(request, "csp_nonce", None) or secrets.token_urlsafe(16),
             "entry_count": len(entries_payload),
-            "skipped_unavailable": len(skipped_entries),
+            "skipped_unavailable": skipped_count,
             "site_url": request.build_absolute_uri(reverse("dashboard")),
             "site_host": request.get_host(),
         },
@@ -749,7 +761,7 @@ def export_offline_package(request):
     response["Cache-Control"] = "no-store"
     response["Pragma"] = "no-cache"
     response["X-Exported-Entries"] = str(len(entries_payload))
-    response["X-Export-Skipped-Unavailable"] = str(len(skipped_entries))
+    response["X-Export-Skipped-Unavailable"] = str(skipped_count)
     if not _record_export(request, exportable_entries, TOTPEntryAudit.Action.OFFLINE_EXPORTED):
         return redirect("totp:list")
     return response
