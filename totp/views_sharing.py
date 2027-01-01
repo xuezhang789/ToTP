@@ -372,9 +372,27 @@ def one_time_link_audit_export(request):
     return _audit_csv(queryset, team=False)
 
 
-def _audit_csv(queryset, *, team):
-    rows = _audit_rows(queryset, team=team, export=True)
+def _audit_export_rows(queryset, *, team):
+    # iterator 的读取分块不会关闭游标，慢速下载会在两次 yield 间一直占用 SQLite 读锁。
+    # 每批只对符合条件的主键排序，取齐关联数据、关闭游标，再交给 CSV 编码器。
+    batch_size = 512
+    ordered = queryset.order_by("-created_at", "-pk").values("pk")
+    remaining = ordered
+    while True:
+        links = OneTimeLink.objects.filter(pk__in=remaining[:batch_size])
+        batch = list(_audit_rows(links, team=team, export=True))
+        yield from batch
+        if len(batch) < batch_size:
+            return
+        last = batch[-1]
+        # 从原筛选条件重新定位下一批，不叠加 OFFSET。相同时间按主键继续。
+        remaining = ordered.filter(created_at__lte=last.created_at).filter(
+            Q(created_at__lt=last.created_at) | Q(pk__lt=last.pk)
+        )
+        del batch
 
+
+def _audit_csv(queryset, *, team):
     def stream_rows():
         buffer = io.StringIO()
         writer = csv.writer(buffer)
@@ -393,7 +411,7 @@ def _audit_csv(queryset, *, team):
         buffer.seek(0)
         buffer.truncate(0)
 
-        for link in rows.iterator(chunk_size=200):
+        for link in _audit_export_rows(queryset, team=team):
             entry = link.entry
             data = [link.pk]
             if team:

@@ -1,10 +1,12 @@
 import csv
 import io
+import sqlite3
+from contextlib import closing
 from datetime import timedelta
 
 from django.contrib.auth import get_user_model
 from django.db import connection
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -74,3 +76,47 @@ class SharingQueryTests(TestCase):
         self.assertEqual(rows[-1]["created_by_email"], self.user.email)
         self.assertEqual(rows[-1]["recipient_label"], "本站用户 · reader")
         self.assertEqual(rows[-1]["note"], "'=example\n" + "x" * 90)
+
+
+class SharingDownloadTests(TransactionTestCase):
+    def test_paused_download_releases_reader_and_keeps_order_across_batches(self):
+        if connection.vendor != "sqlite" or connection.is_in_memory_db():
+            self.skipTest("需要独立的 SQLite 文件连接验证并发写入")
+        user = get_user_model().objects.create_user("exporter")
+        other = get_user_model().objects.create_user("another")
+        entry = TOTPEntry.objects.create(user=user, name="Mail")
+        unrelated = TOTPEntry.objects.create(user=other, name="Other")
+        now = timezone.now()
+        OneTimeLink.objects.bulk_create([
+            OneTimeLink(
+                entry=entry, created_by=user, token_hash=f"row-{i}", note="x" * 100,
+                expires_at=now + timedelta(hours=1),
+            )
+            for i in range(1050)
+        ])
+        # 后批次包含主键更大的旧记录和不属于导出者的记录。
+        OneTimeLink.objects.create(
+            entry=unrelated, created_by=other, token_hash="excluded", expires_at=now + timedelta(hours=1),
+        )
+        OneTimeLink.objects.update(created_at=now)
+        OneTimeLink.objects.filter(token_hash__in=["row-1049", "excluded"]).update(
+            created_at=now - timedelta(days=1)
+        )
+        expected = list(
+            OneTimeLink.objects.filter(created_by=user).order_by("-created_at", "-pk").values_list("pk", flat=True)
+        )
+        self.client.force_login(user)
+        response = self.client.get(reverse("totp:one_time_audit_export"))
+        self.addCleanup(response.close)
+        stream = iter(response.streaming_content)
+        with self.assertNumQueries(3) as queries:
+            chunks = [next(stream), next(stream)]
+            # 模拟慢速客户端下载中途暂停。另一连接必须能提交与下载无关的修改。
+            with closing(sqlite3.connect(connection.settings_dict["NAME"], timeout=0.25)) as other_db, other_db:
+                other_db.execute("UPDATE totp_totpentry SET name=? WHERE id=?", ("Updated", unrelated.pk))
+            chunks.extend(stream)
+        self.assertFalse(any(" OFFSET " in query["sql"] for query in queries))
+        unrelated.refresh_from_db()
+        self.assertEqual(unrelated.name, "Updated")
+        rows = csv.DictReader(io.StringIO(b"".join(chunks).decode()))
+        self.assertEqual([int(row["link_id"]) for row in rows], expected)
