@@ -1,34 +1,5 @@
 /* Mobile-specific styles */
 @media (max-width: 768px) {
-    :root {
-        --mobile-gap: 0.75rem;
-        --mobile-pad: clamp(0.75rem, 4vw, 1rem);
-        --mobile-action-gap: 0.5rem;
-        --mobile-gutter: max(var(--mobile-gap), var(--app-safe-left), var(--app-safe-right));
-    }
-
-    /* Keep all three surfaces aligned across Bootstrap container breakpoints. */
-    .app-navbar-shell,
-    main.app-main,
-    .app-footer-shell {
-        width: calc(100% - 2 * var(--mobile-gutter));
-        max-width: none;
-    }
-    main.app-main {
-        padding-block: var(--mobile-gap);
-        overflow-wrap: anywhere;
-    }
-    .app-navbar {
-        padding-block: max(.25rem, var(--app-safe-top)) .25rem;
-    }
-    .app-navbar-shell {
-        gap: var(--mobile-action-gap);
-        padding: 0;
-    }
-    .app-navbar-brand {
-        margin: 0;
-        font-size: min(1.25rem, 5.8vw);
-    }
     .navbar .navbar-collapse,
     .app-navbar-collapse {
         padding-top: 0.85rem;
@@ -38,12 +9,6 @@
         width: 100%;
         padding: 0.25rem;
         background: var(--app-surface-alt);
-    }
-    .app-navbar-shell:has(.guest-nav) { row-gap: 0; }
-    .app-navbar-nav.guest-nav {
-        order: 1;
-        background: none;
-        padding: 0;
     }
     .navbar .app-navbar-nav .nav-link {
         padding: .5rem .45rem;
@@ -424,12 +389,6 @@
     .app-modal-header .btn-close { padding: 14px; }
 }
 
-@media (max-width: 420px) {
-    .app-navbar-shell:has(.app-team-shortcut) .app-navbar-brand small span { display: none; }
-}
-
 @media (max-width: 359px) {
     .guest-nav .nav-link svg { display: none; }
-    .app-navbar-brand small span { display: none; }
-    .welcome-link small { font-size: min(.83rem, 4.1vw); }
 }

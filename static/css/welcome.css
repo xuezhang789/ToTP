@@ -1,0 +1,285 @@
+/* 首页只使用自托管资源。文字和验证码均为 HTML，背景只承担品牌图形。 */
+.landing { margin: 0; background: var(--app-surface); }
+.landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
+.landing :is(h1, h2, p, ul, ol) { margin: 0; padding: 0; }
+.landing [hidden] { display: none; }
+.landing a { text-decoration: none; }
+.landing .container { margin-inline: auto; }
+.landing .app-navbar-shell { display: flex; flex-wrap: wrap; }
+.landing .guest-nav { display: flex; list-style: none; }
+.landing .guest-nav svg { display: none; }
+.landing .guest-nav .nav-link { padding: .55rem .82rem; font-weight: 550; }
+.landing .guest-nav .nav-link:hover { background: var(--app-primary-soft); }
+.landing .btn {
+  padding: .65rem 1.2rem;
+  color: var(--app-text-color);
+  border: 1px solid transparent;
+  transition: color .18s, background-color .18s, box-shadow .18s;
+}
+.landing .btn-primary {
+  color: #fff;
+  background-color: var(--bs-btn-bg);
+}
+.landing .btn-primary:is(:hover, :focus-visible) { background-color: var(--bs-btn-hover-bg); }
+.landing .btn-primary:active { background-color: var(--bs-btn-active-bg); }
+.landing .btn-outline-secondary { background: var(--app-surface); border-color: var(--app-border-strong); }
+.landing .btn-outline-secondary:is(:hover, :focus-visible) { border-color: var(--app-primary); color: var(--app-primary); }
+.landing .app-navbar:not(.is-scrolled) {
+  background: color-mix(in srgb, var(--app-surface) 91%, var(--app-primary-soft));
+  box-shadow: none;
+}
+.landing .app-main.container { width: 100%; max-width: none; padding: 0; }
+.welcome {
+  --inner: min(86vw, 82rem);
+  --art: min(100vw, 112rem);
+}
+.welcome i { display: inline-flex; flex: none; }
+.welcome-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-height: clamp(32rem, 46vw, 53rem);
+  padding-block: clamp(3.5rem, 8vh, 7rem);
+  background: #eff5fe;
+}
+.welcome-orbit, .welcome-orbit img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.welcome-orbit {
+  z-index: -1;
+  overflow: hidden;
+  margin: auto;
+  max-width: 112rem;
+}
+.welcome-orbit img { object-fit: cover; object-position: 73% 46%; }
+.welcome-copy {
+  width: var(--inner);
+  margin-inline: auto;
+  position: relative;
+  z-index: 1;
+  pointer-events: none;
+}
+.welcome-copy > * { width: fit-content; pointer-events: auto; }
+.welcome-kicker, .demo-label {
+  display: flex;
+  align-items: center;
+  gap: .5em;
+  font-size: clamp(.875rem, 1.05vw, 1.1rem);
+  color: var(--app-primary-dark);
+  font-weight: 650;
+  letter-spacing: .055em;
+}
+.welcome-kicker i { font-size: 1.32em; }
+.welcome-kicker span {
+  padding-left: .72em;
+  margin-left: .15em;
+  border-left: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  line-height: 1.05;
+  letter-spacing: .11em;
+}
+.welcome h1, .welcome .welcome-tagline {
+  font-size: clamp(2.45rem, 4.23vw, 4.65rem);
+  font-weight: 780;
+  line-height: 1.23;
+  letter-spacing: -.038em;
+}
+.welcome h1 { margin: .37em 0 .05em; }
+.welcome .welcome-tagline { color: var(--app-primary); font-weight: 710; }
+.welcome .welcome-intro {
+  color: var(--app-muted-color);
+  font-size: clamp(1rem, 1.28vw, 1.35rem);
+  margin-top: 1.3em;
+  line-height: 1.85;
+  text-wrap: pretty;
+}
+.welcome-actions { display: flex; gap: 1rem; margin-top: clamp(1.75rem, 2.6vw, 3.5rem); }
+.welcome-actions .btn {
+  font-size: clamp(1rem, 1.16vw, 1.18rem);
+  min-height: 3.16em;
+  min-width: 9em;
+  border-radius: .78em;
+  gap: 1em;
+}
+.welcome-actions .btn-primary { box-shadow: 0 9px 23px -7px rgb(20 75 204 / 40%); }
+.welcome-actions .btn-primary:hover { box-shadow: 0 7px 16px -6px rgb(20 75 204 / 54%); }
+
+/* 验证码置于盾牌左下方，保持 T 形留白完整。 */
+.welcome-demo {
+  position: absolute;
+  left: calc(50% + var(--art) * .06);
+  top: 74%;
+  transform: translate(-50%, -50%);
+  font-size: clamp(.77rem, 1.11vw, 1.24rem);
+  padding: 1.3em 1.55em 1.45em;
+  border-radius: 1.32em;
+  border: 1px solid rgb(255 255 255 / 96%);
+  background: linear-gradient(125deg, #fff, rgb(249 253 255 / 93%));
+  box-shadow: 0 2px 5px rgb(23 74 172 / 6%), 0 1.2em 3em -.8em rgb(7 55 156 / 24%);
+  user-select: none;
+}
+.demo-label { color: var(--app-muted-color); font-size: .9em; letter-spacing: .04em; }
+.demo-label i { color: var(--app-primary); font-size: 1.18em; }
+.demo-readout { display: flex; align-items: center; gap: 1.3em; margin-top: .6em; }
+.demo-readout strong {
+  white-space: pre;
+  font: 700 2.36em/1.12 var(--app-code-font);
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+.demo-readout .token-life { width: 2.6em; height: 2.6em; font-size: 1em; --life: 80%; }
+.welcome-demo:not(.is-expiring) .token-life { color: var(--team-ink); }
+.welcome-links, .welcome-guide { width: var(--inner); margin: auto; }
+.welcome-links {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  padding-block: clamp(1.5rem, 3.4vw, 4.5rem);
+}
+.welcome-link {
+  --accent: var(--app-primary);
+  --icon-bg: var(--app-primary-soft);
+  display: flex;
+  align-items: center;
+  gap: clamp(.65rem, 1.15vw, 1.35rem);
+  padding-inline: clamp(.9rem, 2.25vw, 3rem);
+  color: var(--app-text-color);
+  transition: color .18s;
+}
+.welcome-link:first-child { padding-left: 0; }
+.welcome-link:last-child { padding-right: 0; }
+.welcome-link + .welcome-link { border-left: 1px solid var(--app-border-color); }
+.welcome-link:has(.bi-people) { --accent: var(--team-ink); --icon-bg: var(--team-soft); }
+.welcome-link:has(.bi-lightning-charge) {
+  --accent: color-mix(in srgb, var(--app-primary), #8444e0 70%);
+  --icon-bg: color-mix(in srgb, #9053ec 11%, var(--app-surface));
+}
+.welcome-link h2 { color: inherit; font-size: clamp(1rem, 1.33vw, 1.4rem); line-height: 1.45; font-weight: 650; }
+.welcome-link small {
+  display: block;
+  margin-top: .25rem;
+  color: var(--app-muted-color);
+  font-size: clamp(.83rem, 1.06vw, 1rem);
+}
+.welcome-link i { align-items: center; justify-content: center; }
+.welcome-link i:first-child {
+  width: 2.5em;
+  height: 2.5em;
+  border-radius: .74em;
+  font-size: clamp(1.2rem, 1.62vw, 1.75rem);
+  background: var(--icon-bg);
+  color: var(--accent);
+}
+.welcome-link i:last-child { margin-left: auto; color: var(--app-muted-color-soft); }
+.welcome-link:is(:hover, :focus-visible), .welcome-link:is(:hover, :focus-visible) i:last-child { color: var(--accent); }
+.welcome-link:is(:hover, :focus-visible) i:first-child { background: color-mix(in srgb, var(--accent) 14%, var(--icon-bg)); }
+.welcome-guide {
+  text-align: center;
+  border-top: 1px solid var(--app-border-color);
+  padding-block: clamp(3rem, 5.3vw, 6rem);
+  scroll-margin-top: var(--app-nav-height);
+}
+.welcome-guide h2 { font-size: clamp(1.42rem, 2.15vw, 2.4rem); letter-spacing: -.035em; }
+.welcome-guide ol {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  list-style: none;
+  margin-block: 2.4rem;
+  gap: 2rem;
+  text-align: left;
+}
+.welcome-guide li { position: relative; padding: .2rem .45rem .2rem 3.6rem; color: var(--app-muted-color); line-height: 1.7; }
+.welcome-guide li::before {
+  content: counter(list-item, decimal-leading-zero);
+  position: absolute;
+  left: 0;
+  top: .25rem;
+  font: 700 1.8rem/1.2 var(--app-code-font);
+  color: var(--app-primary);
+}
+.welcome-guide b { display: block; font-size: 1.15em; margin-bottom: .4rem; color: var(--app-text-color); }
+.welcome-guide a { display: inline-flex; align-items: center; gap: .65rem; font-weight: 600; min-height: 44px; }
+[data-bs-theme="dark"] .welcome-hero { background: #0e1d38; }
+[data-bs-theme="dark"] .welcome-orbit img { filter: invert(.94) hue-rotate(180deg) saturate(1.2); }
+[data-bs-theme="dark"] .welcome-demo {
+  background: linear-gradient(120deg, #1e3355, #13233f);
+  border-color: #416492;
+  box-shadow: 0 .5em 3em rgb(0 0 0 / 35%);
+}
+@media (min-width: 112rem) {
+  .welcome-hero { background: linear-gradient(104deg, #f6faff 8%, #e6f0fc 60%, #c4dcf6); }
+  [data-bs-theme="dark"] .welcome-hero { background: linear-gradient(104deg, #0a1221, #14223c 60%, #183c68); }
+  .welcome-orbit { mask-image: linear-gradient(90deg, transparent, #000 14%, #000 88%, transparent); }
+}
+@media (min-width: 769px) {
+  .landing .app-navbar-shell { display: grid; }
+  .landing .app-navbar .guest-nav { gap: clamp(.25rem, 1.4vw, 1.8rem); }
+}
+@media (max-width: 1100px) {
+  .landing .app-navbar .guest-nav { gap: 0; }
+  .landing .guest-nav .nav-link { padding-inline: .45rem; }
+  .landing .guest-actions .btn { padding-inline: .65rem; min-width: 0; }
+  .welcome { --inner: 91vw; }
+  .welcome-kicker { font-size: .85rem; }
+  .welcome-demo { font-size: clamp(.69rem, 1.18vw, .82rem); }
+  .welcome-link { padding-inline: .85rem; }
+  .welcome-link i:first-child { font-size: 1.12rem; }
+  .welcome-link small { font-size: .81rem; }
+}
+@media (min-width: 761px) and (max-width: 990px) {
+  .welcome-hero { min-height: 28rem; padding-block: 2.5rem; }
+  .welcome h1, .welcome .welcome-tagline { font-size: 4.35vw; }
+  .welcome .welcome-intro { font-size: 1.64vw; }
+  .welcome .welcome-actions .btn { min-width: 7.35em; }
+  .welcome-demo { left: 58%; top: 76%; }
+  .welcome-links { gap: .6rem; }
+  .welcome-link { padding-inline: .65rem; }
+  .welcome-link i:first-child { font-size: 1rem; }
+  .welcome-link small { font-size: .77rem; }
+  .welcome-link i:last-child { display: none; }
+  .welcome-link { text-wrap: balance; }
+}
+@media (max-width: 768px) {
+  .landing .guest-actions .btn { padding-inline: .56rem; }
+  .landing .guest-toggle[aria-expanded="false"]:not([hidden]) + .guest-nav { display: none; }
+  .landing .app-navbar .app-navbar-nav.guest-nav { flex-direction: row; }
+}
+@media (max-width: 760px) {
+  .welcome { --inner: min(91vw, 33rem); --art: min(100vw, 540px); }
+  .welcome-hero { padding-block: 2.35rem calc(var(--art) * .79); background: #eff5fe; text-align: center; }
+  .welcome .welcome-copy > * { margin-inline: auto; }
+  .welcome-kicker { font-size: .8rem; }
+  .welcome h1, .welcome .welcome-tagline { font-size: min(9.15vw, 3rem); }
+  .welcome h1 { margin-block: .43em .04em; }
+  .welcome .welcome-intro { font-size: min(4.05vw, 1.08rem); line-height: 1.75; margin-top: .95em; }
+  .welcome-actions { gap: .65rem; margin-top: 1.35rem; }
+  .landing .welcome-actions .btn { min-width: min(38vw, 10rem); padding-inline: .5rem; min-height: 46px; }
+  .welcome-orbit {
+    inset: auto 0 0;
+    width: var(--art);
+    height: calc(var(--art) * .76);
+    mask-image: linear-gradient(transparent, black 18%, black 92%, transparent);
+  }
+  .welcome-demo { top: auto; bottom: calc(var(--art) * .094); left: 50%; transform: translate(-50%, 50%); font-size: clamp(.73rem, calc(var(--art) * .032), .96rem); padding: .92em 1.25em; }
+  .welcome-links { grid-auto-flow: row; padding-block: 1.05rem .55rem; }
+  .welcome-link, .welcome-link:first-child, .welcome-link:last-child { padding: .95rem .55rem; gap: 1rem; }
+  .welcome-link + .welcome-link { border-left: none; border-top: 1px solid var(--app-border-color); }
+  .welcome-link h2 { font-size: 1.03rem; }
+  .welcome-link i:first-child { font-size: 1.22rem; }
+  .welcome-guide ol { grid-template-columns: 1fr; gap: 1.6rem; margin-block: 1.9rem; }
+  .welcome-guide li { font-size: .95rem; padding-left: 3rem; }
+}
+@media (min-width: 541px) and (max-width: 760px) {
+  .welcome-orbit { mask-image: linear-gradient(transparent, black 18%, black 92%, transparent), linear-gradient(90deg,transparent,black 14%, black 86%, transparent); mask-composite: intersect; }
+
+}
+@media (prefers-reduced-motion: reduce) {
+  .landing .btn, .welcome-link { transition: none; }
+}
+@media (forced-colors: active) {
+  .welcome-orbit { display: none; }
+  .welcome-demo { border-color: CanvasText; }
+}

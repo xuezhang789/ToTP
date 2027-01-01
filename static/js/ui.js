@@ -1,4 +1,46 @@
 (() => {
+  // 首页不加载 Bootstrap。无脚本时保持所有访客入口可见。
+  const guestToggle = document.querySelector('.guest-toggle');
+  if (guestToggle) {
+    const nav = guestToggle.closest('nav');
+    const menu = document.getElementById('guestLinks');
+    const expanded = () => guestToggle.getAttribute('aria-expanded') === 'true';
+    const close = () => guestToggle.setAttribute('aria-expanded', 'false');
+    guestToggle.hidden = false;
+    guestToggle.addEventListener('click', () => {
+      guestToggle.setAttribute('aria-expanded', String(!expanded()));
+    });
+    document.addEventListener('click', event => {
+      if (expanded() && (!nav.contains(event.target) || event.target.closest('a'))) close();
+    });
+    nav.addEventListener('focusout', event => {
+      if (event.relatedTarget && !nav.contains(event.relatedTarget)) close();
+    });
+    // 触摸点击在 WebKit 中不一定聚焦按钮，Escape 仍应能收起菜单。
+    document.addEventListener('keydown', event => {
+      if (event.defaultPrevented || event.isComposing) return;
+      if (event.key === 'Escape' && expanded()) {
+        close();
+        guestToggle.focus();
+      }
+      if (event.key === 'ArrowDown' && event.target === guestToggle) {
+        event.preventDefault();
+        guestToggle.setAttribute('aria-expanded', 'true');
+        menu.querySelector('a').focus();
+      }
+    });
+    window.matchMedia('(max-width: 768px)').addEventListener?.('change', close);
+    window.addEventListener('pageshow', close);
+    if ('IntersectionObserver' in window) {
+      const marker = document.createElement('div');
+      marker.className = 'nav-marker';
+      nav.before(marker);
+      new IntersectionObserver(([entry]) => {
+        nav.classList.toggle('is-scrolled', entry.boundingClientRect.top < 0);
+      }).observe(marker);
+    }
+  }
+
   function ensureBootstrap() {
     return window.bootstrap || null;
   }

@@ -1,22 +1,30 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}动态验证码{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% static 'css/welcome.css' %}">{% endblock %}
 {% block content %}
 {% static 'img/welcome-icons.svg' as icons %}
 <section class="welcome" aria-labelledby="welcome-title">
     <header class="welcome-hero">
-        <div>
-            <div class="welcome-kicker">{% include 'totp/_welcome_icon.html' with icon='stopwatch' %}在线身份验证器 · 2FA</div>
+        <picture class="welcome-orbit">
+            <source media="(max-width: 760px)" srcset="{% static 'brand/vault-small.webp' %} 650w, {% static 'brand/vault-mobile.webp' %} 1112w" sizes="(max-width: 540px) 100vw, 540px">
+            <img width="1860" height="846" fetchpriority="high" alt="" src="{% static 'brand/vault-1280.webp' %}"
+                 srcset="{% static 'brand/vault-1280.webp' %} 1280w, {% static 'brand/vault-1860.webp' %} 1860w" sizes="100vw">
+        </picture>
+        <div class="welcome-copy">
+            <div class="welcome-kicker">{% include 'totp/_welcome_icon.html' with icon='shield-check' %}双重身份验证 <span>2FA</span></div>
             <h1 id="welcome-title">TOTP 动态验证码</h1>
-            <p>管理个人账号，与团队共享动态验证码。<br>{% if external_tool_enabled %}无需登录，输入密钥即可临时生成。{% else %}一键复制验证码，完成双重身份验证。{% endif %}</p>
+            <p class="welcome-tagline">一处管理，随时取用</p>
+            <p class="welcome-intro">管理个人账号，与团队按权限共享动态验证码。<br>支持多设备同步、加密备份和离线使用。</p>
             <div class="welcome-actions">
                 <a class="btn btn-primary" href="{% url 'accounts:login' %}">登录使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
                 <a class="btn btn-outline-secondary" href="{% url 'accounts:signup' %}">创建账号</a>
             </div>
         </div>
-        <div class="security-art" role="img" aria-label="动态验证码示例，每 30 秒更新一次">
-            <div class="welcome-demo" data-nosnippet aria-hidden="true">
-                <div>验证码示例<strong>482 716</strong></div>
+        <div class="welcome-demo" data-nosnippet role="img" aria-label="动态验证码示例，每 30 秒更新一次">
+            <span class="demo-label" aria-hidden="true">{% include 'totp/_welcome_icon.html' with icon='stopwatch' %}验证码示例</span>
+            <div class="demo-readout" aria-hidden="true">
+                <strong>482 716</strong>
                 <span class="token-life"><span>24</span></span>
             </div>
         </div>
@@ -24,12 +32,12 @@
     <nav class="welcome-links" aria-label="快捷入口">
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:list' %}">
             {% include 'totp/_welcome_icon.html' with icon='person-lock' %}
-            <div><h2>个人空间</h2><small>多账号管理与多设备同步</small></div>
+            <div><h2>个人空间</h2><small>分组、收藏，快速查找账号</small></div>
             {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
         </a>
         <a class="welcome-link" href="{% url 'accounts:login' %}?next={% url 'totp:teams' %}">
             {% include 'totp/_welcome_icon.html' with icon='people' %}
-            <div><h2>团队空间</h2><small>创建或加入团队，按权限共享</small></div>
+            <div><h2>团队空间</h2><small>分配权限，查看操作记录</small></div>
             {% include 'totp/_welcome_icon.html' with icon='chevron-right' %}
         </a>
         {% if external_tool_enabled %}
@@ -40,6 +48,15 @@
         </a>
         {% endif %}
     </nav>
+    <section class="welcome-guide" id="guide" aria-labelledby="guide-title">
+        <h2 id="guide-title">如何使用动态验证码？</h2>
+        <ol>
+            <li><b>开启双重验证</b>在需要保护的网站或应用中，选择使用身份验证器。</li>
+            <li><b>添加账号</b>登录 TOTP.PRO，上传验证二维码图片，或手动输入密钥。</li>
+            <li><b>复制验证码</b>在倒计时结束前，将验证码填回原网站，完成验证。</li>
+        </ol>
+        <a href="{% url 'accounts:signup' %}">创建账号，开始使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
+    </section>
 </section>
 {% endblock %}
 
