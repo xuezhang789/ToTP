@@ -229,33 +229,40 @@ def team_create(request):
 
 @login_required
 @require_POST
+@transaction.atomic
 def team_rename(request, team_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=True)
+    membership = _get_team_membership(request.user, team_id, require_manage=True, for_update=True)
     team = membership.team
+
+    version = team.updated_at.isoformat()
+    if request.POST.get("team_version", version) != version:
+        messages.warning(request, "团队信息已变化，未修改名称。请核对最新名称后再试。")
+        return _return_to_members(request, team_id)
 
     name = (request.POST.get("name") or "").strip()
     if not name:
         messages.error(request, "团队名称不能为空")
-        return redirect("totp:team_home", team_id)
+        return _return_to_members(request, team_id)
     if len(name) > TEAM_NAME_MAX_LENGTH:
         messages.error(request, "团队名称过长")
-        return redirect("totp:team_home", team_id)
+        return _return_to_members(request, team_id)
 
     if Team.objects.filter(owner=team.owner, name=name).exclude(pk=team.pk).exists():
         messages.error(request, "已存在同名团队，请更换名称")
-        return redirect("totp:team_home", team_id)
+        return _return_to_members(request, team_id)
 
     if team.name == name:
         messages.info(request, "团队名称未发生变化")
-        return redirect("totp:team_home", team_id)
+        return _return_to_members(request, team_id)
 
     old_name = team.name
     team.name = name
     try:
-        team.save(update_fields=["name"])
+        with transaction.atomic():
+            team.save(update_fields=["name", "updated_at"])
     except IntegrityError:
         messages.error(request, "已存在同名团队，请更换名称")
-        return redirect("totp:team_home", team_id)
+        return _return_to_members(request, team_id)
 
     log_team_audit(
         team,
@@ -266,7 +273,7 @@ def team_rename(request, team_id: int):
         metadata={"team_id": team.id},
     )
     messages.success(request, "团队名称已更新")
-    return redirect("totp:team_home", team_id)
+    return _return_to_members(request, team_id)
 
 
 @login_required

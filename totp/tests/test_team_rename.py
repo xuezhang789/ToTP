@@ -63,6 +63,24 @@ class TeamRenameTests(TestCase):
             ).exists()
         )
 
+    def test_stale_rename_preserves_new_name_and_filter(self):
+        self.client.force_login(self.owner)
+        version = self.team.updated_at.isoformat()
+        params = {"q": "admin", "page": 1}
+        home = reverse("totp:team_home", args=[self.team.pk], query=params)
+        page = self.client.get(home)
+        self.assertContains(page, f'name="team_version" value="{version}"')
+        url = reverse("totp:team_rename", args=[self.team.pk], query=params)
+        first = self.client.post(url, {"name": "New name", "team_version": version})
+        self.assertEqual(first.url, home + "#members")
+        self.client.force_login(self.admin)
+        second = self.client.post(url, {"name": "Outdated", "team_version": version}, follow=True)
+        self.assertContains(second, "团队信息已变化")
+        self.team.refresh_from_db()
+        self.assertEqual(self.team.name, "New name")
+        self.assertNotEqual(self.team.updated_at.isoformat(), version)
+        self.assertEqual(self.team.audits.count(), 1)
+
     def test_member_cannot_rename_team(self):
         self.client.force_login(self.member)
         response = self.client.post(
