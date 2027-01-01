@@ -132,13 +132,16 @@
             </div>
             <div class="share-audit-list-tools">
                 <div class="form-check mb-0 share-audit-mobile-toggle">
-                    <input class="form-check-input" type="checkbox" id="selectAllLinksMobile" aria-label="全选">
+                    <input class="form-check-input" type="checkbox" id="selectAllLinksMobile">
                     <label class="form-check-label small text-muted" for="selectAllLinksMobile">全选本页可用链接</label>
                 </div>
+                <button type="button" class="clear-selection" id="clearShareSelection" title="取消选择" aria-label="取消选择" disabled>
+                    <i class="bi bi-x-circle" aria-hidden="true"></i>
+                </button>
                 <div class="share-audit-toolbar">
                     <button type="button" class="btn btn-sm btn-outline-danger" id="batchInvalidateBtn"
                             data-url="{{ batch_invalidate_url }}" disabled>
-                        撤销所选（<span id="selectedCount">0</span>）
+                        撤销所选（<span id="selectedCount" aria-live="polite">0</span>）
                     </button>
                     {% if is_team_audit and batch_remind_url %}
                     <button type="button" class="btn btn-sm btn-outline-primary" id="batchRemindBtn"
@@ -149,95 +152,12 @@
                 </div>
             </div>
         </div>
-    <div class="share-audit-mobile-wrap">
-        <div class="share-audit-mobile-list">
-            {% for item in records %}
-                {% with link=item.link %}
-                <article class="share-audit-mobile-item">
-                    <div class="share-audit-mobile-head">
-                        <div class="share-audit-mobile-title-wrap">
-                            <div class="share-audit-mobile-title">{{ link.entry.name }}</div>
-                            <div class="share-audit-mobile-meta">
-                                {{ item.assignment }}
-                            </div>
-                            {% if is_team_audit %}
-                                <div class="share-audit-mobile-meta">创建人：{{ link.created_by.username }}</div>
-                            {% endif %}
-                            <div class="share-audit-mobile-meta text-break">接收人：{{ link.recipient_label }}</div>
-                            {% if link.note %}
-                                <div class="share-audit-mobile-meta">备注：{{ link.note }}</div>
-                            {% endif %}
-                            <div class="share-audit-mobile-meta">ID：{{ link.id }}</div>
-                        </div>
-                        <div class="share-audit-mobile-state align-items-center">
-                            <label class="small text-muted"><input class="form-check-input mt-0" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接 #{{ link.id }}">选择</label>
-                            <span class="badge rounded-pill text-bg-{{ item.badge_class }}">{{ item.status_label }}</span>
-                        </div>
-                    </div>
-                    <div class="share-audit-mobile-metrics">
-                        <div class="share-audit-mobile-metric">
-                            <span class="share-audit-mobile-metric-label">查看次数</span>
-                            <span class="share-audit-mobile-metric-value">{{ link.view_count }} / {{ link.max_views }}</span>
-                        </div>
-                        <div class="share-audit-mobile-metric">
-                            <span class="share-audit-mobile-metric-label">剩余次数</span>
-                            <span class="share-audit-mobile-metric-value">{{ item.remaining_views }} 次</span>
-                        </div>
-                    </div>
-                    <div class="share-audit-mobile-meta-block">
-                        <div><span class="text-muted">创建：</span>{{ link.created_at|date:"Y-m-d H:i" }}</div>
-                        <div><span class="text-muted">过期：</span>{{ link.expires_at|date:"Y-m-d H:i" }}</div>
-                    </div>
-                    <div class="share-audit-mobile-meta-block">
-                        {% if link.first_viewed_at %}
-                            <div><span class="text-muted">首次：</span>{{ link.first_viewed_at|date:"Y-m-d H:i" }}</div>
-                        {% else %}
-                            <div class="text-muted">尚未访问</div>
-                        {% endif %}
-                        {% if link.last_viewed_at %}
-                            <div><span class="text-muted">最近：</span>{{ link.last_viewed_at|date:"Y-m-d H:i" }}</div>
-                        {% endif %}
-                    </div>
-                    {% if link.last_view_ip or link.last_view_user_agent %}
-                    <div class="share-audit-mobile-meta-block">
-                        {% if link.last_view_ip %}
-                            <div><span class="text-muted">IP：</span>{{ link.last_view_ip }}</div>
-                        {% endif %}
-                        {% if link.last_view_user_agent %}
-                            <div class="text-muted text-break"><span class="text-muted">UA：</span>{{ link.last_view_user_agent }}</div>
-                        {% endif %}
-                    </div>
-                    {% endif %}
-                    <div class="share-audit-mobile-actions">
-                        <button type="button" class="btn btn-sm btn-outline-secondary copy-link-id-btn"
-                                data-copy-text="{{ link.id }}" aria-label="复制链接 ID">
-                            <i class="bi bi-clipboard me-1"></i>复制 ID
-                        </button>
-                        <button type="button" class="btn btn-sm btn-outline-danger revoke-link-btn"
-                                data-url="{{ batch_invalidate_url }}" data-link-id="{{ link.id }}"
-                                {% if item.status_key != 'active' %}disabled{% endif %}>
-                            <i class="bi bi-slash-circle me-1"></i>撤销
-                        </button>
-                    </div>
-                </article>
-                {% endwith %}
-            {% empty %}
-            <div class="share-audit-mobile-empty text-center text-muted py-5">
-                {% if is_filtered %}
-                未找到分享链接，请调整筛选条件。
-                {% else %}
-                暂无分享链接
-                {% endif %}
-            </div>
-            {% endfor %}
-        </div>
-    </div>
     <div class="table-responsive share-audit-table-wrap">
         <table class="table align-middle mb-0 share-audit-table">
             <thead>
             <tr>
                 <th class="text-nowrap">
-                    <input class="form-check-input" type="checkbox" id="selectAllLinks" aria-label="全选">
+                    <input class="form-check-input" type="checkbox" id="selectAllLinks" aria-label="全选本页可用链接">
                 </th>
                 <th>关联密钥</th>
                 {% if is_team_audit %}
@@ -256,7 +176,10 @@
                 {% with link=item.link %}
                 <tr>
                     <td class="text-nowrap share-audit-cell-select">
-                        <input class="form-check-input" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" aria-label="选择链接 #{{ link.id }}">
+                        <label class="share-audit-choice">
+                            <input class="form-check-input" type="checkbox" value="{{ link.id }}" data-link-select data-status-key="{{ item.status_key }}" {% if item.status_key != 'active' %}disabled{% endif %} aria-label="选择链接 #{{ link.id }}">
+                            <span class="d-xl-none">选择</span>
+                        </label>
                     </td>
                     <td class="share-audit-cell-entry">
                         <div class="share-audit-entry">
@@ -273,18 +196,18 @@
                     </td>
                     {% if is_team_audit %}
                     <td class="share-audit-cell-creator">
-                        {{ link.created_by.username }}
+                        <span class="d-xl-none">创建人：</span>{{ link.created_by.username }}
                     </td>
                     {% endif %}
                     <td class="text-nowrap share-audit-cell-status">
                         <span class="badge rounded-pill text-bg-{{ item.badge_class }}">{{ item.status_label }}</span>
                     </td>
                     <td class="share-audit-cell-views">
-                        <div class="share-audit-count">{{ link.view_count }} / {{ link.max_views }}</div>
+                        <div class="share-audit-count"><span class="d-xl-none">查看次数 </span>{{ link.view_count }} / {{ link.max_views }}</div>
                         <div class="share-audit-submeta">剩余 {{ item.remaining_views }} 次</div>
                     </td>
                     <td class="text-nowrap share-audit-cell-time">
-                        <div class="share-audit-date">{{ link.created_at|date:"Y-m-d H:i" }}</div>
+                        <div class="share-audit-date"><span class="d-xl-none">创建：</span>{{ link.created_at|date:"Y-m-d H:i" }}</div>
                         <div class="share-audit-submeta">过期：{{ link.expires_at|date:"Y-m-d H:i" }}</div>
                     </td>
                     <td class="text-nowrap share-audit-cell-visit">
@@ -297,7 +220,7 @@
                             <div class="share-audit-submeta">最近：{{ link.last_viewed_at|date:"Y-m-d H:i" }}</div>
                         {% endif %}
                     </td>
-                    <td class="share-audit-cell-client">
+                    <td class="share-audit-cell-client{% if not link.last_view_ip and not link.last_view_user_agent %} d-none d-xl-table-cell{% endif %}">
                         {% if link.last_view_ip %}
                             <div class="share-audit-date">IP：{{ link.last_view_ip }}</div>
                         {% endif %}
@@ -313,13 +236,13 @@
                     <td class="text-nowrap share-audit-cell-actions">
                         <div class="entry-actions share-audit-actions">
                             <button type="button" class="btn btn-sm btn-outline-secondary copy-link-id-btn"
-                                    data-copy-text="{{ link.id }}" aria-label="复制链接 ID">
-                                <i class="bi bi-clipboard"></i>
+                                    data-copy-text="{{ link.id }}" aria-label="复制链接 ID #{{ link.id }}" title="复制链接 ID">
+                                <i class="bi bi-clipboard" aria-hidden="true"></i><span class="d-xl-none">复制 ID</span>
                             </button>
                             <button type="button" class="btn btn-sm btn-outline-danger revoke-link-btn"
                                     data-url="{{ batch_invalidate_url }}" data-link-id="{{ link.id }}"
-                                    {% if item.status_key != 'active' %}disabled{% endif %} aria-label="撤销链接 #{{ link.id }}">
-                                <i class="bi bi-slash-circle"></i>
+                                    {% if item.status_key != 'active' %}disabled{% endif %} aria-label="撤销链接 #{{ link.id }}" title="撤销链接">
+                                <i class="bi bi-slash-circle" aria-hidden="true"></i><span class="d-xl-none">撤销</span>
                             </button>
                         </div>
                     </td>

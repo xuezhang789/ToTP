@@ -3,13 +3,16 @@
   const remindBtn = document.getElementById('batchRemindBtn');
   const master = document.getElementById('selectAllLinks');
   const masterMobile = document.getElementById('selectAllLinksMobile');
+  const clearSelection = document.getElementById('clearShareSelection');
   const revokeButtons = document.querySelectorAll('.revoke-link-btn');
   let busy = false;
   window.addEventListener('pageshow', event => {
-    if (event.persisted && busy) location.reload();
+    if (event.persisted && busy) return location.reload();
+    // 浏览器历史导航有时会自动还原复选框。让勾选、计数与操作对象保持一致。
+    updateUI();
   });
   const checkboxes = Array.from(document.querySelectorAll('[data-link-select]'));
-  // 桌面表格和移动列表共用选择状态，切换布局时不丢失勾选。
+  // 两种布局共用记录，表头与移动端工具栏的全选控件同步更新。
   const selected = new Set();
   const activeIds = new Set(checkboxes.filter(cb => cb.dataset.statusKey === 'active').map(cb => Number(cb.value)));
   function updateUI() {
@@ -27,10 +30,17 @@
     for (const btn of revokeButtons) btn.disabled = busy || !activeIds.has(Number(btn.dataset.linkId));
     // 加载按钮还原时会重建计数节点。
     const count = document.getElementById('selectedCount');
-    if (count) count.textContent = String(selected.size);
+    if (count && count.textContent !== String(selected.size)) count.textContent = String(selected.size);
+    clearSelection.disabled = busy || !selected.size;
     if (batchBtn) batchBtn.disabled = busy || !selected.size;
     if (remindBtn) remindBtn.disabled = busy || !selected.size;
   }
+
+  clearSelection.addEventListener('click', () => {
+    selected.clear();
+    updateUI();
+    (masterMobile.getClientRects().length ? masterMobile : master).focus();
+  });
 
   for (const toggle of [master, masterMobile]) {
     toggle?.addEventListener('change', () => {
@@ -152,17 +162,15 @@
     if (copyBtn) {
       const text = copyBtn.getAttribute('data-copy-text') || '';
       if (!text) return;
-      (window.appCopyToClipboard ? window.appCopyToClipboard(text) : Promise.reject(new Error('copy_not_supported')))
-        .then(() => {
-          if (window.appToast) {
-            window.appToast('success', '已复制');
-          }
-        })
-        .catch(() => {
-          if (window.appToast) {
-            window.appToast('danger', '复制失败');
-          }
-        });
+      if (copyBtn.hasAttribute('aria-busy')) return;
+      copyBtn.setAttribute('aria-busy', 'true');
+      window.appCopyWithFeedback(copyBtn, text, {
+        clearClasses: ['btn-outline-secondary'],
+        successHtml: '<i class="bi bi-check-lg" aria-hidden="true"></i><span class="d-xl-none">已复制</span>',
+        failureHtml: '<i class="bi bi-exclamation-circle" aria-hidden="true"></i><span class="d-xl-none">复制失败</span>',
+        successAnnounce: '已复制链接 ID',
+        toastFailure: '复制失败，请手动复制记录中的链接 ID。',
+      }).catch(() => {}).finally(() => copyBtn.removeAttribute('aria-busy'));
       return;
     }
 

@@ -168,7 +168,6 @@
     .team-page,
     .team-page-header-bar,
     .team-audit-feed,
-    .share-audit-mobile-list,
     .asset-entry-list,
     .one-time-details {
         gap: var(--mobile-gap);
@@ -180,15 +179,10 @@
     .one-time-body {
         padding: var(--mobile-pad);
     }
-    .share-audit-mobile-item {
-        padding: var(--mobile-gap);
-    }
-
 
     /* An unpaired first action spans the row. Keep forms and menus intact. */
     .team-page-header-actions,
     .team-form-actions,
-    .share-audit-mobile-actions,
     .one-time-actions,
     .entry-list-table .entry-actions {
         display: grid;
@@ -238,8 +232,7 @@
     .team-page .app-table-card .card-header {
         grid-template-columns: 1fr;
     }
-    .entry-list-table-wrap,
-    .share-audit-mobile-wrap {
+    .entry-list-table-wrap {
         padding: var(--mobile-gap) var(--mobile-pad);
     }
     .entry-list-title {
@@ -260,23 +253,6 @@
     }
     .share-audit-toolbar .btn {
         flex: 1 1 auto;
-    }
-    .share-audit-mobile-head {
-        flex-direction: column;
-    }
-    .share-audit-mobile-state {
-        width: 100%;
-        justify-content: space-between;
-    }
-    .share-audit-mobile-item {
-        overflow-wrap: anywhere;
-    }
-    .share-audit-mobile-state label {
-        display: inline-flex;
-        align-items: center;
-        gap: .5rem;
-        min-height: 44px;
-        cursor: pointer;
     }
     .team-audit-filter-grid { gap: .55rem; }
     .team-audit-filter-actions { grid-column: 1 / -1; }
