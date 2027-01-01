@@ -34,6 +34,6 @@
     </div>
     {% include 'accounts/_password_strength.html' with password_id='signup-password' %}
 </div>
-<button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在创建…">创建账号</button>
+<button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在创建…">创建账号<i class="bi bi-arrow-right" aria-hidden="true"></i></button>
 {% endblock %}
 {% block switch %}已有账号？<a href="{% url 'accounts:login' %}{% if next and next != "/" %}?next={{ next|urlencode }}{% endif %}">直接登录</a>{% endblock %}

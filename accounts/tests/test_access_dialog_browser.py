@@ -93,6 +93,16 @@ class AccessDialogBrowserTests(BrowserLiveServerTestCase):
         page.goto(reverse("accounts:password_reset_done"))
         self.assertIn("查收邮件", page.inner_text(active))
 
+    def test_workspace_hint_follows_sign_up_switch(self):
+        page = self.page
+        for target, label in (("totp:teams", "团队空间"), ("totp:list", "个人空间")):
+            with self.subTest(target=target):
+                page.goto(reverse("accounts:login", query={"next": reverse(target)}))
+                self.assertIn(f"登录后将进入{label}", page.inner_text(".access-header"))
+                page.locator(".auth-panel-foot a").click()
+                page.wait_for_url(f"**{reverse('accounts:signup')}?**")
+                self.assertIn(f"注册后将进入{label}", page.inner_text(".access-header"))
+
     def test_switching_sign_in_methods_preserves_filtered_destination(self):
         page = self.page
         target = reverse("totp:list", query={"space": "personal", "q": "工作 + 邮箱"})

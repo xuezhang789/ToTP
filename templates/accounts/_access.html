@@ -1,6 +1,13 @@
 {% extends 'accounts/_access_shell.html' %}
 {% load static %}
 {% block access_head %}<link rel="stylesheet" href="{% static 'css/captcha.css' %}">{% endblock %}
+{% block identity %}
+{% url 'totp:teams' as teams_url %}
+{% url 'totp:list' as personal_url %}
+{% if next == teams_url or next == personal_url %}
+    <p class="access-identity">{% if request.resolver_match.url_name == 'signup' %}注册{% else %}登录{% endif %}后将进入{% if next == teams_url %}团队空间{% else %}个人空间{% endif %}。</p>
+{% endif %}
+{% endblock %}
 {% block panel %}
 {% with mode=request.resolver_match.url_name %}
 <form method="post" action="{% block endpoint %}{% endblock %}" class="auth-form-stack" data-captcha="{{ mode }}">

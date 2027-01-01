@@ -4,12 +4,8 @@
 {% block heading %}登录 TOTP.PRO{% endblock %}
 {% block endpoint %}{% url 'accounts:login' %}{% endblock %}
 {% block fields %}
-{% url 'totp:teams' as teams_url %}
-{% url 'totp:list' as personal_url %}
 {% if binding_login %}
 <p class="access-note">请用本站密码登录，再在账号设置中选择“绑定 Google 账号”。</p>
-{% elif next == teams_url or next == personal_url %}
-<p class="access-note">登录后将进入{% if next == teams_url %}团队空间{% else %}个人空间{% endif %}。</p>
 {% endif %}
 <div class="auth-field-wrap">
     <label class="form-label" for="loginUsername">用户名或邮箱</label>
@@ -31,7 +27,7 @@
         {% include 'accounts/_password_toggle.html' with field_id='loginPassword' %}
     </div>
 </div>
-<button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在登录…">登录</button>
+<button class="btn btn-primary auth-submit-btn w-100" type="submit" data-loading-label="正在登录…">登录<i class="bi bi-arrow-right" aria-hidden="true"></i></button>
 {% endblock %}
 {% block alternatives %}
 {% if not binding_login %}
