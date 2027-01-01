@@ -30,7 +30,6 @@
 </form>
 {% endblock %}
 {% block switch %}
-    {% url 'accounts:profile' as profile %}
-    <a href="{% url 'accounts:login' %}{% if next and next != profile %}?next={{ next|urlencode }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>
+    <a href="{% url 'accounts:login' %}{% if next %}?next={{ next|urlencode }}{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>
 {% endblock %}
 {% block scripts %}{% include 'accounts/_captcha.html' %}{{ block.super }}{% endblock %}

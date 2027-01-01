@@ -83,3 +83,17 @@ class RecoveryTests(TestCase):
         client = VerifiedClient()
         data = {"username": self.user.username, "code": code, "next": self.login}
         self.assertRedirects(client.post(self.login, data), reverse("accounts:profile"))
+
+    def test_return_to_login_keeps_explicit_profile_destination_only(self):
+        client = VerifiedClient()
+        login = reverse("accounts:login")
+        profile = reverse("accounts:profile")
+
+        def back_link(url):
+            return f'<a href="{url}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回登录</a>'
+
+        self.assertContains(client.get(self.login), back_link(login), html=True)
+        expected = back_link(f"{login}?next={profile}")
+        self.assertContains(client.get(self.login, {"next": profile}), expected, html=True)
+        failed = client.post(self.login, {"username": self.user.username, "next": profile, "code": "invalid"})
+        self.assertContains(failed, expected, status_code=400, html=True)

@@ -115,11 +115,12 @@ class GoogleIdentityTests(TestCase):
         self.assertFalse(self.submit(self.login).json()["created"])
         self.assertNotIn("reauth_at", self.client.session)
         listing = reverse("totp:list")
-        destination = listing + "?space=teams&q=Work%2BTest&page=2&modal=import&revoke=1"
+        filters = listing + "?space=teams&q=Work%2BTest&page=2&favorites=1&sort=name"
+        destination = filters + "&modal=import&revoke=1"
         response = self.client.get(self.reauth, {"next": destination})
         self.assertContains(response, "请用本站密码确认身份")
         self.assertNotContains(response, 'id="googleAuth"')
-        self.assertEqual(response.context["return_to_list"], listing + "?space=teams&q=Work%2BTest&page=2")
+        self.assertEqual(response.context["return_to_list"], filters)
         self.assertContains(response, "返回验证码列表")
         failed = self.client.post(self.reauth, {"next": destination, "password": "wrong"})
         self.assertEqual(failed.context["return_to_list"], response.context["return_to_list"])

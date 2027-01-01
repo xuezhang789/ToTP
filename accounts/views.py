@@ -412,7 +412,7 @@ def reauth_view(request):
         if destination.path in {reverse("dashboard"), reverse("totp:list")}:
             filters = [
                 (key, value) for key, value in parse_qsl(destination.query)
-                if key in {"space", "group", "asset", "q", "page"}
+                if key in {"space", "group", "asset", "q", "page", "favorites", "sort"}
             ]
             context["return_to_list"] = destination.path + ("?" + urlencode(filters) if filters else "")
         elif destination.path == reverse("accounts:passkeys"):

@@ -81,10 +81,12 @@ def manage(request):
 @sensitive_post_parameters()
 @sensitive_variables()
 def recover(request):
-    destination = _next_url(request, fallback=reverse("accounts:profile"))
+    # 仅恢复码登录默认进入账号设置。切回普通登录时保留调用方明确指定的目标。
+    requested = _next_url(request, fallback="")
+    destination = requested or reverse("accounts:profile")
     if request.user.is_authenticated:
         return redirect(destination)
-    context = {"next": destination}
+    context = {"next": requested}
     if request.method == "GET":
         return render(request, "accounts/recovery_login.html", context)
     username = request.POST.get("username", "").strip()[:150]
