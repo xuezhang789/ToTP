@@ -1,5 +1,5 @@
 /* 首页只使用自托管资源。文字和验证码均为 HTML，背景只承担品牌图形。 */
-.landing { margin: 0; background: var(--app-surface); }
+.landing { --inner: min(86vw, 82rem); margin: 0; background: var(--app-surface); }
 .landing *, .landing *::before, .landing *::after { box-sizing: border-box; }
 .landing :is(h1, h2, p, ul, ol) { margin: 0; padding: 0; }
 .landing [hidden] { display: none; }
@@ -7,9 +7,6 @@
 .landing .container { margin-inline: auto; }
 .landing .app-navbar-shell { display: flex; flex-wrap: wrap; }
 .landing .guest-nav { display: flex; list-style: none; }
-.landing .guest-nav svg { display: none; }
-.landing .guest-nav .nav-link { padding: .55rem .82rem; font-weight: 550; }
-.landing .guest-nav .nav-link:hover { background: var(--app-primary-soft); }
 .landing .btn {
   padding: .65rem 1.2rem;
   color: var(--app-text-color);
@@ -29,10 +26,7 @@
   box-shadow: none;
 }
 .landing .app-main.container { width: 100%; max-width: none; padding: 0; }
-.welcome {
-  --inner: min(86vw, 82rem);
-  --art: min(100vw, 112rem);
-}
+.welcome { --art: min(100vw, 112rem); }
 .welcome i { display: inline-flex; flex: none; }
 .welcome-hero {
   position: relative;
@@ -384,13 +378,15 @@
 }
 @media (min-width: 769px) {
   .landing .app-navbar-shell { display: grid; }
-  .landing .app-navbar .guest-nav { gap: clamp(.25rem, 1.4vw, 1.8rem); }
+  .landing :is(.app-navbar-shell, .app-footer-shell).container { width: var(--inner); }
+}
+@media (min-width: 1061px) {
+  .landing .guest-nav .nav-link { padding-inline: clamp(.6rem, 1vw, 1rem); font-size: 1rem; }
+  .landing .app-navbar .guest-nav { gap: clamp(.45rem, 1.1vw, 1.35rem); }
 }
 @media (max-width: 1100px) {
-  .landing .app-navbar .guest-nav { gap: 0; }
-  .landing .guest-nav .nav-link { padding-inline: .45rem; }
   .landing .guest-actions .btn { padding-inline: .65rem; min-width: 0; }
-  .welcome { --inner: 91vw; }
+  .landing { --inner: 91vw; }
   .welcome-kicker { font-size: .85rem; }
   .welcome-demo { font-size: clamp(.69rem, 1.18vw, .82rem); }
   .welcome-links { gap: .8rem; }
@@ -415,8 +411,6 @@
 }
 @media (max-width: 768px) {
   .landing .guest-actions .btn { padding-inline: .56rem; }
-  .landing .guest-toggle[aria-expanded="false"]:not([hidden]) + .guest-nav { display: none; }
-  .landing .app-navbar .app-navbar-nav.guest-nav { flex-direction: row; }
 }
 @media (max-width: 760px) {
   .welcome { --inner: min(91vw, 33rem); --art: min(100vw, 540px); }

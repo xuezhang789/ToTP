@@ -364,7 +364,3 @@
     .input-group .btn { min-width: 44px; }
     .app-modal-header .btn-close { padding: 14px; }
 }
-
-@media (max-width: 359px) {
-    .guest-nav .nav-link svg { display: none; }
-}

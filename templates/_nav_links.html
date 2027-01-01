@@ -29,7 +29,11 @@
     </li>
     {% endif %}
     {% if welcome %}
-    <li class="nav-item"><a class="nav-link" href="#guide">使用指南</a></li>
+    <li class="nav-item">
+        <a class="nav-link" href="#guide">
+            <svg aria-hidden="true"><use href="{{ icons }}#book"/></svg>使用指南
+        </a>
+    </li>
     {% endif %}
     {% if not guest %}
     <li class="nav-item">

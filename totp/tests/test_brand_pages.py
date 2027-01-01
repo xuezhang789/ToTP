@@ -57,6 +57,25 @@ class BrandPageTests(SimpleTestCase):
 
 
 class BrandNavigationTests(BrowserLiveServerTestCase):
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_guest_navigation_icons_across_breakpoints(self):
+        page = self.page
+        page.goto(self._absolute_url(reverse("dashboard")))
+        for width in (1200, 820, 320):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": 740})
+                if page.is_visible(".guest-toggle"):
+                    page.click(".guest-toggle")
+                links = page.locator(".guest-nav .nav-link")
+                self.assertEqual(links.count(), 4)
+                for link in links.all():
+                    icon = link.locator('svg[aria-hidden="true"]')
+                    self.assertTrue(icon.is_visible(), link.inner_text())
+                    self.assertTrue(icon.evaluate("svg => svg.getBBox().width > 0"), link.inner_text())
+                self.assertTrue(page.locator(".app-navbar-shell").evaluate(
+                    "el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth"
+                ))
+
     def test_mobile_guide_keyboard_and_demo_refresh(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})

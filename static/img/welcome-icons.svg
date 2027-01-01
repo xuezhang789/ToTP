@@ -33,4 +33,5 @@ THE SOFTWARE.
 <symbol id="checked" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="m7.5 12 3 3 6-6"/></symbol>
 <symbol id="key" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14a6.5 6.5 0 1 1 3.5 2L11 18.5H8V21H3v-4Z"/><circle cx="16.5" cy="7.5" r="1"/></g></symbol>
 <symbol id="scan" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M7 3H3v4m14-4h4v4M3 17v4h4m14-4v4h-4M7 7h3v3H7Zm7 0h3v3h-3ZM7 14h3v3H7Zm7 0h3v3m-3 0h.1"/></g></symbol>
+<symbol id="book" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 6Q7 3 2 4.5v14Q7 17 12 20q5-3 10-1.5v-14Q17 3 12 6Zm0 0v14"/></g></symbol>
 </svg>
