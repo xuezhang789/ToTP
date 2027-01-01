@@ -4,6 +4,7 @@ import re
 import secrets
 from urllib.parse import urlsplit
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import resolve, reverse
@@ -190,7 +191,7 @@ class PublicSearchTests(TestCase):
             "/totp/link/invalid/",
             "/totp/teams/",
             "/missing/",
-            "/admin/login/",
+            reverse("admin:login") if settings.ADMIN_PATH else "/admin/login/",
         ):
             with self.subTest(path=path):
                 self.assert_private(

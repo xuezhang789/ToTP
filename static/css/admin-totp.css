@@ -1,0 +1,69 @@
+#admin-totp {
+  max-width: 38rem;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+  overflow: hidden;
+  color: var(--body-fg);
+}
+#admin-totp .totp-account {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  background: var(--darkened-bg);
+  border-bottom: 1px solid var(--hairline-color);
+}
+#admin-totp strong { overflow-wrap: anywhere; }
+#admin-totp .totp-state {
+  flex: none;
+  padding: 4px 10px;
+  border-radius: 16px;
+  background: var(--selected-bg);
+  color: var(--body-fg);
+  font-size: .8rem;
+}
+#admin-totp .totp-state.active { color: white; background: #187456; }
+#admin-totp form { padding: 22px; }
+#admin-totp h2 { margin: 0 0 8px; font-size: 1.15rem; color: var(--body-fg); }
+#admin-totp p:not(.errornote) { margin: 0; color: var(--body-quiet-color); line-height: 1.65; }
+#admin-totp label { display: block; margin: 18px 0 6px; }
+#admin-totp input:not([type=checkbox]) {
+  box-sizing: border-box;
+  width: min(100%, 24rem);
+  min-height: 46px;
+  padding: 8px 12px;
+  margin: 0;
+  font-size: 16px;
+}
+#admin-totp input[inputmode=numeric] { letter-spacing: .3em; font-variant-numeric: tabular-nums; }
+#admin-totp .totp-help { margin-top: 6px; font-size: .8rem; }
+#admin-totp .totp-scan, #admin-totp .totp-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 20px;
+  margin-top: 20px;
+}
+#admin-totp .totp-scan img {
+  width: min(100%, 216px);
+  height: auto;
+  margin: 0 auto;
+  image-rendering: pixelated;
+  border: 1px solid var(--border-color);
+  border-radius: 6px;
+}
+#admin-totp .totp-confirm { flex: 1 1 16rem; min-width: 0; }
+#admin-totp summary { color: var(--link-fg); cursor: pointer; }
+#admin-totp code { display: block; margin: 8px 0; overflow-wrap: anywhere; user-select: all; }
+#admin-totp .totp-opt-in { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+#admin-totp .totp-actions { gap: 12px; padding-top: 18px; border-top: 1px solid var(--hairline-color); }
+#admin-totp .button { float: none; margin: 0; min-height: 42px; padding: 8px 18px; font-size: .9rem; }
+#admin-totp .secondary { background: var(--darkened-bg); color: var(--link-fg); border: 1px solid var(--border-color); }
+#admin-totp .secondary:hover { background: var(--selected-bg); }
+@media (max-width: 600px) {
+  #admin-totp form, #admin-totp .totp-account { padding: 16px; }
+  #admin-totp .button { flex: 1 1 auto; }
+}
+#admin-totp [data-expired] { padding: 22px; }
+#admin-totp [data-clock] { font-variant-numeric: tabular-nums; color: var(--body-fg); }

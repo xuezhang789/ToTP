@@ -30,7 +30,7 @@ class CSPNonceMiddleware:
         google_page = settings.GOOGLE_CLIENT_ID and view in {"accounts:login", "accounts:signup", "accounts:reauth"}
         # URL 可能含分享令牌、密码重置令牌或旧版预填密钥。同源请求也只发送来源站点。
         if view in {"totp:one_time_view", "totp:external_totp_tool", "accounts:password_reset_confirm"} or (
-            match and match.kwargs.get("legacy")
+            match and (match.namespace == "admin" or match.kwargs.get("legacy"))
         ):
             if settings.SECURE_REFERRER_POLICY != "no-referrer":
                 response.setdefault("Referrer-Policy", "strict-origin")

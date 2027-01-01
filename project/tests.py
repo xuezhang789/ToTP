@@ -44,8 +44,11 @@ class ProxyTests(SimpleTestCase):
 
 
 class RequestLoggingTests(SimpleTestCase):
+    @override_settings(ADMIN_PATH="private-value")
     def test_request_logs_omit_private_paths_and_queries(self):
         for logger, path in (
+            ("django.server", "/private-value/login/"),
+            ("django.server", "/private-value?query=1"),
             ("django.server", "/totp/generator/?secret=private-value"),
             ("django.request", "/totp/link/private-value/"),
             ("django.security.csrf", "/auth/reset/uid/private-value/"),
@@ -78,6 +81,21 @@ class EnvironmentTests(SimpleTestCase):
         self.assertEqual(settings["DJANGO_ENV"], "development")
         self.assertTrue(settings["DEBUG"])
         self.assertTrue(settings["TOTP_ALLOW_SECRET_KEY_ENCRYPTION_FALLBACK"])
+
+    def test_admin_path_and_limits(self):
+        self.assertFalse(self.config()["ADMIN_TOTP_ENABLED"])
+        self.assertTrue(self.config(ADMIN_TOTP_ENABLED="1")["ADMIN_TOTP_ENABLED"])
+        self.assertEqual(self.config()["ADMIN_PATH"], "manage-local")
+        self.assertEqual(self.config(DJANGO_ADMIN_PATH="")["ADMIN_PATH"], "")
+        self.assertEqual(self.config(DJANGO_ADMIN_PATH="/Ops_test-42/")["ADMIN_PATH"], "Ops_test-42")
+        for path in ("admin", "/Admin/", "auth", "totp", "static", "project", "/", "../path",
+                     "//bad/", "two/parts", "path?q", "path#fragment", "https://example.org"):
+            with self.subTest(path=path), self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_ADMIN_PATH"):
+                self.config(DJANGO_ADMIN_PATH=path)
+        for option in ("ADMIN_LOGIN_FAILURE_LIMIT", "ADMIN_LOGIN_IP_RATE_LIMIT", "ADMIN_LOGIN_WINDOW_SECONDS"):
+            for value in ("0", "-1", "NaN", "100000"):
+                with self.subTest(option=option, value=value), self.assertRaisesMessage(ImproperlyConfigured, option):
+                    self.config(**{option: value})
 
     def test_process_overrides_profile_and_common_without_mutating_process(self):
         self.write(".env", "DJANGO_ENV=development\nAUTH_LOGIN_IP_RATE_LIMIT=10\n")
@@ -126,6 +144,8 @@ class EnvironmentTests(SimpleTestCase):
             env[name] = value
         settings = self.config(**env)
         self.assertFalse(settings["DEBUG"])
+        self.assertEqual(settings["ADMIN_PATH"], "")
+        self.assertFalse(settings["ADMIN_TOTP_ENABLED"])
         self.assertTrue(settings["SECURE_SSL_REDIRECT"])
         self.assertTrue(settings["USE_MANIFEST_STATIC"])
         self.assertEqual(settings["DATABASES"]["default"]["NAME"], ROOT / "var/production/db.sqlite3")

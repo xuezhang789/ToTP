@@ -1,0 +1,47 @@
+/* 后台使用 Django 自带的明暗主题，无需引入前台样式框架。 */
+.login .slide-check {
+  --app-text-color: var(--body-fg);
+  --app-muted-color: var(--body-quiet-color);
+  --app-surface: var(--body-bg);
+  --app-surface-alt: var(--darkened-bg);
+  --app-primary: var(--link-fg);
+  --app-primary-soft: var(--selected-bg);
+  --app-border-color: var(--border-color);
+  --app-danger: var(--error-fg);
+  --app-success: var(--body-fg);
+  --app-radius-md: 8px;
+  --app-radius-lg: 10px;
+}
+.login .slide-check button { cursor: pointer; }
+.login #slideRetry {
+  border: 0;
+  border-radius: 8px;
+  color: var(--button-fg);
+  background: var(--default-button-bg);
+}
+
+.login .totp-instruction { line-height: 1.65; overflow-wrap: anywhere; }
+.login #id_code {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 10px;
+  font-size: 1.4rem;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: .4em;
+}
+.login #totp-form .submit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+}
+.login #totp-form button[formnovalidate] {
+  background: transparent;
+  color: var(--link-fg);
+  padding: 10px 4px;
+  border: none;
+  cursor: pointer;
+}
+.login [data-clock] { font-variant-numeric: tabular-nums; white-space: nowrap; }

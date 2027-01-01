@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path
 from django.views.generic import RedirectView
@@ -13,8 +14,10 @@ urlpatterns = [
     path("sitemap.xml", seo.sitemap, name="sitemap"),
     path("favicon.svg", seo.favicon, name="favicon"),
     path("favicon.ico", RedirectView.as_view(pattern_name="favicon", permanent=True)),
-    path("admin/", admin.site.urls),
     path("", totp_views.dashboard, name="dashboard"),
     path("totp/", include(("totp.urls", "totp"), namespace="totp")),
     path("auth/", include("accounts.urls")),
 ]
+
+if settings.ADMIN_PATH:
+    urlpatterns.append(path(f"{settings.ADMIN_PATH}/", admin.site.urls))

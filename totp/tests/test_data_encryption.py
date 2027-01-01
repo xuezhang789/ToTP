@@ -4,6 +4,8 @@ from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
+from accounts.admin_totp import seal_secret
+from accounts.models import AdminTOTP
 from totp.models import TOTPEntry
 from totp.utils import decrypt_str, encrypt_str, reset_encryption_cache
 
@@ -46,6 +48,9 @@ class DataEncryptionTests(TestCase):
         ):
             reset_encryption_cache()
             old_token = encrypt_str("JBSWY3DPEHPK3PXP")
+            device = AdminTOTP.objects.create(
+                user=user, secret_encrypted=seal_secret(user.pk, "A" * 32), last_step=42,
+            )
 
         entry = TOTPEntry.objects.create(
             user=user,
@@ -75,3 +80,6 @@ class DataEncryptionTests(TestCase):
         ):
             reset_encryption_cache()
             self.assertEqual(decrypt_str(rotated_token), "JBSWY3DPEHPK3PXP")
+            device.refresh_from_db()
+            self.assertEqual(decrypt_str(device.secret_encrypted), f"admin-totp:{user.pk}:" + "A" * 32)
+            self.assertEqual(device.last_step, 42)

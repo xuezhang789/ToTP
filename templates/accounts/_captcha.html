@@ -1,5 +1,5 @@
 {% load static %}
-<dialog class="slide-check" id="slideCheck" data-url="{% url 'accounts:captcha' %}"
+<dialog class="slide-check" id="slideCheck" data-url="{% if captcha_url %}{{ captcha_url }}{% else %}{% url 'accounts:captcha' %}{% endif %}"
         aria-labelledby="slideTitle" aria-describedby="slideStatus">
     <header class="slide-header">
         <svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
@@ -27,7 +27,7 @@
             <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 6 6-6 6m7-12 6 6-6 6"/></svg>
         </button>
     </div>
-    <span id="slideKeys" class="visually-hidden">左右方向键移动，按住 Shift 加速，回车键确认</span>
+    <span id="slideKeys" class="{% if captcha_url %}visually-hidden{% else %}slide-keys{% endif %}">左右方向键移动，按住 Shift 加速，回车键确认</span>
 </dialog>
 <noscript>请启用 JavaScript 以完成安全校验。</noscript>
 <script src="{% static 'js/captcha.js' %}"></script>

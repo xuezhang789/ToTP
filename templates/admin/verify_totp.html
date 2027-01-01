@@ -1,0 +1,35 @@
+{% extends "admin/login.html" %}
+{% load static %}
+
+{% block content %}
+<div id="content-main">
+  <h1>管理员二次验证</h1>
+  {% if superseded %}
+    <p class="errornote" role="alert">已在其他页面重新发起登录，请使用最新的验证页面。</p>
+    <a href="{% url 'admin:totp' %}">继续最新验证</a>
+  {% elif locked %}
+    <p class="errornote" role="alert">{{ error }}</p>
+    <a href="{% url 'admin:login' %}">返回登录</a>
+  {% else %}
+  <p hidden data-expired role="status">验证已过期，<a href="{% url 'admin:login' %}">请重新登录</a>。</p>
+  <form method="post" action="{% url 'admin:totp' %}" id="totp-form" data-remaining="{{ remaining }}">
+    {% csrf_token %}
+    <input type="hidden" name="token" value="{{ token }}">
+    <p class="totp-instruction">请输入 <strong>{{ username }}</strong> 的后台动态码。剩余时间 <span data-clock>{{ remaining }} 秒</span></p>
+    {% if error %}<p class="errornote" role="alert" id="code-error"{% if retry_after %} data-retry="{{ retry_after }}"{% endif %}>{{ error }}</p>{% endif %}
+    <div class="form-row">
+      <label for="id_code">6 位动态码</label>
+      <input type="text" id="id_code" name="code" minlength="6" maxlength="6" pattern="[0-9]{6}"
+             inputmode="numeric" autocomplete="one-time-code" required autofocus
+             {% if error %}aria-invalid="true" aria-describedby="code-error"{% endif %}>
+    </div>
+    <div class="submit-row">
+      <input type="submit" value="验证并登录">
+      <button type="submit" name="action" value="cancel" formnovalidate>返回登录</button>
+    </div>
+  </form>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block extrabody %}<script src="{% static 'js/admin-verification.js' %}"></script>{% endblock %}

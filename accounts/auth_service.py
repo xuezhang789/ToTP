@@ -41,7 +41,7 @@ def auth_int_setting(name: str, default: int) -> int:
 
 
 @transaction.atomic
-def database_retry_after(*limits: tuple[str, int, int]) -> int:
+def database_retry_after(*limits: tuple[str, int, int], lock_key: str | None = None) -> int:
     """检查一组（计数键、上限、窗口秒数），全部允许才计数。仅持锁到计数完成。"""
     now = timezone.now()
     counters = []
@@ -59,6 +59,9 @@ def database_retry_after(*limits: tuple[str, int, int]) -> int:
         if counter.value >= limit:
             return max(1, ceil((counter.expires_at - now).total_seconds()))
         counter.value += 1
+        # 后台账号达到上限时才开始完整冷却期。被拦截的请求不会续期。
+        if name == lock_key and counter.value == limit:
+            counter.expires_at = deadline
         counters.append(counter)
         cleanup |= created
     for counter in counters:
@@ -80,11 +83,15 @@ def rate_limit_allow(cache_key: str, *, limit: int, window_seconds: int) -> bool
         return limit >= 1
 
 
+def reset_database_rate_limit(key: str):
+    CaptchaState.objects.filter(pk=sha256(key.encode()).hexdigest()).delete()
+
+
 def reset_rate_limit(key: str):
     if settings.REDIS_URL:
         cache.delete(key)
     else:
-        CaptchaState.objects.filter(pk=sha256(key.encode()).hexdigest()).delete()
+        reset_database_rate_limit(key)
 
 
 def reauth_rate_limit_key(request) -> str:

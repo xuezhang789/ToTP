@@ -7,6 +7,8 @@ Django==5.2.20
 python-dotenv==1.2.5
 # 登录、注册和找回密码共用的服务端拼图生成与位置校验。
 go-captcha-py==0.1.0
+# 在本地生成管理员绑定页和应急换绑命令所需的二维码。
+qrcode==8.2
 # Google 登录和身份确认。google.auth.transport.requests 需要 requests。
 google-auth==2.40.3
 requests==2.33.0

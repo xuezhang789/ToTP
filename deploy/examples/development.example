@@ -1,6 +1,9 @@
 # 本地开发配置。复制为 .env.development，在 .env 中设置 DJANGO_ENV=development。
 # 仅供本机调试。testserver 供 Django 测试客户端使用。
 DJANGO_DEBUG=1
+DJANGO_ADMIN_PATH=manage-local
+# 默认不强制。管理员可在后台「二次验证」扫码绑定并单独开启，全员绑定后可设为 1 强制验证。
+ADMIN_TOTP_ENABLED=0
 DJANGO_ALLOWED_HOSTS=localhost,127.0.0.1,[::1],testserver
 
 # Django 签名密钥。保留项目原有开发默认值以兼容已保存的数据，严禁用于生产。

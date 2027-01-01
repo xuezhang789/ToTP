@@ -1,6 +1,11 @@
 # 生产配置。复制为 .env.production，在 .env 或服务进程中设置 DJANGO_ENV=production。
 # 以下空值请按部署环境填写，也可以由系统环境变量注入。不要把真实密钥写入示例文件。
 DJANGO_DEBUG=0
+# 可选。留空关闭后台。启用时填写独立随机路径段，登录地址为 /<路径段>/login/。
+# 例如用 python -c "import secrets; print(secrets.token_hex(16))" 生成一次，所有进程使用同一值。
+DJANGO_ADMIN_PATH=
+# 默认不强制。管理员可在后台「二次验证」扫码绑定并单独开启，全员绑定后可设为 1 强制验证。
+ADMIN_TOTP_ENABLED=0
 # 必填。多个主机名用英文逗号分隔，不带协议或路径，例如 totp.example.com。
 DJANGO_ALLOWED_HOSTS=
 # 必填。Django 签名密钥应为独立随机值，不能复用数据密钥或开发默认值。

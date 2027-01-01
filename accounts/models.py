@@ -122,3 +122,14 @@ class RecoveryCode(models.Model):
     digest = models.CharField(max_length=64, unique=True)
     generation = models.CharField(max_length=64)
     created_at = models.DateTimeField(default=timezone.now)
+
+
+class AdminTOTP(models.Model):
+    """与工作区条目、分享及导出隔离。重新绑定时创建新记录，使旧后台凭据失效。"""
+
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    enabled = models.BooleanField(default=False)
+    revision = models.PositiveBigIntegerField(default=1, editable=False)
+    secret_encrypted = models.TextField(editable=False)
+    last_step = models.PositiveBigIntegerField(editable=False)
+    created_at = models.DateTimeField(default=timezone.now)

@@ -1,6 +1,9 @@
+from itertools import chain, islice
+
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
+from accounts.models import AdminTOTP
 from totp.models import TOTPEntry
 from totp.utils import (
     get_encryption_materials,
@@ -32,17 +35,20 @@ class Command(BaseCommand):
         if not materials:
             raise CommandError("未配置可用的数据加密主密钥，无法执行轮换。")
 
-        queryset = TOTPEntry.all_objects.only("id", "name", "secret_encrypted").order_by("id")
-        total = queryset.count()
-        if limit > 0:
-            queryset = queryset[:limit]
-        target_count = queryset.count()
+        entries = TOTPEntry.all_objects.only("id", "name", "secret_encrypted").order_by("id")
+        devices = AdminTOTP.objects.only("id", "secret_encrypted").order_by("id")
+        total = entries.count() + devices.count()
+        target_count = min(total, limit) if limit > 0 else total
+
+        def records():
+            rows = chain(entries.iterator(chunk_size=200), devices.iterator(chunk_size=200))
+            return islice(rows, limit) if limit > 0 else rows
 
         primary_ready = 0
         needs_rotation = 0
         failures: list[str] = []
 
-        for entry in queryset.iterator(chunk_size=200):
+        for entry in records():
             try:
                 if is_encrypted_with_primary(entry.secret_encrypted):
                     primary_ready += 1
@@ -50,7 +56,7 @@ class Command(BaseCommand):
                     rewrap_encrypted_str(entry.secret_encrypted)
                     needs_rotation += 1
             except Exception as exc:
-                failures.append(f"id={entry.id} name={entry.name}: {exc}")
+                failures.append(f"{entry._meta.label} id={entry.pk}: {exc}")
 
         self.stdout.write(f"已检测主密钥候选数：{len(materials)}")
         self.stdout.write(f"密钥总数：{total}")
@@ -71,7 +77,7 @@ class Command(BaseCommand):
 
         rotated = 0
         with transaction.atomic():
-            for entry in queryset.iterator(chunk_size=200):
+            for entry in records():
                 new_token, changed = rewrap_encrypted_str(entry.secret_encrypted)
                 if not changed:
                     continue

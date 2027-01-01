@@ -118,17 +118,17 @@ def _verify(request, scene):
 @never_cache
 @require_POST
 @sensitive_post_parameters()
-def challenge(request):
+def challenge(request, *, admin_only=False):
     scene = request.POST.get("scene")
     operation = request.POST.get("action")
-    if scene not in SCENES or operation not in ("issue", "verify"):
+    if scene not in ({"admin_login"} if admin_only else SCENES) or operation not in ("issue", "verify"):
         return JsonResponse({"error": "invalid_request"}, status=400)
     try:
         scope = request.session.get("captcha_scope")
         if not scope and operation == "verify":
             return JsonResponse({"error": "expired"}, status=400)
         candidate = scope or secrets.token_hex(24)
-        delay = _retry_after(request, operation, candidate)
+        delay = _retry_after(request, f"admin:{operation}" if admin_only else operation, candidate)
         if delay:
             return JsonResponse({"error": "rate_limited"}, status=429, headers={"Retry-After": str(delay)})
         # IP 被限流时不为无 Cookie 的请求创建数据库会话。

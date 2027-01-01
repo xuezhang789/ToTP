@@ -5,6 +5,7 @@
 # 数值配置使用十进制整数，时间单位为秒，大小单位为字节，条目数量另行标注。
 
 import os
+import re
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -97,10 +98,20 @@ if not DEBUG:
             "或 TOTP_DATA_KEY_LOADER 中的至少一项"
         )
 
+# 后台入口只接受单个路径段。生产环境未配置时不挂载后台，前台仍可运行。
+ADMIN_PATH = _env.get("DJANGO_ADMIN_PATH", "manage-local" if DEBUG else "").strip()
+if ADMIN_PATH:
+    if not re.fullmatch(r"/?[A-Za-z0-9_-]{1,128}/?", ADMIN_PATH) or ADMIN_PATH.strip("/").lower() in {
+        "admin", "auth", "totp", "static", "deploy", "shared", "venv", "var", "project",
+        "templates", "accounts", "public",
+    }:
+        raise ImproperlyConfigured("DJANGO_ADMIN_PATH 须为独立路径段，只能使用字母、数字、下划线或短横线，不能与系统路径重名")
+    ADMIN_PATH = ADMIN_PATH.strip("/")
+
 # 应用与请求处理
 # totp 管理验证码、团队和分享，accounts 管理登录、个人资料和身份确认。
 INSTALLED_APPS = [
-    "django.contrib.admin",
+    "project.apps.ProtectedAdminConfig",
     "django.contrib.auth",
     "django.contrib.contenttypes",
     "django.contrib.sessions",
@@ -232,6 +243,21 @@ EXTERNAL_TOTP_MAX_SECRET_LENGTH = int(_env.get("TOTP_EXTERNAL_TOTP_MAX_SECRET_LE
 EXTERNAL_TOOL_ALLOW_SECRET_PREFILL = _env_bool("TOTP_EXTERNAL_TOOL_ALLOW_SECRET_PREFILL", False)
 
 # 登录保护
+# 仅控制全员强制验证。关闭时，管理员可从后台单独开启。普通登录不读取此开关。
+ADMIN_TOTP_ENABLED = _env_bool("ADMIN_TOTP_ENABLED", False)
+
+
+def _admin_limit(name, default, maximum):
+    raw = _env.get(name, str(default)).strip()
+    if not re.fullmatch(r"[0-9]{1,5}", raw) or not 1 <= int(raw) <= maximum:
+        raise ImproperlyConfigured(f"{name} 必须是 1 至 {maximum} 之间的整数")
+    return int(raw)
+
+
+ADMIN_LOGIN_FAILURE_LIMIT = _admin_limit("ADMIN_LOGIN_FAILURE_LIMIT", 5, 32767)
+ADMIN_LOGIN_IP_RATE_LIMIT = _admin_limit("ADMIN_LOGIN_IP_RATE_LIMIT", 20, 32767)
+ADMIN_LOGIN_WINDOW_SECONDS = _admin_limit("ADMIN_LOGIN_WINDOW_SECONDS", 900, 86400)
+
 # 同一 IP 的账号密码登录请求合并计数，默认每 300 秒最多提交 40 次。
 AUTH_LOGIN_IP_RATE_LIMIT = int(_env.get("AUTH_LOGIN_IP_RATE_LIMIT", "40"))
 AUTH_LOGIN_IP_RATE_WINDOW_SECONDS = int(_env.get("AUTH_LOGIN_IP_RATE_WINDOW_SECONDS", "300"))

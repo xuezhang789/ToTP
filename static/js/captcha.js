@@ -67,7 +67,12 @@
     try {
       // 首次并行打开多个页面时，表单可能早于最后一次 CSRF Cookie 写入。
       const csrf = form.elements.csrfmiddlewaretoken;
-      if (action === 'issue') csrf.value = window.appGetCsrfToken?.() || csrf.value;
+      if (action === 'issue') {
+        const cookie = form.dataset.csrfCookie;
+        const token = cookie && document.cookie.split(';').map(item => item.trim())
+          .find(item => item.startsWith(cookie + '='))?.slice(cookie.length + 1);
+        csrf.value = token || window.appGetCsrfToken?.() || csrf.value;
+      }
       const send = () => fetch(dialog.dataset.url, {
         method: 'POST', cache: 'no-store', signal: task.signal,
         headers: { 'X-CSRFToken': csrf.value },

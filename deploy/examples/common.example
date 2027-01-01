@@ -11,6 +11,10 @@ DJANGO_ENV=development
 # 同一 IP 在 300 秒内最多提交 40 次账号密码登录请求。
 AUTH_LOGIN_IP_RATE_LIMIT=40
 AUTH_LOGIN_IP_RATE_WINDOW_SECONDS=300
+# 后台独立限流。账号失败达到上限后锁定一个完整窗口，IP 按提交总次数计数。
+ADMIN_LOGIN_FAILURE_LIMIT=5
+ADMIN_LOGIN_IP_RATE_LIMIT=20
+ADMIN_LOGIN_WINDOW_SECONDS=900
 # 登录、注册及找回密码的滑动拼图有效期（秒，允许 30 至 300）。通过后凭据仅可使用一次。
 AUTH_CAPTCHA_TTL_SECONDS=120
 

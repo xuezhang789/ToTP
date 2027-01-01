@@ -1,0 +1,74 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/admin-totp.css' %}">
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">首页</a> &rsaquo; 管理员二次验证</div>
+{% endblock %}
+{% block content %}
+<div id="content-main">
+  <section id="admin-totp" aria-label="后台登录验证设置">
+    <div class="totp-account">
+      <strong>{{ user.get_username }}</strong>
+      <span class="totp-state{% if enabled %} active{% endif %}">登录验证{% if enabled %}已开启{% else %}未开启{% endif %}</span>
+    </div>
+    {% if qr %}<p hidden data-expired role="status">二维码已失效，<a href="{% url 'admin:totp_setup' %}">重新绑定</a>。</p>{% endif %}
+    <form method="post" action="{% url 'admin:totp_setup' %}"{% if qr %} data-remaining="{{ remaining }}"{% endif %}>
+      {% csrf_token %}
+      {% if error %}<p class="errornote" role="alert"{% if retry_after %} data-retry="{{ retry_after }}"{% endif %}>{{ error }}</p>{% endif %}
+      {% if qr %}
+        <input type="hidden" name="token" value="{{ token }}">
+        <h2>扫描二维码</h2>
+        <p>用{% if bound %}新{% endif %}验证器添加账号。请勿截图或分享二维码。</p>
+        <p>剩余绑定时间 <span data-clock>{{ remaining }} 秒</span></p>
+        <div class="totp-scan">
+          <img width="216" height="216" alt="管理员验证器绑定二维码" src="{{ qr }}">
+          <div class="totp-confirm">
+            <details>
+              <summary>无法扫码？手动输入密钥</summary>
+              <code>{{ secret }}</code>
+              <p>基于时间 · SHA1 · 6 位 · 30 秒</p>
+            </details>
+            <label for="id_code">新验证器的 6 位动态码</label>
+            <input type="text" name="code" id="id_code" inputmode="numeric" autocomplete="one-time-code"
+                   required maxlength="6" pattern="[0-9]{6}">
+            {% if not bound and not enforced %}
+              <label class="totp-opt-in"><input type="checkbox" name="enable" value="1"{% if enable %} checked{% endif %}> 同时为我开启后台登录验证</label>
+            {% else %}
+              <p>换绑后保留当前登录验证设置。</p>
+            {% endif %}
+          </div>
+        </div>
+        <div class="totp-actions">
+          <button class="button default" type="submit" name="action" value="confirm">确认{% if bound %}换绑{% else %}绑定{% endif %}</button>
+          <button class="button secondary" type="submit" name="action" value="cancel" formnovalidate>取消</button>
+        </div>
+      {% else %}
+        <h2>{% if bound %}已绑定验证器{% else %}绑定验证器{% endif %}</h2>
+        <p>{% if enforced %}本站要求所有管理员使用动态码登录后台。{% elif enabled %}下次登录后台时，密码和拼图验证通过后还需输入动态码。{% elif bound %}当前登录后台无需动态码。开启后仅对你的后台登录生效。{% else %}确认密码后，使用手机验证器扫码。绑定时可以选择是否开启登录验证，普通登录不受影响。{% endif %}</p>
+        <label for="id_password">当前密码</label>
+        <input type="password" name="password" id="id_password" autocomplete="current-password" required>
+        {% if bound %}
+          <label for="id_current_code">当前验证器的 6 位动态码</label>
+          <input type="text" id="id_current_code" name="current_code" inputmode="numeric"
+                 autocomplete="one-time-code" required maxlength="6" pattern="[0-9]{6}">
+          <p class="totp-help">如果刚用动态码登录，请等待下一枚动态码。</p>
+        {% endif %}
+        <div class="totp-actions">
+          {% if bound and not enforced and not enabled %}
+            <button class="button default" type="submit" name="action" value="enable">开启登录验证</button>
+          {% endif %}
+          <button type="submit" class="button {% if bound and not enforced and not enabled %}secondary{% else %}default{% endif %}"
+                  name="action" value="begin">{% if bound %}更换验证器{% else %}生成绑定二维码{% endif %}</button>
+          {% if bound and not enforced and enabled %}
+            <button class="button secondary" type="submit" name="action" value="disable">关闭登录验证</button>
+          {% endif %}
+        </div>
+      {% endif %}
+    </form>
+  </section>
+</div>
+{% endblock %}
+{% block extrabody %}{{ block.super }}<script src="{% static 'js/admin-verification.js' %}"></script>{% endblock %}
