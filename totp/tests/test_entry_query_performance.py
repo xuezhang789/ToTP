@@ -26,7 +26,8 @@ class EntryQueryTests(TestCase):
     def test_deep_pages_keep_pinned_boundary_and_partial_last_page(self):
         instant = timezone.now()
         rows = TOTPEntry.objects.bulk_create([
-            TOTPEntry(user=self.user, name=f"Deep-{i}", created_at=instant) for i in range(533)
+            TOTPEntry(user=self.user, name=("Deep" if i % 2 else "deep") + str(i // 2), created_at=instant)
+            for i in range(533)
         ])
         self.client.force_login(self.user)
         for n in (0, 3, 507, 533):
@@ -34,14 +35,18 @@ class EntryQueryTests(TestCase):
             EntryPreference.objects.bulk_create([
                 EntryPreference(user=self.user, entry=e, pinned=True) for e in rows[:n]
             ])
-            expected = rows[:n][::-1] + rows[n:][::-1]
-            for number in (50, 51, 53, 54, 999):
-                with self.subTest(pinned=n, page=number):
-                    response = self.client.get(reverse("totp:list"), {"page": number})
-                    page = response.context["page_obj"]
-                    start = (min(54, number) - 1) * 10
-                    self.assertEqual(page.paginator.count, len(rows))
-                    self.assertEqual(list(page), expected[start:start + 10])
+            pins = {e.pk for e in rows[:n]}
+            for sort in ("new", "name"):
+                expected = sorted(rows, key=lambda e: (
+                    e.pk not in pins, e.name.lower() if sort == "name" else "", -e.pk,
+                ))
+                for number in (50, 51, 53, 54, 999):
+                    with self.subTest(sort=sort, pinned=n, page=number):
+                        response = self.client.get(reverse("totp:list"), {"page": number, "sort": sort})
+                        page = response.context["page_obj"]
+                        start = (min(54, number) - 1) * 10
+                        self.assertEqual(page.paginator.count, len(rows))
+                        self.assertEqual(list(page), expected[start:start + 10])
 
     def test_team_and_search_pages_sort_only_ids_before_loading_details(self):
         self.client.force_login(self.user)

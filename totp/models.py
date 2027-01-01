@@ -443,6 +443,11 @@ class TOTPEntry(models.Model):
                 fields=["user", "team", "created_at", "id"],
                 condition=Q(is_deleted=False, team__isnull=True), name="entry_personal_recent_idx",
             ),
+            # 与按名称分页使用的 LOWER(name)、同名时按最近创建排序保持一致。
+            models.Index(
+                "user", "team", models.functions.Lower("name"), models.F("created_at").desc(), models.F("id").desc(),
+                condition=Q(is_deleted=False, team__isnull=True), name="entry_personal_name_idx",
+            ),
             models.Index(
                 fields=["user", "team", "deleted_at", "id"],
                 condition=Q(is_deleted=True, team__isnull=True), name="trash_personal_time_idx",

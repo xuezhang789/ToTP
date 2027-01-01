@@ -82,23 +82,22 @@ def personal_page(entries, ordered, number, *, user, favorites, candidate_order,
         return page
     end = page.number * per_page
     pinned = EntryPreference.objects.filter(user=user, pinned=True).values("entry_id")
-    if end > 500 and candidate_order == "new":
-        # 从列表末尾反向计数时，未置顶条目按创建时间、主键升序排在最前面。
-        # 所以深页通常只需反向扫描索引、跳过置顶项，再按当前页的几个 ID 取详情。
+    candidates_by_order = entries.order_by(*SORTS[candidate_order], "-created_at", "-pk")
+    if end > 500:
+        # 从列表末尾反向计数时，未置顶条目在最前面。按相同排序整体反转，
+        # 即可反向扫描时间或名称索引、跳过置顶项，再按当前页的几个 ID 取详情。
         # 若页面跨入置顶区，保留原始分页查询来处理任意数量的置顶。
         skip = max(0, paginator.count - end)
         take = paginator.count - (end - per_page) - skip
-        oldest = entries.exclude(pk__in=pinned).order_by("created_at", "pk")
-        rows = list(ordered.filter(pk__in=oldest.values("pk")[skip:skip + take]))
+        tail = candidates_by_order.exclude(pk__in=pinned).reverse()
+        rows = list(ordered.filter(pk__in=tail.values("pk")[skip:skip + take]))
         if len(rows) == take:
             page.object_list = rows
     elif end <= 500 and end * 2 < paginator.count:
         # 第 N 位之后的非置顶项不可能因前面的条目被置顶而前移。按创建时间、主键
         # 或名称取前 N 个候选，并入全部置顶 ID，外层仍按原账号、可见性和偏好过滤排序。
         # SQLite 的 UNION 分支不能直接带 LIMIT，用嵌套的 IN 保留索引截取。
-        if candidate_order == "name":
-            entries = entries.order_by(*SORTS["name"], "-created_at", "-pk")
-        leading = entries.values("pk")[:end]
+        leading = candidates_by_order.values("pk")[:end]
         candidates = pinned.union(TOTPEntry.objects.filter(pk__in=leading).values("pk"), all=True)
         page.object_list = ordered.filter(pk__in=candidates)[end - per_page:end]
     return page
