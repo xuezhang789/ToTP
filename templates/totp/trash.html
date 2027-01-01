@@ -44,6 +44,9 @@
         {% endif %}
         {% endif %}
     </form>
+    {% if space != 'team' or team_memberships and not missing_team %}
+    <p class="settings-note" id="trashUpdates" role="status" hidden>回收站有更新，提交搜索即可查看最新结果。</p>
+    {% endif %}
 </section>
 
 <section class="account-panel trash-results" aria-labelledby="trashTitle">

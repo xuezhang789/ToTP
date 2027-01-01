@@ -907,6 +907,15 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.set_viewport_size({"width": 320, "height": 720})
         page.goto(reverse("totp:trash"))
         page.fill("#trashQuery", "GitHub")
+        # 搜索未提交时，其他页面新增回收项不应让当前页面丢失草稿。
+        TOTPEntry.all_objects.create(
+            user=entry.user, name="Another", secret_encrypted=entry.secret_encrypted,
+            is_deleted=True, deleted_at=timezone.now(),
+        )
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.wait_for_selector("#trashUpdates")
+        self.assertTrue(page.is_visible("#trashQuery:focus"))
+        self.assertEqual(page.input_value("#trashQuery"), "GitHub")
         with page.expect_navigation():
             page.press("#trashQuery", "Enter")
         self.assertEqual(page.locator(".trash-checkbox").count(), 3)
