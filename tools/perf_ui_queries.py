@@ -60,7 +60,21 @@ def populate():
     connection.close()
 
 
-def measure(uid, size, repeat, explain):
+def prepare_receipt(uid):
+    """只在合成库中模拟一次小备份后又新增大量条目的情况。"""
+    from django.contrib.auth import get_user_model
+    from django.urls import reverse
+
+    from totp.backup_center import record_package
+    from totp.models import TOTPEntry
+
+    user = get_user_model().objects.get(pk=uid)
+    entries = TOTPEntry.objects.filter(user=user, team=None).select_related("group").order_by("pk")
+    record_package(user, [(row, None) for row in entries[:2000]], b"perf", 2, 0)
+    PATHS["backup"] = reverse("totp:backup_center")
+
+
+def measure(uid, size, repeat, explain, with_backup=False):
     from django.core.handlers.wsgi import WSGIHandler
     from django.db import connection
 
@@ -71,7 +85,11 @@ def measure(uid, size, repeat, explain):
     PATHS["search"] = PATHS["personal"] + "&q=perf-" + prefix
     cases = ["home", "personal", "deep", "search", "tokens"]
     if size == 100000:
-        cases.extend(["name", "group", "favorites", "team", "teams"])
+        PATHS["name_deep"] = PATHS["name"] + "&page=9254"
+        cases.extend(["name", "name_deep", "group", "favorites", "team", "teams"])
+        if with_backup:
+            prepare_receipt(uid)
+            cases.append("backup")
 
     for scene in cases:
 
@@ -123,9 +141,10 @@ def measure(uid, size, repeat, explain):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path)
-    parser.add_argument("version", choices=("f15bee6", "work"))
+    parser.add_argument("version", choices=("f15bee6", "9b5fafe", "work"))
     parser.add_argument("--repeat", type=int, default=30)
     parser.add_argument("--explain", action="store_true")
+    parser.add_argument("--with-backup", action="store_true", help="另测 10 万条账号的备份中心")
     args = parser.parse_args()
     if args.repeat < 1:
         parser.error("--repeat 应为正整数")
@@ -155,7 +174,7 @@ def main():
             raise RuntimeError("合成库未启用 WAL 或 FULL 同步")
         print(json.dumps(dict(version=args.version, **info)), flush=True)
         for size, uid in SIZES.items():
-            measure(uid, size, args.repeat, args.explain)
+            measure(uid, size, args.repeat, args.explain, args.with_backup)
         connection.check_constraints()
         connection.close()
 

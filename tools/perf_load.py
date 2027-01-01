@@ -556,7 +556,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path)
     parser.add_argument(
-        "version", choices=["5131423", "26a130f", "bed6ec0", "3850c8c", "f15bee6", "work"]
+        "version", choices=["5131423", "26a130f", "bed6ec0", "3850c8c", "f15bee6", "9b5fafe", "work"]
     )
     parser.add_argument(
         "--clients", type=int, choices=[4, 8, 16, 32, 64], nargs="*", default=[8, 32]
