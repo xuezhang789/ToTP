@@ -1,3 +1,97 @@
+.team-form-field {
+  min-width: 0;
+}
+
+.team-audit-filter-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr)) minmax(0, 1.45fr) auto;
+  align-items: end;
+  gap: .75rem;
+}
+.team-audit-filter-grid :is(input, select, .btn) { min-height: 44px; }
+.team-audit-filter-actions { margin-bottom: 0; }
+.team-audit-item { padding: .9rem 0; }
+.team-audit-item + .team-audit-item { border-top: 1px solid var(--app-border-color); }
+.team-audit-item:first-child { padding-top: 0; }
+.team-audit-feed .team-audit-item-head { flex-direction: row; gap: .5rem; }
+.team-audit-item-head .badge { flex: none; }
+.team-audit-item[data-state="warning"] i.bi-people { color: var(--bs-warning-text-emphasis); }
+.team-audit-item-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.85rem;
+}
+
+.team-audit-item-title-wrap {
+  display: flex;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.team-audit-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: var(--app-radius-md);
+  background: rgba(37, 99, 235, 0.08);
+  color: var(--app-primary);
+  flex: 0 0 auto;
+}
+
+.team-audit-item-title {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--app-text-color);
+}
+
+.team-audit-item-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.7rem;
+  margin-top: 0.2rem;
+  font-size: 0.82rem;
+  color: var(--app-muted-color);
+}
+
+.team-audit-item-values {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .3rem .65rem;
+  font-size: .9rem;
+  margin: .5rem 0 0 2.75rem;
+}
+.team-audit-item-details { margin: .35rem 0 0 2.75rem; font-size: .85rem; }
+.team-audit-item-details pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.team-audit-item-details summary {
+  cursor: pointer;
+  color: var(--app-primary);
+  font-weight: 700;
+}
+
+@media (max-width: 1200px) {
+
+  .team-audit-filter-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .team-audit-filter-search {
+    grid-column: auto;
+  }
+}
+@media (max-width: 768px) {
+    .team-audit-filter-grid { gap: .55rem; }
+    .team-audit-filter-actions { grid-column: 1 / -1; }
+    .team-audit-item-meta { gap: .2rem .6rem; }
+    .team-audit-item-details summary { padding-block: .45rem; }
+    .team-audit-item-head .badge {
+        align-self: flex-start;
+    }
+}
+
 .team-audit-chips .badge {
   max-width: 100%;
   white-space: normal;

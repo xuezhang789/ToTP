@@ -1,3 +1,228 @@
+.entry-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.34rem;
+  flex-wrap: wrap;
+}
+
+.entry-actions form {
+  margin: 0;
+}
+
+.entry-actions .btn {
+  min-width: 2.38rem;
+  min-height: 2.34rem;
+  padding-inline: 0.62rem;
+}
+
+.share-audit-list-card {
+  overflow: hidden;
+}
+
+.share-audit-list-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.85rem 1rem;
+  align-items: center;
+}
+
+.share-audit-list-head-main {
+  display: grid;
+  gap: 0.24rem;
+  min-width: 0;
+}
+
+.share-audit-list-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1rem;
+  flex-wrap: wrap;
+}
+
+.share-audit-list-summary {
+  color: var(--app-muted-color);
+  font-size: 0.78rem;
+  line-height: 1.5;
+}
+
+.share-audit-list-tools {
+  display: grid;
+  gap: 0.55rem;
+  justify-items: end;
+  min-width: min(100%, 25rem);
+}
+
+.share-audit-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.45rem;
+  flex-wrap: wrap;
+}
+
+.share-audit-mobile-toggle {
+  min-height: 1.9rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.share-audit-table-wrap {
+  padding: 0.08rem 1rem 0.95rem;
+}
+
+.share-audit-table {
+  --bs-table-bg: transparent;
+  --bs-table-striped-bg: transparent;
+  --bs-table-hover-bg: transparent;
+  border-collapse: separate;
+  border-spacing: 0 0.56rem;
+}
+
+.share-audit-table thead {
+  background: transparent;
+}
+
+.share-audit-table thead th {
+  padding: 0.74rem 0.85rem;
+  border-top: 1px solid var(--app-border-color);
+  border-bottom: 1px solid var(--app-border-color);
+  background: var(--app-surface);
+  color: rgba(100, 116, 139, 0.98);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  line-height: 1.2;
+  text-transform: none;
+  vertical-align: middle;
+}
+
+.share-audit-table thead th:first-child {
+  width: 3.5rem;
+  border-left: 1px solid var(--app-border-color);
+  border-radius: 0.95rem 0 0 0.95rem;
+  text-align: center;
+  padding-left: 1rem;
+}
+
+.share-audit-table thead th:last-child {
+  border-right: 1px solid var(--app-border-color);
+  border-radius: 0 0.95rem 0.95rem 0;
+  text-align: right;
+  padding-right: 1rem;
+}
+
+.share-audit-table tbody tr {
+  transition: box-shadow 0.18s ease, border-color 0.18s ease;
+}
+
+.share-audit-table tbody tr > td {
+  padding: 0.8rem 0.85rem;
+  border-top: 1px solid var(--app-border-color);
+  border-bottom: 1px solid var(--app-border-color);
+  background: var(--app-surface);
+  vertical-align: middle;
+}
+
+.share-audit-table tbody tr > td:first-child {
+  border-left: 1px solid var(--app-border-color);
+  border-radius: 1.1rem 0 0 1.1rem;
+  padding-left: 1rem;
+  text-align: center;
+}
+
+.share-audit-table tbody tr > td:last-child {
+  border-right: 1px solid var(--app-border-color);
+  border-radius: 0 1.1rem 1.1rem 0;
+  padding-right: 1rem;
+}
+
+.share-audit-table tbody tr:hover > td {
+  border-color: rgba(96, 165, 250, 0.34);
+}
+
+.share-audit-table tbody tr.no-data > td {
+  border: none;
+  background: transparent;
+  box-shadow: none;
+  padding: 3rem 1rem;
+}
+
+.share-audit-entry {
+  display: grid;
+  gap: 0.22rem;
+  min-width: 0;
+}
+
+.share-audit-entry-name {
+  color: var(--app-text-color);
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.share-audit-entry-meta,
+.share-audit-submeta {
+  color: var(--app-muted-color);
+  font-size: 0.72rem;
+  line-height: 1.38;
+}
+
+.share-audit-entry-note {
+  color: var(--app-text-color);
+  font-size: 0.76rem;
+  line-height: 1.42;
+}
+
+.share-audit-count,
+.share-audit-date {
+  color: var(--app-text-color);
+  font-size: 0.88rem;
+  font-weight: 700;
+  line-height: 1.22;
+}
+
+.share-audit-cell-creator,
+.share-audit-cell-status,
+.share-audit-cell-select {
+  white-space: nowrap;
+}
+
+.share-audit-cell-client {
+  max-width: 17rem;
+}
+
+.share-audit-actions {
+  justify-content: flex-end;
+  gap: 0.38rem;
+}
+
+.share-audit-actions .btn {
+  min-width: 2.3rem;
+  min-height: 2.3rem;
+}
+
+@media (max-width: 768px) {
+    .share-audit-list-tools {
+        min-width: 0;
+        justify-items: stretch;
+    }
+    .share-audit-mobile-toggle label {
+        display: flex;
+        align-items: center;
+        min-height: 44px;
+        cursor: pointer;
+    }
+    .share-audit-toolbar:not(:has(button:enabled, [aria-busy])) {
+        display: none;
+    }
+    .share-audit-toolbar .btn {
+        flex: 1 1 auto;
+    }
+}
+
 /* 账号设置下的个人记录与团队管理员审计共用表单和记录模板。 */
 .account-sharing .account-panel .account-header a { margin-block: -.6rem; }
 .sharing-scope-row,

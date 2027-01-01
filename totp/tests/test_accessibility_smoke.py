@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
 from django.template.loader import render_to_string
+from django.templatetags.static import static
 from django.test import TestCase
 from django.urls import reverse
 
@@ -25,6 +26,21 @@ class AccessibilitySmokeTests(TestCase):
         self.assertIn('viewport-fit=cover', html)
         self.assertIn('name="theme-color"', html)
         self.assertIn('name="format-detection"', html)
+
+    def test_only_load_styles_for_the_current_workspace(self):
+        self.client.force_login(self.user)
+        styles = {"codes", "account-sharing", "standalone"}
+        for view, expected in (
+            ("totp:list", {"codes"}),
+            ("totp:one_time_audit", {"account-sharing"}),
+            ("totp:trash", set()),
+            ("accounts:profile", set()),
+        ):
+            with self.subTest(view=view):
+                response = self.client.get(reverse(view))
+                for name in styles:
+                    href = static(f"css/{name}.css")
+                    self.assertContains(response, f'href="{href}"', count=int(name in expected))
 
     def assert_page_brand(self, response):
         if response.wsgi_request.path == "/" and not response.wsgi_request.user.is_authenticated:
@@ -143,6 +159,7 @@ class AccessibilitySmokeTests(TestCase):
         )
         self.assertEqual(export_response.status_code, 200)
         export_html = export_response.content.decode("utf-8")
+        self.assertContains(export_response, static("css/standalone.css"), count=1)
         self.assertIn('data-app-no-nav="1"', export_html)
         self.assertIn('hidden aria-hidden="true"', export_html)
 

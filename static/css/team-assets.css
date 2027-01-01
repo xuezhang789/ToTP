@@ -1,3 +1,47 @@
+.asset-entry-panel .btn { min-height: 44px; padding-inline: .65rem; font-size: .9rem; }
+.asset-entry-panel form { margin: 0; }
+.asset-entry-card input { flex: none; }
+.asset-entry-list li + li { border-top: 1px solid var(--app-border-color); }
+.asset-entry-card {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  min-height: 44px;
+  padding: .6rem .4rem;
+  border-radius: var(--app-radius-md);
+  font-size: .93rem;
+  overflow-wrap: anywhere;
+  font-weight: 500;
+}
+label.asset-entry-card { cursor: pointer; }
+label.asset-entry-card:hover { background: var(--app-surface-alt); }
+label.asset-entry-card:has(:checked) { color: var(--team-ink); background: var(--team-soft); }
+
+.team-form-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
+  margin-bottom: 0.9rem;
+}
+
+@media (max-width: 900px) {
+  .team-form-actions { flex-direction: column; align-items: flex-start; }
+}
+@media (max-width: 768px) {
+  .asset-entry-list { gap: var(--mobile-gap); }
+  .team-form-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: stretch;
+    gap: var(--mobile-action-gap);
+    width: 100%;
+    min-width: 0;
+  }
+  .team-form-actions > :first-child:nth-last-child(odd) { grid-column: 1 / -1; }
+}
+
 .asset-directory .asset-totals {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
