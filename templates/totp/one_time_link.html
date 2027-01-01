@@ -24,15 +24,15 @@
             <div class="progress one-time-progress mt-3" role="progressbar" aria-label="验证码剩余秒数" aria-valuemin="0" aria-valuemax="30">
                 <div class="progress-bar" id="oneTimeProgress" style="width:0%"></div>
             </div>
-            <div class="one-time-note mt-4 mb-0">
+            <div id="shareViewNote" class="one-time-note mt-4 mb-0">
                 <i class="bi bi-info-circle-fill"></i>
-                <div>{% if remaining_views %}每次刷新都会消耗一次查看次数。{% else %}查看次数已用完，过期后请申请新链接。{% endif %}</div>
+                <div>{% if remaining_views %}每次刷新会扣除 1 次查看机会。{% else %}查看次数已用完，过期后请申请新链接。{% endif %}</div>
             </div>
             <div class="one-time-actions mt-4">
                 <button class="btn btn-primary" id="copyOneTimeCode" type="button">
                     <i class="bi bi-clipboard-check"></i>复制验证码
                 </button>
-                <button class="btn btn-outline-primary" id="reloadLinkBtn" type="button" {% if not remaining_views %}disabled{% endif %}>
+                <button class="btn btn-outline-primary" id="reloadLinkBtn" type="button" aria-describedby="shareViewNote" {% if not remaining_views %}disabled{% endif %}>
                     <i class="bi bi-arrow-repeat"></i>刷新验证码
                 </button>
             </div>
@@ -130,9 +130,18 @@
     }).catch(() => {});
   });
 
-  reloadBtn?.addEventListener('click', () => {
-    if (!syncLink() || reloadBtn.disabled) return;
-    reloadBtn.disabled = true;
+  reloadBtn.addEventListener('click', async () => {
+    if (reloadBtn.disabled || !syncLink()) return;
+    // 有效期内刷新通常只会拿到相同的数字，仍会扣减查看次数。
+    if (timer.sync()) {
+      const ok = await window.appConfirm({
+        title: '提前刷新验证码？',
+        message: '当前验证码仍然有效。现在刷新会扣除 1 次查看机会，验证码可能相同。',
+        confirmText: '继续刷新', confirmVariant: 'primary', triggerEl: reloadBtn,
+      });
+      if (!ok || !syncLink() || reloadBtn.disabled) return;
+    }
+    window.appSetButtonLoading(reloadBtn, true, { label: '刷新中' });
     window.location.reload();
   });
 })();

@@ -1366,7 +1366,15 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
             expires_at=timezone.now() + timezone.timedelta(minutes=10), max_views=2,
         )
         page = self.page
-        page.goto(self._absolute_url(reverse("totp:one_time_view", args=[token])))
+        # 固定剩余时间，避免正好跨过时间窗口时把提前刷新当成已到期刷新。
+        with patch("totp.views_sharing.totp_code_base32", return_value=("123456", 30)):
+            page.goto(self._absolute_url(reverse("totp:one_time_view", args=[token])))
+        page.click("#reloadLinkBtn")
+        page.wait_for_selector("#appConfirmModal.show")
+        self.assertIn("扣除 1 次", page.inner_text("#appConfirmMessage"))
+        page.click("#appConfirmCancelBtn")
+        page.wait_for_selector("#reloadLinkBtn:focus")
+        self.assertEqual(page.locator("#oneTimeCode").text_content(), "123456")
         page.evaluate("""() => {
             navigator.clipboard.writeText = () => new Promise(resolve => window.finishCopy = resolve);
             document.getElementById('copyOneTimeCode').click();

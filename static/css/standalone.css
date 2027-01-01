@@ -28,7 +28,8 @@ main.app-main:has(.one-time-hero, .download-card) {
     url("../img/generator-orbits.svg") center / cover no-repeat,
     linear-gradient(140deg, #143582, #1d54cb 62%, #0e659e);
 }
-.one-time-sidebar h1 { overflow-wrap: anywhere; line-height: 1.35; }
+.one-time-sidebar > div { min-width: 0; overflow-wrap: anywhere; }
+.one-time-sidebar h1 { line-height: 1.35; }
 .one-time-chip { margin-bottom: 1rem; display: inline-flex; align-items: center; gap: .45rem; color: #ddfaff; font-weight: 600; }
 .one-time-meta { font-size: .92rem; color: #edf5ff; }
 .one-time-sidebar h1 + .one-time-meta { margin-top: 1.4rem; }
@@ -54,7 +55,11 @@ main.app-main:has(.one-time-hero, .download-card) {
   user-select: all;
 }
 .one-time-code span + span { margin-inline-start: .34em; }
+.one-time-progress { height: .44rem; background: var(--app-border-color); }
 .one-time-progress .progress-bar { background: var(--app-primary); border-radius: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  .one-time-progress .progress-bar { transition: none; }
+}
 .is-expiring .one-time-countdown { color: var(--app-warning); }
 .is-expiring .progress-bar { background: var(--app-warning); }
 .one-time-note, .download-warning {
@@ -111,6 +116,7 @@ main.app-main:has(.one-time-hero, .download-card) {
   .one-time-hero { width: min(100%, 34rem); }
   .one-time-card { grid-template-columns: minmax(0, 1fr); }
   .one-time-sidebar h1 + .one-time-meta { margin-top: .65rem; }
+  .one-time-sidebar h1 { font-size: 1.23rem; }
   .one-time-chip { margin-bottom: .5rem; }
   .one-time-hero { --panel-pad: clamp(1rem, 5vw, 1.65rem); }
   .one-time-code { font-size: clamp(2.1rem, 12vw, 3.6rem); }
