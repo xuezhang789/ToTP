@@ -2,7 +2,7 @@ import hashlib
 import json
 import os
 import re
-from unittest import SkipTest
+from unittest import SkipTest, skipUnless
 from unittest.mock import patch
 
 from django.conf import settings
@@ -18,6 +18,7 @@ from accounts.models import AuthAudit, CaptchaState, GoogleIdentity
 from accounts.tests.captcha_helpers import PuzzleFixture
 from totp.backup import encrypt_backup
 from totp.models import (
+    EntryPreference,
     Group,
     OneTimeLink,
     Team,
@@ -97,6 +98,7 @@ BOOTSTRAP_STUB_JS = """
     }
 
     hide() {
+      if (!emit(this._element, 'hide.bs.modal')) return;
       this._element.classList.remove('show');
       this._element.style.display = 'none';
       this._element.setAttribute('aria-hidden', 'true');
@@ -422,6 +424,66 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertTrue(page.is_visible(".token-toggle:focus"))
         self.assertFalse(page.is_visible(".token-manage"))
 
+    def test_entry_name_separators_and_service_icons(self):
+        entry = self._open_entries()
+        cases = [
+            ("GitHub", " ", "工作邮箱", "github"),
+            ("gItHuB", "   ", "Work Mail", "github"),
+            ("Google", "　", "个人邮箱", "google"),
+            ("My Service", " · ", "Work Mail", None),
+            ("GitHub", ":", "Work Mail", "github"),
+            ("Google", "：", "个人邮箱", "google"),
+        ]
+        for service, separator, account, icon in cases:
+            TOTPEntry.objects.create(
+                user=entry.user, name=service + separator + account, secret_encrypted=entry.secret_encrypted,
+            )
+        self.page.reload()
+        for service, separator, account, icon in cases:
+            name = service + separator + account
+            with self.subTest(name=name):
+                label = self.page.locator(f'.entry-name[title="{name}"]')
+                self.assertEqual(label.text_content(), name)
+                self.assertEqual(label.inner_text(), f"{service}\n{account}")
+                badge = self.page.locator(".token-identity").filter(has=label).locator(".token-initial")
+                if icon:
+                    self.assertIn(f"bi-{icon}", badge.get_attribute("class").split())
+                else:
+                    self.assertEqual(badge.text_content(), service[0])
+
+    def test_local_service_icons_and_aliases(self):
+        entry = self._open_entries()
+        page = self.page
+        # 通过搜索分批显示，避免每页 10 条的限制。
+        groups = {
+            "工作邮箱": {
+                "ChatGPT": "openai", "OpenAI": "openai", "Claude": "claude",
+                "Cloudflare": "cloudflare", "AWS": "amazonwebservices",
+                "Amazon Web Services": "amazonwebservices", "阿里云": "alibabacloud",
+                "Alibaba Cloud": "alibabacloud", "腾讯云": "tencentcloud",
+                "Tencent Cloud": "tencentcloud",
+            },
+            "个人邮箱": {
+                "微信": "wechat", "WeChat": "wechat", "QQ": "tencentqq",
+                "币安": "binance", "Binance": "binance", "OKX": "okx", "欧易": "okx",
+            },
+        }
+        for account, providers in groups.items():
+            for service in providers:
+                TOTPEntry.objects.create(
+                    user=entry.user, name=f"{service} {account}", secret_encrypted=entry.secret_encrypted,
+                )
+            page.goto(self._absolute_url(f"/?q={account}"))
+            for service, symbol in providers.items():
+                with self.subTest(service=service):
+                    label = page.locator(f'.entry-name[title="{service} {account}"]')
+                    self.assertEqual(label.inner_text(), f"{service}\n{account}")
+                    icon = page.locator(".token-identity").filter(has=label).locator(".token-initial use")
+                    self.assertTrue(icon.get_attribute("href").endswith(f"#{symbol}"))
+                    self.assertGreater(icon.evaluate("el => el.getBBox().width"), 0)
+        page.set_viewport_size({"width": 375, "height": 800})
+        self.assertTrue(page.locator(".token-initial svg").first.is_visible())
+
     def test_mobile_manage_rename_and_search(self):
         self._open_entries()
         page = self.page
@@ -441,7 +503,8 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.wait_for_selector("tr.no-data")
         self.assertIn("没有匹配的密钥", page.inner_text("main"))
         page.click("#clearBtn")
-        self.assertEqual(page.inner_text(".entry-name"), "New Mail")
+        self.assertEqual(page.text_content(".entry-name"), "New Mail")
+        self.assertEqual(page.inner_text(".entry-name").split(), ["New", "Mail"])
         self.assertTrue(page.evaluate("window.searchBox === document.querySelector('#q')"))
 
     def test_clear_keyword_preserves_filter_and_copy_target(self):
@@ -467,6 +530,82 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with page.expect_navigation():
             page.click("#clearBtn")
         self.assertEqual(page.locator("tr[data-id]").count(), 2)
+
+    def test_personal_code_group_shortcut_navigation_and_reset(self):
+        entry = self._open_entries()
+        group = Group.objects.create(user=entry.user, name="Work")
+        EntryPreference.objects.create(user=entry.user, entry=entry, favorite=True)
+        TOTPEntry.objects.create(user=entry.user, name="Notes", secret_encrypted=entry.secret_encrypted)
+        page = self.page
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(reverse("totp:list") + "?space=personal")
+        row = page.locator(f'tr[data-id="{entry.pk}"]')
+        row.locator(".token-toggle").click()
+        row.locator(".group-select").select_option(str(group.pk))
+        shortcut = row.locator(f'[data-filter-group="{group.pk}"]')
+        with page.expect_navigation():
+            shortcut.click()
+        self.assertEqual(page.input_value("#group"), str(group.pk))
+        self.assertEqual(shortcut.get_attribute("aria-pressed"), "true")
+        self.assertEqual(page.locator("tr[data-id]").count(), 1)
+        with page.expect_navigation():
+            shortcut.click()
+        self.assertEqual(page.input_value("#group"), "")
+        self.assertEqual(page.locator("tr[data-id]").count(), 2)
+
+        with page.expect_navigation():
+            shortcut.click()
+        page.fill("#q", "Mai")
+        with page.expect_navigation():
+            page.click("#favoritesFilter")
+        self.assertEqual(page.input_value("#q"), "Mai")
+        self.assertEqual(page.input_value("#group"), str(group.pk))
+        self.assertIn("favorites=1", page.url)
+        selected_url = page.url
+        page.click('.personal-code-nav a[aria-current="page"]')
+        self.assertEqual(page.url, selected_url)
+        self.assertTrue(page.locator(".token-heading h2:focus").is_visible())
+        with page.expect_navigation():
+            page.click("#resetPersonalFilters")
+        self.assertEqual(page.input_value("#q"), "")
+        self.assertEqual(page.input_value("#group"), "")
+        self.assertNotIn("favorites=", page.url)
+        self.assertEqual(page.locator("tr[data-id]").count(), 2)
+
+    def test_personal_group_dialog_tracks_search_and_changes(self):
+        self._open_entries()
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 640})
+        page.fill("#q", "Mai")
+        page.wait_for_url("**?*q=Mai*")
+        groups = page.locator('.personal-nav [data-bs-target="#addGroupModal"]')
+        groups.click()
+        page.fill("#addGroupName", "Work")
+        with page.expect_navigation():
+            page.click('#addGroupModal button[type="submit"]')
+        self.assertEqual(page.input_value("#q"), "Mai")
+        self.assertIn("space=personal", page.url)
+        self.assertEqual(page.inner_text("#personalGroupCount"), "1")
+        self.assertTrue(page.is_visible("#group"))
+
+        with page.expect_navigation():
+            page.click("#resetPersonalFilters")
+        groups.click()
+        page.fill(".group-name-input", "Office")
+        page.press(".group-name-input", "Enter")
+        page.wait_for_function("document.querySelector('#group').options[2].text === 'Office'")
+        self.assertEqual(page.locator("#entryGroupSelect option").last.inner_text(), "Office")
+        page.click(".group-delete-btn")
+        page.wait_for_selector("#addGroupModal #appConfirmCancelBtn:focus")
+        self.assertEqual(page.locator(".modal.show").count(), 1)
+        page.click("#appConfirmCancelBtn")
+        self.assertTrue(page.is_visible("#addGroupModal.show .group-delete-btn:focus"))
+        self.assertEqual(page.input_value(".group-name-input"), "Office")
+        page.click(".group-delete-btn")
+        page.click("#appConfirmOkBtn")
+        page.wait_for_selector("#groupManageEmpty:not(.d-none)")
+        self.assertEqual(page.inner_text("#personalGroupCount"), "0")
+        self.assertFalse(page.is_visible("#group"))
 
     def test_mobile_filtered_pagination_and_category_change(self):
         entry = self._open_entries()
@@ -613,6 +752,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.check(f'.trash-checkbox[value="{other.pk}"]')
         page.click(f'.delete-single-btn[data-entry-id="{entry.pk}"]')
         self.assertIn(entry.name, page.inner_text("#deleteMessage"))
+        self.assertIn("未分组 · 删除于", page.inner_text("#deleteHint"))
         page.fill("#deletePassword", "not-submitted")
         page.click('[aria-controls="deletePassword"]')
         self.assertEqual(page.get_attribute("#deletePassword", "type"), "text")
@@ -655,10 +795,14 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.goto(reverse("totp:trash") + f"?space=team&team={team.pk}")
         selected = f'.trash-checkbox[value="{first.pk}"]'
         page.check(selected)
+        # 回收站自带会话及权限核对，恢复联网不应同时再发一次空闲检查。
+        idle_probes = []
+        page.on("request", lambda req: idle_probes.append(req.url) if req.url.endswith(reverse("accounts:touch")) else None)
         self.client.post(reverse("totp:delete", args=[other.pk]), {"password": "StrongPass123!"})
         # replaceState 也会触发导航事件，须等待刷新后的文档加载完毕。
         with page.expect_event("load"):
             page.evaluate("window.dispatchEvent(new Event('online'))")
+        self.assertFalse(idle_probes)
         self.assertTrue(page.is_checked(selected))
         self.assertFalse(page.is_checked(f'.trash-checkbox[value="{other.pk}"]'))
         page.click(".trash-action-btn[value=delete]")
@@ -718,6 +862,61 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click(".restore-single-btn")
         self.assertTrue(TOTPEntry.objects.filter(pk=entry.pk).exists())
+
+    def test_mobile_trash_filters_and_selection_survive_restore_confirmation(self):
+        entry = self._open_entries()
+        now = timezone.now()
+        target, other, recent, unrelated = [
+            TOTPEntry.all_objects.create(
+                user=entry.user, name=name, secret_encrypted=entry.secret_encrypted,
+                is_deleted=True, deleted_at=now - timezone.timedelta(days=age),
+            )
+            for name, age in (("GitHub 工作邮箱", 24), ("GitHub 个人邮箱", 26), ("GitHub 新账号", 2), ("GitLab", 25))
+        ]
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 720})
+        page.goto(reverse("totp:trash"))
+        page.fill("#trashQuery", "GitHub")
+        with page.expect_navigation():
+            page.press("#trashQuery", "Enter")
+        self.assertEqual(page.locator(".trash-checkbox").count(), 3)
+        self.assertNotIn(unrelated.name, page.inner_text("#trashForm"))
+        with page.expect_navigation():
+            page.click("#trashExpiring")
+        self.assertEqual(page.locator(".trash-checkbox").count(), 2)
+        self.assertEqual(page.locator(f'.trash-checkbox[value="{recent.pk}"]').count(), 0)
+        label = page.locator(f'.entry-name[title="{target.name}"]')
+        self.assertEqual(label.text_content(), target.name)
+        self.assertEqual(label.inner_text(), "GitHub\n工作邮箱")
+        identity = page.locator(".token-identity").filter(has=label)
+        self.assertEqual(identity.locator(".token-initial.bi-github").count(), 1)
+
+        restore = page.locator(".trash-action-btn[value=restore]")
+        self.assertTrue(restore.is_disabled())
+        page.check("#trashSelectAll")
+        page.click(".trash-action-btn[value=delete]")
+        self.assertCountEqual(page.locator("#deleteSelection li span:first-child").all_text_contents(), [target.name, other.name])
+        self.assertEqual(page.inner_text("#deleteSelection").count("未分组 · 删除于"), 2)
+        page.click("#deleteEntryModal .btn-close")
+        page.wait_for_selector("#deleteSelection li", state="detached")
+        self.assertEqual(page.locator(".trash-checkbox:checked").count(), 2)
+        page.uncheck(f'.trash-checkbox[value="{other.pk}"]')
+        self.assertTrue(page.locator("#trashSelectAll").evaluate("el => el.indeterminate"))
+        self.assertIn("1", page.inner_text("#trashCount"))
+        with page.expect_navigation():
+            restore.click()
+        page.fill("#reauthPassword", "StrongPass123!")
+        with page.expect_navigation():
+            page.click(".auth-submit-btn")
+        self.assertEqual(page.input_value("#trashQuery"), "GitHub")
+        self.assertTrue(page.is_checked("#trashExpiring"))
+        self.assertEqual(page.locator(".trash-checkbox:checked").input_value(), str(target.pk))
+        self.assertTrue(page.is_visible('#trashForm [role="status"]'))
+        self.assertFalse(TOTPEntry.objects.filter(pk=target.pk).exists())
+        with page.expect_navigation():
+            restore.click()
+        self.assertTrue(TOTPEntry.objects.filter(pk=target.pk).exists())
+        self.assertEqual(page.locator(".trash-checkbox").input_value(), str(other.pk))
 
     def test_refresh_masks_old_code_and_checks_before_copy(self):
         self._open_entries()
@@ -952,7 +1151,8 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         entry.save()
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_selector(".copy-btn:enabled")
-        self.assertEqual(page.locator(".entry-name").inner_text(), entry.name)
+        self.assertEqual(page.locator(".entry-name").inner_text(), "Updated\nelsewhere")
+        self.assertEqual(page.locator(".entry-name").text_content(), entry.name)
 
     def test_backup_password_toggles_are_independent_and_reset_on_close(self):
         self._open_entries()
@@ -1019,9 +1219,10 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.goto(self._absolute_url(reverse("totp:external_totp_tool")))
         page.fill("#secret-input", "JBSWY3DPEHPK3PXP")
         page.click("#totp-form button[type=submit]")
-        page.wait_for_function("document.querySelector('#otp-code').textContent.length === 6 && !document.querySelector('#result-card').classList.contains('d-none')")
-        page.click("#copy-btn")
-        self.assertRegex(page.evaluate("window.__copiedText"), r"^[0-9]{6}$")
+        page.wait_for_selector("#copy-btn:enabled")
+        self.assertRegex(page.text_content("#otp-code"), r"^[0-9]{6}$")
+        page.click("#otp-code")
+        self.assertEqual(page.evaluate("window.__copiedTexts"), [page.text_content("#otp-code")])
         page.fill("#secret-input", "another")
         self.assertTrue(page.locator("#copy-btn").is_disabled())
         self.assertEqual(page.locator("#otp-code").text_content(), "••••••")
@@ -1064,6 +1265,36 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(page.locator("#copy-btn .bi-check-lg").count(), 0)
         self.assertEqual(page.text_content("#otp-code"), "••••••")
         self.assertEqual(page.input_value("#period-input"), "30")
+        self.assertEqual(page.inner_text("#quickStatus"), "等待生成")
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_quick_tool_retries_only_expired_result_and_rejects_wrong_options(self):
+        page = self.page
+        attempts = []
+
+        def reply(route):
+            attempts.append(route.request.method)
+            route.fulfill(json={
+                "ok": True, "code": "123456", "digits": 6, "period": 30,
+                "remaining_ms": 0.01 if len(attempts) == 1 else 25000,
+                "timestamp": int(timezone.now().timestamp()),
+            })
+
+        page.route("**" + reverse("totp:external_totp"), reply)
+        page.goto(reverse("totp:external_totp_tool"))
+        page.fill("#secret-input", "TESTINPUT")
+        page.click("#refresh-btn")
+        page.wait_for_selector("#copy-btn:enabled")
+        self.assertEqual(attempts, ["POST", "POST"])
+        self.assertEqual(page.inner_text("#quickStatus"), "自动刷新")
+        page.select_option("#period-input", "60")
+        self.assertTrue(page.is_disabled("#copy-btn"))
+        page.click("#refresh-btn")
+        page.wait_for_selector("#form-alert:not(.d-none)")
+        self.assertEqual(len(attempts), 3)
+        self.assertTrue(page.is_disabled("#copy-btn"))
+        self.assertEqual(page.inner_text("#quickStatus"), "生成失败")
+        self.assertEqual(page.text_content("#otp-code"), "••••••")
 
     def test_offline_file_generates_expected_code_and_clears_page(self):
         self._open_entries()
@@ -1844,6 +2075,95 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertTrue(page.url.endswith(reverse("accounts:password_reset_done")))
         self.assertEqual(len(mail.outbox), 1)
 
+    @skipUnless(settings.ADMIN_PATH, "管理后台未挂载")
+    @override_settings(ADMIN_LOGIN_FAILURE_LIMIT=1, ADMIN_LOGIN_WINDOW_SECONDS=60)
+    def test_admin_login_shows_retry_time_before_another_puzzle(self):
+        page = self.page
+        page.goto(reverse("admin:login"))
+        for _ in range(2):
+            page.fill("#id_username", "login_countdown")
+            page.fill("#id_password", "wrong")
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                page.click("#login-form [type=submit]")
+                self._slide(page)
+        page.locator("[data-retry]").wait_for()
+        self.assertTrue(page.is_disabled("#login-form [type=submit]"))
+        page.evaluate("""() => {
+            const now = Date.now();
+            Date.now = () => now + 61000;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        self.assertTrue(page.is_enabled("#login-form [type=submit]"))
+
+    @skipUnless(settings.ADMIN_PATH, "管理后台未挂载")
+    @override_settings(ADMIN_TOTP_ENABLED=False)
+    def test_admin_binds_authenticator_from_mobile_settings(self):
+        from accounts.models import AdminTOTP
+
+        user = self.user_model.objects.create_superuser("setup_admin", password="Admin-test-123!")
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 780})
+        page.goto(reverse("admin:login"))
+        page.fill("#id_username", user.username)
+        page.fill("#id_password", "Admin-test-123!")
+        page.click("#login-form [type=submit]")
+        self._slide(page)
+        page.get_by_role("link", name="二次验证", exact=True).click()
+        page.fill("#id_password", "Admin-test-123!")
+        page.click('[value="begin"]')
+        qr = page.locator("#admin-totp img")
+        qr.wait_for()
+        self.assertTrue(qr.evaluate("img => img.complete && img.naturalWidth > 200"))
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        self.assertFalse(page.is_checked('[name="enable"]'))
+        page.evaluate("""() => {
+            const now = Date.now();
+            Date.now = () => now + 301000;
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        page.locator("[data-expired]").wait_for()
+        self.assertFalse(qr.count())
+        self.assertFalse(page.locator("#admin-totp code").count())
+        page.get_by_role("link", name="重新绑定").click()
+        page.fill("#id_password", "Admin-test-123!")
+        page.click('[value="begin"]')
+        qr.wait_for()
+        secret = page.locator("#admin-totp code").text_content()
+        page.fill("#id_code", totp_code_base32(secret)[0])
+        page.click('[value="confirm"]')
+        page.get_by_role("heading", name="已绑定验证器").wait_for()
+        self.assertFalse(page.locator("#admin-totp img").count())
+        self.assertFalse(AdminTOTP.objects.get(user=user).enabled)
+
+    @skipUnless(settings.ADMIN_PATH, "管理后台未挂载")
+    @override_settings(ADMIN_TOTP_ENABLED=True)
+    def test_admin_second_factor_on_mobile(self):
+        from accounts.admin_totp import seal_secret
+        from accounts.models import AdminTOTP
+
+        user = self.user_model.objects.create_superuser("otp_admin", password="Admin-test-123!")
+        secret = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"
+        AdminTOTP.objects.create(user=user, secret_encrypted=seal_secret(user.pk, secret), last_step=0)
+        page = self.page
+        page.set_viewport_size({"width": 360, "height": 740})
+        page.goto(reverse("admin:login"))
+        page.fill("#id_username", user.username)
+        page.fill("#id_password", "Admin-test-123!")
+        page.click("#login-form [type=submit]")
+        self._slide(page)
+        page.wait_for_url(self._absolute_url(reverse("admin:totp")))
+        self.assertTrue(page.is_visible("#id_code"))
+        self.assertFalse(page.locator("#slideCheck").count())
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+        other = self.context.new_page()
+        other.goto(reverse("admin:login"))
+        other.close()
+        page.fill("#id_code", totp_code_base32(secret)[0])
+        page.click("#totp-form input[type=submit]")
+        page.wait_for_url(self._absolute_url(reverse("admin:index")))
+
+    @skipUnless(settings.ADMIN_PATH, "管理后台未挂载")
+    @override_settings(ADMIN_TOTP_ENABLED=False)
     def test_admin_password_and_encrypted_secret_toggles(self):
         user = self.user_model.objects.create_superuser("toggle_admin", password="Admin-test-123!")
         entry = TOTPEntry.objects.create(
@@ -1857,7 +2177,12 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         self.assertEqual(page.get_attribute("#id_password", "type"), "text")
         toggle.press("Enter")
         self.assertEqual(page.get_attribute("#id_password", "type"), "password")
-        self._login_via_form(page, user.username, "Admin-test-123!")
+        page.fill("#id_username", user.username)
+        page.fill("#id_password", "Admin-test-123!")
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.click("#login-form [type=submit]")
+            self._slide(page)
+        self.assertTrue(page.url.endswith(reverse("admin:index")))
         page.goto(reverse("admin:auth_user_add"))
         page.click('[aria-controls="id_password1"]')
         self.assertEqual(page.get_attribute("#id_password2", "type"), "password")
@@ -2192,9 +2517,13 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page.fill("#id_new_password1", "weak")
         self.assertTrue(page.is_visible("#id_new_password1:invalid"))
         page.fill("#id_new_password1", "RecoveredPass87!")
+        self.assertIn("设置密码", page.inner_text('.reset-progress [aria-current="step"]'))
         page.fill("#id_new_password2", "DifferentPass87!")
         self.assertTrue(page.is_visible("#id_new_password2:invalid"))
+        page.press("#id_new_password2", "Tab")
+        self.assertIn("不一致", page.inner_text("#id_new_password2-feedback"))
         page.fill("#id_new_password2", "RecoveredPass87!")
+        self.assertFalse(page.is_visible("#id_new_password2-feedback"))
         with page.expect_navigation(wait_until="domcontentloaded") as navigation:
             page.click(".auth-submit-btn")
         self.assertEqual(navigation.value.status, 200)
@@ -2613,6 +2942,57 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         with page.expect_navigation(wait_until="domcontentloaded"):
             page.click("#importApplyBtn")
         self.assertEqual(TOTPEntry.objects.get(name="Imported").team_id, team.pk)
+
+    def test_team_code_controls_keep_current_keyword_asset_and_team(self):
+        personal = self._open_entries()
+        team = Team.objects.create(owner=personal.user, name="Operations")
+        team.memberships.create(user=personal.user, role="owner")
+        asset = TeamAsset.objects.create(team=team, name="Server")
+        entry = TOTPEntry.objects.create(
+            team=team, user=personal.user, asset=asset, name="GitHub Mail", secret_encrypted=personal.secret_encrypted,
+        )
+        EntryPreference.objects.create(user=personal.user, entry=entry, favorite=True)
+        page = self.page
+        page.set_viewport_size({"width": 1280, "height": 800})
+        page.goto(reverse("totp:list") + f"?space=team:{team.pk}")
+        with page.expect_navigation():
+            page.click(".token-category")
+        self.assertEqual(page.input_value("#asset"), str(asset.pk))
+        self.assertEqual(page.get_attribute("[data-filter-asset]", "aria-pressed"), "true")
+        with page.expect_navigation():
+            page.click(".token-category")
+        self.assertEqual(page.input_value("#asset"), "")
+        page.set_viewport_size({"width": 320, "height": 640})
+        with page.expect_navigation():
+            page.select_option("#asset", str(asset.pk))
+        # 在同一事件循环切换收藏，覆盖搜索尚未发出请求的情况。
+        with page.expect_navigation():
+            page.evaluate("""() => {
+                const q = document.getElementById('q');
+                q.value = 'Git';
+                q.dispatchEvent(new Event('input'));
+                document.getElementById('favoritesFilter').click();
+            }""")
+        self.assertEqual(page.input_value("#q"), "Git")
+        self.assertEqual(page.input_value("#asset"), str(asset.pk))
+        self.assertIn("favorites=1", page.url)
+        selected_url = page.url
+        page.click('.team-code-nav a[aria-current="page"]')
+        self.assertEqual(page.url, selected_url)
+        self.assertTrue(page.evaluate("document.activeElement.matches('.token-heading h2')"))
+        with page.expect_navigation():
+            page.fill("#q", "Mail")
+            page.select_option("#sortForm select", "name")
+        self.assertEqual(page.input_value("#q"), "Mail")
+        self.assertEqual(page.locator(".entry-name").count(), 1)
+        with page.expect_navigation():
+            page.click("#resetTeamFilters")
+        self.assertEqual(page.input_value("#space"), f"team:{team.pk}")
+        self.assertEqual(page.input_value("#q"), "")
+        self.assertEqual(page.input_value("#asset"), "")
+        self.assertNotIn("favorites=", page.url)
+        self.assertEqual(page.input_value("#sortForm select"), "name")
+        self.assertEqual(page.locator(".team-code-nav").count(), 1)
 
     def test_team_picker_assets_and_add_destination(self):
         personal = self._open_entries()
