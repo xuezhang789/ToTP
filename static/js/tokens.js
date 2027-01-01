@@ -41,7 +41,10 @@
       else displayCode(row, '');
     }
     state = keep;
-    for (const row of state.values()) row.reveal.hidden = !masked;
+    for (const row of state.values()) {
+      row.reveal.hidden = !masked;
+      row.reveal.disabled = !row.button.dataset.code;
+    }
     // 整页结果已换掉时，不让上一页的慢请求阻塞新验证码。
     if (!state.size || (request && !reused)) {
       pauseAutoRefresh();
@@ -91,7 +94,7 @@
       row.rendered = null;
     }
     if (button.dataset.code === code && (code || (!error && !button.classList.contains('is-error')))) return;
-    if (button.dataset.code) button.querySelector('i').className = 'bi bi-copy';
+    if (button.dataset.code) window.appResetCopyFeedback(button.querySelector('i'));
     button.dataset.code = code;
     button.disabled = !code;
     button.classList.toggle('is-error', !!error);
@@ -174,8 +177,8 @@
     manualRefreshBtn.setAttribute('aria-busy', String(flag));
   }
 
-  async function refreshTokens(force = false) {
-    if (request || document.hidden || !state.size) return;
+  async function refreshTokens(force = false, retryExpired = true) {
+    if (request || document.hidden || document.body.hidden || !tbody.isConnected || !state.size) return;
     const ids = [];
     for (const [id, row] of state) {
       if (force || !row.remaining) ids.push(id);
@@ -220,6 +223,10 @@
       if (!response.ok) throw new Error('refresh_failed');
       const data = await response.json();
       if (request !== controller) return;
+      if (document.body.hidden || !tbody.isConnected) {
+        clearCodes();
+        return;
+      }
       if (data.role && data.role !== tbody.dataset.role) {
         clearCodes();
         location.reload();
@@ -258,17 +265,27 @@
       }
       // 权限撤回或删除后只清空缺失项，复用列表同步，避免打断其他账号的操作。
       if (missing) tbody.dispatchEvent(new Event('entriesmissing'));
-      retryDelay = 3000;
       delete refreshStatusEl.dataset.login;
+      tick();
+      // 跨周期的响应只快速补取一次。持续超时沿用退避策略，不中断其他行的有效期。
+      if (expiredInTransit && !retryExpired) {
+        refreshStatusEl.dataset.state = 'error';
+        refreshStatusEl.disabled = false;
+        refreshStatusEl.textContent = '验证码已过期，点击重试';
+        retry(() => refreshTokens(false, false));
+        return;
+      }
+      retryDelay = 3000;
       if (refreshStatusEl.dataset.state !== 'ok') {
         refreshStatusEl.dataset.state = 'ok';
         refreshStatusEl.textContent = '自动刷新';
       }
-      tick();
       // 请求途中可能发生另一批到期或列表变动，补取尚未显示的新行。
       const rows = [...state.values()];
-      if (expiredInTransit || rows.some(row => !row.remaining && !row.button.classList.contains('is-error'))) {
-        retryTimer = setTimeout(refreshTokens, expiredInTransit ? 250 : 0);
+      if (expiredInTransit) {
+        retryTimer = setTimeout(() => refreshTokens(false, false), 250);
+      } else if (rows.some(row => !row.remaining && !row.button.classList.contains('is-error'))) {
+        retryTimer = setTimeout(refreshTokens, 0);
       } else if (!rows.some(row => row.remaining)) {
         retryTimer = setTimeout(refreshTokens, 30000);
       }
@@ -317,16 +334,21 @@
     const button = event.target.closest('.copy-btn');
     if (!button) return;
     tick();
-    if (!button.dataset.code) return;
+    const code = button.dataset.code;
+    if (!code || document.body.hidden) return;
+    const row = state.get(Number(button.closest('tr').dataset.id));
+    const isCurrent = () => button.isConnected && !document.hidden && !document.body.hidden
+      && button.dataset.code === code && row?.remaining && row.remaining() + row.offset > 0;
     const expiring = button.parentElement.classList.contains('is-expiring');
-    window.appCopyWithFeedback(button.querySelector('i'), button.dataset.code, {
+    window.appCopyWithFeedback(button.querySelector('i'), code, {
+      isCurrent,
       successHtml: '', failureHtml: '',
       clearClasses: ['bi-copy'],
       successClass: 'bi-check-lg', failureClass: 'bi-exclamation-circle',
       successAnnounce: '验证码已复制',
       toastFailure: '复制失败，请检查浏览器权限或手动输入。',
-    }).then(() => {
-      if (expiring && button.isConnected && !button.disabled) window.appToast('warning', '已复制，验证码即将过期');
+    }).then(copied => {
+      if (copied && expiring && isCurrent()) window.appToast('warning', '已复制，验证码即将过期');
     }).catch(() => {});
   });
 })();

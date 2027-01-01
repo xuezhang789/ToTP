@@ -27,7 +27,7 @@
   }
 
   function nameDelimiter(name) {
-    const explicit = name.match(/ · |[:：](?!\/)/);
+    const explicit = name.match(/\s*(?:·|[:：](?!\/))\s*(?=\S)/);
     if (explicit) return explicit;
     // Tencent Cloud 等服务名本身也有空格，先匹配完整名称。
     if (localIcons.has(serviceKey(name))) return null;

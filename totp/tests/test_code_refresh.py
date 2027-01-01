@@ -1,0 +1,145 @@
+from django.test import override_settings
+from django.urls import reverse
+
+from totp.models import TOTPEntry
+from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+from totp.utils import encrypt_str
+
+
+class CodeRefreshTests(BrowserLiveServerTestCase):
+    def open_list(self, *names):
+        user = self.user_model.objects.create_user(username="refresh_demo", password="StrongPass123!")
+        entries = [
+            TOTPEntry.objects.create(user=user, name=name, secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXP"))
+            for name in names
+        ]
+        self.page.route("**/api/tokens/**", lambda route: route.fulfill(json={
+            "remaining_ms": 29000, "items": [{"id": e.pk, "code": "123456"} for e in entries],
+        }))
+        self._login_via_form(self.page, user.username, "StrongPass123!")
+        self.page.wait_for_selector(".copy-btn:enabled")
+        return entries
+
+    def defer_copy(self):
+        self.page.evaluate("""() => {
+            window.feedback = [];
+            window.appAnnounce = text => feedback.push(text);
+            window.appToast = (type, text) => feedback.push(text);
+            navigator.clipboard.writeText = () => new Promise(resolve => { window.finishCopy = resolve; });
+        }""")
+
+    def test_entry_delimiters_preserve_original_text_and_full_service_name(self):
+        cases = [
+            ("GitHub·工作", "GitHub", "工作", ".bi-github"),
+            ("Open AI　·  私人", "Open AI", "私人", 'use[href$="#openai"]'),
+            ("Google ： 工作", "Google", "工作", ".bi-google"),
+        ]
+        self.open_list(*(name for name, *_ in cases))
+        for name, provider, account, icon in cases:
+            with self.subTest(name=name):
+                label = self.page.locator(f'.entry-name[title="{name}"]')
+                self.assertEqual(label.text_content(), name)
+                self.assertEqual(label.locator("b").all_text_contents(), [provider])
+                self.assertEqual(label.inner_text(), f"{provider}\n{account}")
+                self.assertEqual(self.page.locator(".token-identity").filter(has=label).locator(icon).count(), 1)
+
+    def test_old_copy_completion_does_not_mark_the_next_code_as_copied(self):
+        entry, = self.open_list("Mail")
+        page = self.page
+        self.defer_copy()
+        page.click(".copy-btn")
+        page.route("**/api/tokens/**", lambda route: route.fulfill(json={
+            "remaining_ms": 25000, "items": [{"id": entry.pk, "code": "01234567"}],
+        }))
+        page.evaluate("document.querySelector('#tbody').dispatchEvent(new Event('refreshcodes'))")
+        page.wait_for_selector('.copy-btn[data-code="01234567"]')
+        page.evaluate("finishCopy()")
+        self.assertEqual(page.locator(".copy-btn .bi-check-lg").count(), 0)
+        self.assertEqual(page.evaluate("feedback"), [])
+
+    def test_hidden_session_waits_for_verification_and_recovers_from_denied_copy(self):
+        self.open_list("Mail")
+        page = self.page
+        page.evaluate("""() => {
+            document.body.hidden = true;
+            const tbody = document.querySelector('#tbody');
+            tbody.dispatchEvent(new Event('accesslost'));
+            tbody.dispatchEvent(new Event('refreshcodes'));
+        }""")
+        self.assertEqual(page.get_attribute("#manualRefreshBtn", "aria-busy"), "false")
+        self.assertEqual(page.get_attribute(".copy-btn", "data-code"), "")
+        page.evaluate("document.body.hidden = false; document.dispatchEvent(new Event('sessionverified'))")
+        page.wait_for_selector(".copy-btn:enabled")
+        page.evaluate("""() => {
+            const write = navigator.clipboard.writeText;
+            navigator.clipboard.writeText = () => {
+                navigator.clipboard.writeText = write;
+                return Promise.reject(new Error('denied'));
+            };
+        }""")
+        page.click(".copy-btn")
+        page.wait_for_selector(".copy-btn .bi-exclamation-circle", state="attached")
+        page.click(".copy-btn")
+        page.wait_for_selector(".copy-btn .bi-check-lg", state="attached")
+        self.assertEqual(page.evaluate("window.__copiedTexts"), ["123456"])
+
+    def test_repeated_expiry_in_transit_backs_off_without_losing_other_codes(self):
+        first, other = self.open_list("Slow", "Other")
+        calls = []
+
+        def respond(route):
+            calls.append(route.request.url)
+            if len(calls) > 2:
+                route.fulfill(json={"remaining_ms": 15000, "items": [{"id": first.pk, "code": "654321"}]})
+                return
+            route.fulfill(json={"remaining_ms": 0.001, "items": [
+                {"id": first.pk, "period": 15, "remaining": 1, "code": "123456"},
+                {"id": other.pk, "period": 60, "remaining": 45, "code": "01234567"},
+            ]})
+
+        page = self.page
+        page.route("**/api/tokens/**", respond)
+        page.evaluate("document.querySelector('#tbody').dispatchEvent(new Event('refreshcodes'))")
+        page.wait_for_selector('#refreshStatus[data-state="error"]:enabled', timeout=2500)
+        self.assertEqual(len(calls), 2)
+        self.assertIn(f"ids={first.pk}&", calls[1])
+        self.assertEqual(page.locator(".copy-btn:enabled").get_attribute("data-code"), "01234567")
+        self.assertEqual(page.locator(".copy-btn:disabled").get_attribute("data-code"), "")
+        page.click("#refreshStatus")
+        page.wait_for_selector('.copy-btn[data-code="654321"]')
+        self.assertEqual(page.locator(".copy-btn:enabled").count(), 2)
+        self.assertEqual(page.get_attribute("#refreshStatus", "data-state"), "ok")
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_quick_tool_reconnects_only_while_active_and_ignores_old_feedback(self):
+        page = self.page
+        calls = []
+
+        def respond(route):
+            calls.append(route.request.method)
+            route.fulfill(json={"ok": True, "digits": 6, "period": 30, "timestamp": 1700000000,
+                                "code": "123456", "remaining_ms": 25000})
+
+        page.route("**" + reverse("totp:external_totp"), respond)
+        page.goto(reverse("totp:external_totp_tool"))
+        page.fill("#secret-input", "JBSWY3DPEHPK3PXP")
+        page.click("#refresh-btn")
+        page.wait_for_selector("#copy-btn:enabled")
+        self.defer_copy()
+        page.click("#copy-btn")
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        self.assertTrue(page.is_disabled("#copy-btn"))
+        self.assertEqual(page.text_content("#otp-code"), "••••••")
+        page.evaluate("finishCopy()")
+        self.assertEqual(page.evaluate("feedback"), [])
+        page.evaluate("document.body.hidden = true; window.dispatchEvent(new Event('online'))")
+        self.assertEqual(page.get_attribute("#result-card", "aria-busy"), "false")
+        page.evaluate("document.body.hidden = false; document.dispatchEvent(new Event('sessionverified'))")
+        page.wait_for_selector("#copy-btn:enabled")
+        self.assertEqual(calls, ["POST", "POST"])
+        page.evaluate("window.dispatchEvent(new Event('offline'))")
+        page.click("#totp-form button[type=reset]")
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        self.assertEqual(page.get_attribute("#result-card", "aria-busy"), "false")
+        self.assertTrue(page.is_disabled("#copy-btn"))
+        self.assertEqual(calls, ["POST", "POST"])

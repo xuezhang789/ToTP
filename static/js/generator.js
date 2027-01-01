@@ -9,7 +9,7 @@
   const status = document.getElementById('quickStatus');
   const generatedAtEl = document.getElementById('generated-at');
   const copyBtn = document.getElementById('copy-btn');
-  const copyIcon = copyBtn.querySelector('.quick-copy').cloneNode(true);
+  const copyIcon = copyBtn.querySelector('.quick-copy');
   const refreshBtn = document.getElementById('refresh-btn');
   let pending = null;
   let active = false;
@@ -34,7 +34,7 @@
 
   function displayCode(code) {
     // 新一轮验证码不能继承上一次复制的成功提示。
-    copyBtn.querySelector('.quick-copy').replaceWith(copyIcon.cloneNode(true));
+    window.appResetCopyFeedback(copyIcon);
     const split = Math.ceil(code.length / 2);
     codeEl.firstElementChild.textContent = code.slice(0, split);
     codeEl.lastElementChild.textContent = code.slice(split);
@@ -81,10 +81,21 @@
     form.elements.digits.value = defaultDigits;
     reset();
   });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancel();
-    else if (active) refreshCode();
-  });
+  function resume() {
+    if (active && copyBtn.disabled) refreshCode();
+  }
+  document.addEventListener('visibilitychange', () => document.hidden ? cancel() : resume());
+  document.addEventListener('sessionverified', resume);
+  // 只恢复之前已成功生成的会话。编辑、清空或离开页面都会撤销自动刷新。
+  function offline() {
+    if (!active && !pending) return;
+    if (!active) return showError('网络已断开，请联网后重新生成。');
+    cancel();
+    showStatus('网络已断开', 'warning');
+    generatedAtEl.textContent = '联网后自动刷新';
+  }
+  window.addEventListener('offline', offline);
+  window.addEventListener('online', resume);
   window.addEventListener('pagehide', () => {
     reset();
     secretInput.value = secretInput.defaultValue = '';
@@ -102,7 +113,12 @@
   }
 
   async function refreshCode({ submitted = false, retry = true } = {}) {
-    if (pending || document.hidden) return;
+    if (pending || document.hidden || document.body.hidden || !form.isConnected) return;
+    if (!navigator.onLine) {
+      if (active) offline();
+      else showError('网络已断开，请联网后重新生成。');
+      return;
+    }
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10000);
     pending = controller;
@@ -123,6 +139,7 @@
       });
       const data = await response.json();
       if (controller !== pending) return;
+      if (document.body.hidden || !form.isConnected) return cancel();
       if (!response.ok || !data.ok) {
         showError(data.message || '请求失败，请重试。', response.status === 400);
         return;
@@ -155,7 +172,9 @@
         resultCard.scrollIntoView({ block: 'nearest' });
       }
     } catch {
-      if (controller === pending) showError('无法获取验证码，请检查网络后重试。');
+      if (controller !== pending) return;
+      if (!navigator.onLine) offline();
+      else showError('无法获取验证码，请检查网络后重试。');
     } finally {
       clearTimeout(timeout);
       if (pending === controller) {
@@ -177,8 +196,9 @@
   });
 
   function copyCode() {
-    if (!timer.sync()) return;
-    window.appCopyWithFeedback(copyBtn.querySelector('.quick-copy'), codeEl.textContent, {
+    if (document.hidden || document.body.hidden || !timer.sync()) return;
+    window.appCopyWithFeedback(copyIcon, codeEl.textContent, {
+      isCurrent: () => !document.hidden && !document.body.hidden && timer.sync(),
       successHtml: '<i class="bi bi-check-lg"></i>已复制',
       failureHtml: '<i class="bi bi-exclamation-circle"></i>复制失败',
       successClass: 'text-success',
