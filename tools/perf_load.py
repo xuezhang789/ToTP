@@ -47,11 +47,12 @@ PATHS = {
     "profile": "/auth/profile/",
     "devices": "/auth/devices/",
 }
-# 每个并发客户端执行相同数量的请求，错开顺序。混合负载包含 25% 写操作。
+# 每个并发客户端执行相同数量的请求，错开顺序。两种混合负载分别有 25% 和 50% 写操作。
 SCENARIOS = {
     "refresh": ["tokens", "team_tokens"],
     "browse": ["personal", "teams", "team", "trash"],
     "mixed": ["tokens", "save", "team_tokens", "personal", "tokens", "team", "save", "team_tokens"],
+    "mixed_half": ["tokens", "save", "personal", "save", "team_tokens", "save", "team", "save"],
     "write": ["save"],
     "guarded": ["save"],
 }
@@ -268,12 +269,17 @@ def latency(rows):
 
 
 def mixed_breakdown(rows):
+    writes = [row for row in rows if row[3] == "save"]
     return dict(
         read=latency([row for row in rows if row[3] != "save"]),
-        write=latency([row for row in rows if row[3] == "save"]),
+        write=dict(
+            **latency(writes),
+            over_50ms=sum(end - start > 0.050 for start, end, _, _ in writes),
+            over_100ms=sum(end - start > 0.100 for start, end, _, _ in writes),
+        ),
         by_scene={
             key: latency([row for row in rows if row[3] == key])
-            for key in sorted(set(SCENARIOS["mixed"]))
+            for key in sorted({row[3] for row in rows})
         },
     )
 
@@ -288,7 +294,7 @@ def report(label, rows, **extra):
         rps=round((len(rows) - stats["errors"].total()) / seconds, 2),
         **extra,
     )
-    if label == "mixed":
+    if label in ("mixed", "mixed_half"):
         result.update(mixed_breakdown(rows))
     print(json.dumps(result), flush=True)
     return bool(stats["errors"])
@@ -370,10 +376,12 @@ def download(root):
     return write != "ok"
 
 
-def initialize(root, start, origin, wal, age):
+def initialize(root, start, origin, wal, age, switch_ms):
     global barrier, epoch
     barrier = start
     epoch = origin
+    if switch_ms:
+        sys.setswitchinterval(switch_ms / 1000)
     setup(root, wal, age)
 
 
@@ -487,7 +495,8 @@ def parallel(root, concurrency, args, db_info):
     procs = args.processes
     count = concurrency // procs
     failed = False
-    with ctx.Pool(procs, initialize, (root, start, origin, args.wal, args.connections)) as pool:
+    initargs = (root, start, origin, args.wal, args.connections, args.switch_ms)
+    with ctx.Pool(procs, initialize, initargs) as pool:
         for label in args.scenarios:
             rate = args.mixed_rps if label == "mixed" else None
             jobs = [
@@ -496,6 +505,8 @@ def parallel(root, concurrency, args, db_info):
             ]
             results = [item for batch in pool.map(worker, jobs, chunksize=1) for item in batch]
             extra = {}
+            if args.switch_ms:
+                extra["switch_ms"] = args.switch_ms
             if args.locks:
                 samples = [s for _, timings, _ in results for s in timings]
                 extra["locks"] = {
@@ -529,15 +540,26 @@ def parallel(root, concurrency, args, db_info):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("seed", type=Path)
-    parser.add_argument("version", choices=["5131423", "26a130f", "bed6ec0", "3850c8c", "work"])
+    parser.add_argument(
+        "version", choices=["5131423", "26a130f", "bed6ec0", "3850c8c", "f15bee6", "work"]
+    )
     parser.add_argument(
         "--clients", type=int, choices=[4, 8, 16, 32, 64], nargs="*", default=[8, 32]
     )
     parser.add_argument("--repeat", type=int, default=7)
     parser.add_argument("--processes", type=int, choices=(1, 2, 4, 8), default=4)
-    parser.add_argument("--rounds", type=int, choices=[8, 16, 32, 64], default=8)
+    parser.add_argument("--rounds", type=int, choices=[8, 16, 32, 64, 128, 256], default=8)
     parser.add_argument(
-        "--mixed-rps", type=int, metavar="RPS",
+        "--switch-ms",
+        type=int,
+        choices=range(6),
+        default=0,
+        help="只调整压测子进程的 Python 线程切换间隔（毫秒），默认沿用解释器设置。",
+    )
+    parser.add_argument(
+        "--mixed-rps",
+        type=int,
+        metavar="RPS",
         help="仅为 mixed 设置每秒总到达数，顶层延迟包含排队，另列 queue 和 service。默认响应后立即发下一请求。",
     )
     parser.add_argument(

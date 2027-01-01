@@ -287,6 +287,7 @@ python manage.py runserver
 | `DJANGO_HSTS_SECONDS` | HSTS 秒数 | 生产默认 31536000 |
 | `DJANGO_PRODUCTION_DB_PATH` | 生产 SQLite 文件路径 | 生产模板为 `var/production/db.sqlite3` |
 | `DJANGO_SQLITE_CONN_MAX_AGE` | 同一 WSGI 工作线程复用 SQLite 连接的最长秒数，0 表示请求结束时关闭 | 生产 60，开发 0 |
+| `DJANGO_WSGI_SWITCH_MS` | WSGI 进程的 Python 线程切换间隔，0 保持解释器原设置，1～5 为毫秒数。仅供专用多线程进程按[实测取舍](docs/sqlite-mixed-writes.md)调整 | 0 |
 | `DJANGO_PRODUCTION_STATIC_ROOT` | 生产静态文件目录 | 生产模板为 `var/static` |
 | `DJANGO_TRUST_X_FORWARDED_PROTO` | 是否信任代理提供的 HTTPS 标记 | `False` |
 | `DJANGO_TRUST_X_FORWARDED_FOR` | 是否信任 `X-Forwarded-For` | `False` |
