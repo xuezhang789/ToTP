@@ -390,21 +390,6 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .token-table .is-open { background: var(--app-surface-alt); }
 .token-table:not(:has(+ #entryListPagination)) tr[data-id]:last-child { border-radius: 0 0 var(--app-radius-xl) var(--app-radius-xl); }
 
-.token-initial.bi::before { font-size: 1.18em; }
-/* 服务色只用于图标，验证码和操作继续用当前空间的主题色。 */
-.token-panel .token-initial:is(.bi, :has(svg)) {
-  color: var(--service-ink, var(--app-primary-dark));
-  background: color-mix(in srgb, currentColor 9%, var(--app-surface));
-}
-.token-initial:is(.bi-github, .bi-apple, .bi-steam, :has(use[href$="#okx"])) { --service-ink: var(--app-text-color); }
-.token-initial:is(.bi-amazon, :has(use:is([href$="#amazonwebservices"], [href$="#binance"]))) { --service-ink: var(--app-warning); }
-.token-initial:is(.bi-gitlab, :has(use:is([href$="#alibabacloud"], [href$="#claude"], [href$="#cloudflare"]))) {
-  --service-ink: color-mix(in srgb, #ff6117 82%, var(--app-text-color));
-}
-.token-initial:is(.bi-slack, .bi-discord, .bi-instagram, .bi-stripe) {
-  --service-ink: color-mix(in srgb, #9950df 72%, var(--app-text-color));
-}
-.token-initial:has(use:is([href$="#wechat"], [href$="#openai"])) { --service-ink: var(--app-success); }
 .token-identity small,
 .home-event small {
   display: block;

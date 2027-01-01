@@ -217,6 +217,18 @@ select.space-select { text-overflow: ellipsis; }
   font-weight: 650;
   border-radius: var(--app-radius-lg);
 }
+/* 验证码列表与回收站共用服务配色，未匹配时沿用所在空间的首字符样式。 */
+.token-initial.bi::before { font-size: 1.18em; }
+.token-initial[data-service-tone] {
+  color: var(--service-ink, var(--app-primary-dark));
+  background: color-mix(in srgb, currentColor 9%, var(--app-surface));
+}
+.token-initial[data-service-tone="neutral"] { --service-ink: var(--app-text-color); }
+.token-initial[data-service-tone="gold"] { --service-ink: var(--app-warning); }
+.token-initial[data-service-tone="green"] { --service-ink: var(--app-success); }
+.token-initial[data-service-tone="red"] { --service-ink: var(--app-danger); }
+.token-initial[data-service-tone="orange"] { --service-ink: color-mix(in srgb, #ff6117 82%, var(--app-text-color)); }
+.token-initial[data-service-tone="purple"] { --service-ink: color-mix(in srgb, #9950df 72%, var(--app-text-color)); }
 
 #entryListPagination { padding: .75rem .25rem; border-top: 1px solid var(--app-border-color); }
 #entryListPagination .page-link { display: grid; place-items: center; min-height: 44px; min-width: 44px; }
