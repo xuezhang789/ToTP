@@ -17,4 +17,7 @@
     {% include 'accounts/_password_toggle.html' with multiple=True only %}
 </template>
 <script src="{% static 'js/password_toggle.js' %}"></script>
+{% if opts %}
+<script src="{% static 'js/admin-routes.js' %}" data-app="{{ opts.app_label }}" data-model="{{ opts.model_name }}"></script>
+{% endif %}
 {% endblock %}

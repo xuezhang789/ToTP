@@ -22,6 +22,7 @@ from accounts.backends import find_login_user
 from accounts.models import AdminTOTP, AuthAudit
 
 from .admin_totp_setup import setup_totp
+from .admin_urls import compact_admin_urls
 from .utils import client_ip
 
 PENDING_TTL = 180
@@ -197,10 +198,10 @@ class ProtectedAdminSite(AdminSite):
 
     def get_urls(self):
         return [
-            path("security/totp/", self.admin_view(setup_totp), {"site": self}, name="totp_setup"),
-            path("login/captcha/", captcha.challenge, {"admin_only": True}, name="captcha"),
-            path("login/totp/", verify_totp, name="totp"),
-            *super().get_urls(),
+            path("setup/", self.admin_view(setup_totp), {"site": self}, name="totp_setup"),
+            path("captcha/", captcha.challenge, {"admin_only": True}, name="captcha"),
+            path("verify/", verify_totp, name="totp"),
+            *compact_admin_urls(super().get_urls()),
         ]
 
     def login(self, request, extra_context=None):

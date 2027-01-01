@@ -4,11 +4,12 @@ from unittest import skipUnless
 from unittest.mock import patch
 
 from django.conf import settings
+from django.contrib import admin
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import Client, TestCase, override_settings
-from django.urls import reverse
+from django.urls import Resolver404, resolve, reverse
 from django.utils import timezone
 
 from accounts.admin_totp import consume_code, seal_secret
@@ -64,11 +65,45 @@ class AdminLoginTests(AdminLoginBase):
         self.assertEqual(self.login, self.index + "login/")
         for path in ("/admin", "/admin/", "/admin/login/"):
             self.assertEqual(self.client.get(path).status_code, 404)
-        for path in ("/robots.txt", "/sitemap.xml", "/auth/login/"):
+        for path in ("/robots.txt", "/sitemap.xml", reverse("accounts:login")):
             self.assertNotContains(self.client.get(path), self.index)
         self.assertContains(self.client.get(self.login), 'data-captcha="admin_login"')
         for path in (self.login, reverse("admin:captcha")):
             self.assertEqual(Client(enforce_csrf_checks=True).post(path).status_code, 403)
+
+    def test_named_routes_are_short_and_round_trip(self):
+        sample = {"app_label": "auth", "content_type_id": 1, "object_id": "12", "id": "12"}
+        for route in admin.site.get_urls():
+            if not route.name:
+                continue
+            name = f"admin:{route.name}"
+            with self.subTest(name=name):
+                kwargs = {key: sample[key] for key in route.pattern.regex.groupindex}
+                url = reverse(name, kwargs=kwargs)
+                self.assertTrue(url.startswith(self.index))
+                self.assertLessEqual(len(url.strip("/").split("/")), 2)
+                match = resolve(url)
+                self.assertEqual(match.view_name, name)
+                self.assertEqual(match.captured_kwargs, kwargs)
+
+    def test_model_navigation_related_fields_and_legacy_paths(self):
+        self.assertRedirects(self.submit(), self.index)
+        user_url = reverse("admin:auth_user_change", args=[self.user.pk])
+        password_url = reverse("admin:auth_user_password_change", args=[self.user.pk])
+        response = self.client.get(user_url)
+        self.assertContains(response, f'href="{password_url}"')
+        self.assertNotContains(response, "../password/")
+        self.assertContains(response, reverse("admin:auth_user_history", args=[self.user.pk]))
+        self.assertContains(self.client.get(password_url), user_url)
+        form = self.client.get(reverse("admin:totp_team_add"))
+        self.assertContains(form, reverse("admin:autocomplete"))
+        self.assertContains(form, reverse("admin:auth_user_change", args=["__fk__"]))
+        for old in ("auth/user/", "auth/user/1/change/", "security/totp/", "login/captcha/", "login/totp/"):
+            with self.subTest(path=old):
+                with self.assertRaises(Resolver404):
+                    resolve(self.index + old)
+                self.assertEqual(Client().get(self.index + old).status_code, 404)
+                self.assertEqual(self.client.get(self.index + old).status_code, 404)
 
     def test_ticket_is_required_scoped_and_single_use(self):
         public = self.ticket("login")
