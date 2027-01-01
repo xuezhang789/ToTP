@@ -163,6 +163,14 @@ TEMPLATES = [
 # WSGI 服务器加载 Django 应用的入口。
 WSGI_APPLICATION = "project.wsgi.application"
 
+# 仅在 WSGI 入口启用。0 表示不改变进程原有的 Python 线程调度设置。
+try:
+    WSGI_SWITCH_MS = int(_env.get("DJANGO_WSGI_SWITCH_MS", "0"))
+    if not 0 <= WSGI_SWITCH_MS <= 5:
+        raise ValueError
+except ValueError as exc:
+    raise ImproperlyConfigured("DJANGO_WSGI_SWITCH_MS 应为 0 至 5 的整数，单位为毫秒") from exc
+
 # 先精确匹配用户名。没有同名用户时，再按不区分大小写的邮箱查找账号。
 AUTHENTICATION_BACKENDS = [
     "accounts.backends.UsernameOrEmailBackend",

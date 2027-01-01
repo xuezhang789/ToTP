@@ -16,6 +16,9 @@ DJANGO_SECRET_KEY=
 DJANGO_PRODUCTION_DB_PATH=var/production/db.sqlite3
 # WSGI 工作线程复用 SQLite 连接的最长秒数。设为 0 可关闭，切换日志模式前需停止进程。
 DJANGO_SQLITE_CONN_MAX_AGE=60
+# 可选，0 保持解释器原设置。多线程 WSGI 可实测 1 至 5 毫秒，影响整个进程。
+# 缩短间隔可能降低写入尾延迟，也可能降低吞吐量。仅在专用进程完成对照压测后调整。
+DJANGO_WSGI_SWITCH_MS=0
 # 公开目录仅存放 collectstatic 生成的资源，不能包含数据库、配置或备份。
 DJANGO_PRODUCTION_STATIC_ROOT=var/static
 

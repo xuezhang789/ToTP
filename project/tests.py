@@ -94,6 +94,26 @@ class EnvironmentTests(SimpleTestCase):
             with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_SQLITE_CONN_MAX_AGE"):
                 self.config(DJANGO_SQLITE_CONN_MAX_AGE=invalid)
 
+    def test_wsgi_switch_interval_is_opt_in_and_measured_in_milliseconds(self):
+        self.assertEqual(self.config()["WSGI_SWITCH_MS"], 0)
+        for ms in (0, 1, 5):
+            with (
+                self.subTest(ms=ms),
+                patch("sys.setswitchinterval") as switch,
+                patch("django.core.wsgi.get_wsgi_application"),
+            ):
+                config = self.config(DJANGO_WSGI_SWITCH_MS=str(ms))
+                switch.assert_not_called()
+                with self.settings(WSGI_SWITCH_MS=config["WSGI_SWITCH_MS"]):
+                    runpy.run_path(str(ROOT / "project/wsgi.py"))
+                if ms:
+                    switch.assert_called_once_with(ms / 1000)
+                else:
+                    switch.assert_not_called()
+        for invalid in ("-1", "6", "1.5", "NaN"):
+            with self.assertRaisesMessage(ImproperlyConfigured, "DJANGO_WSGI_SWITCH_MS"):
+                self.config(DJANGO_WSGI_SWITCH_MS=invalid)
+
     def test_admin_path_and_limits(self):
         self.assertFalse(self.config()["ADMIN_TOTP_ENABLED"])
         self.assertTrue(self.config(ADMIN_TOTP_ENABLED="1")["ADMIN_TOTP_ENABLED"])
