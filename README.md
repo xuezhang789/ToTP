@@ -100,6 +100,7 @@ graph TD
 ```text
 ToTP/
   accounts/              # 账号系统（登录/注册/二次确认等）
+  deploy/examples/       # 通用、开发和生产配置示例
   project/               # Django 项目配置（settings/urls/wsgi 等）
   static/                # 开发态静态资源（JS/CSS）
   var/production/        # 生产 SQLite 数据库（私有）
@@ -121,8 +122,8 @@ source .venv/bin/activate
 pip install -r requirements.txt
 # 首次安装时创建本地配置，已有文件不会被覆盖。
 umask 077
-cp -n .env.example .env
-cp -n .env.development.example .env.development
+cp -n deploy/examples/common.example .env
+cp -n deploy/examples/development.example .env.development
 python manage.py migrate
 python manage.py runserver
 ```
@@ -201,11 +202,11 @@ python manage.py runserver
 
 | 本地文件 | 对应模板 | 用途 |
 | --- | --- | --- |
-| `.env` | [.env.example](.env.example) | 选择环境，设置限流、导入导出和上传上限等通用参数 |
-| `.env.development` | [.env.development.example](.env.development.example) | 本地调试、开发密钥、HTTP 和可选的 Chromium 路径 |
-| `.env.production` | [.env.production.example](.env.production.example) | 正式域名、独立密钥、HTTPS、缓存和安全策略 |
+| `.env` | [common.example](deploy/examples/common.example) | 选择环境，设置限流、导入导出和上传上限等通用参数 |
+| `.env.development` | [development.example](deploy/examples/development.example) | 本地调试、开发密钥、HTTP 和可选的 Chromium 路径 |
+| `.env.production` | [production.example](deploy/examples/production.example) | 正式域名、独立密钥、HTTPS、缓存和安全策略 |
 
-- 在 `.env` 中设置 `DJANGO_ENV=development` 或 `DJANGO_ENV=production`。一次只读取所选环境的文件，不会自动加载示例模板。
+- 在 `.env` 中设置 `DJANGO_ENV=development` 或 `DJANGO_ENV=production`。一次只读取所选环境的文件，不会自动加载示例模板。请将真实凭据写入项目根目录的私有配置或系统环境变量，保持 `deploy/examples/` 中的模板不含真实凭据。
 - 同名变量按系统环境、所选环境文件、通用文件、代码默认值的顺序取值。空字符串也会覆盖下层配置。密钥含空格或 `#` 时可用单引号包裹，`${...}` 不做变量替换。
 - 未指定环境时默认使用开发配置。兼容原有部署，若进程只设置了 `DJANGO_DEBUG=0` 而未设置 `DJANGO_ENV`，会选用生产环境。正式部署建议明确指定 `DJANGO_ENV=production`。
 - 实际配置文件已加入 Git 忽略规则。敏感信息仅放在所选环境的私有文件或系统环境中。开发默认使用根目录的 `db.sqlite3`。新生产模板将数据库和静态文件分别放到 `var/production/` 和 `var/static/`。旧部署未设置这两个路径时仍沿用 `db.sqlite3` 和 `staticfiles/`，升级前请核对实际路径。
@@ -300,7 +301,7 @@ python -m pip check
 仅首次部署时创建私有配置。已有实例应沿用原配置、数据库路径和密钥，先备份再升级。
 
 ```bash
-(umask 077 && cp -n .env.production.example .env.production)
+(umask 077 && cp -n deploy/examples/production.example .env.production)
 chmod 600 .env.production
 mkdir -p var
 mkdir -m 700 -p var/production

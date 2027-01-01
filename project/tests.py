@@ -12,6 +12,7 @@ from .environment import read_environment
 from .utils import client_ip
 
 ROOT = Path(__file__).resolve().parent.parent
+EXAMPLES = ROOT / "deploy" / "examples"
 
 
 class ProxyTests(SimpleTestCase):
@@ -99,11 +100,20 @@ class EnvironmentTests(SimpleTestCase):
         self.assertEqual(settings["IMPORT_MAX_ENTRIES"], 42)
         self.assertEqual(settings["TOTP_DATA_KEYS"], ["a # b=${HOME}", "old1", "old2"])
 
+    def test_development_templates_load_from_private_copies(self):
+        self.write(".env", (EXAMPLES / "common.example").read_text(encoding="utf-8"))
+        self.write(".env.development", (EXAMPLES / "development.example").read_text(encoding="utf-8"))
+        settings = self.config()
+        self.assertEqual(settings["DJANGO_ENV"], "development")
+        self.assertTrue(settings["DEBUG"])
+        self.assertIn("testserver", settings["ALLOWED_HOSTS"])
+        self.assertEqual(len(settings["TOTP_DATA_KEYS"]), 0)
+
     def test_production_template_requires_credentials_and_disables_debug(self):
         self.write(".env", "DJANGO_ENV=production\n")
         self.write(".env.development", "DJANGO_SECRET_KEY=local\nTOTP_DATA_KEY=local\n")
         self.write(
-            ".env.production", (ROOT / ".env.production.example").read_text(encoding="utf-8")
+            ".env.production", (EXAMPLES / "production.example").read_text(encoding="utf-8")
         )
         env = {}
         for name, value in (

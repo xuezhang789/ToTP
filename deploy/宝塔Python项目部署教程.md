@@ -88,8 +88,8 @@ test -s .env && test -s .env.production || exit 1
 chown root:www .
 chown -R root:www accounts project static templates totp deploy
 chmod -R u=rwX,g=rX,o= accounts project static templates totp deploy
-chown root:www manage.py README.md requirements.txt .env*.example
-chmod 0640 manage.py README.md requirements.txt .env*.example
+chown root:www manage.py README.md requirements.txt
+chmod 0640 manage.py README.md requirements.txt
 chmod 0600 .env .env.production
 chown www:www .env .env.production
 # 宝塔的 Nginx 工作进程与应用均使用 www。
@@ -596,7 +596,7 @@ test -z "$(sqlite3 "$B/db.sqlite3" 'PRAGMA foreign_key_check;')"
 install -m 0600 .env.production "$B/env.production"
 # 仅备份应用文件。配置、数据库分开保存，虚拟环境与静态产物可以重建。
 install -m 0600 .env "$B/env.common"
-tar -czf "$B/source.tar.gz" accounts project static templates totp deploy manage.py README.md requirements.txt .env.example .env.production.example
+tar -czf "$B/source.tar.gz" accounts project static templates totp deploy manage.py README.md requirements.txt
 tar -tzf "$B/source.tar.gz" >/dev/null
 runuser -u www -- "$TOTP_PYTHON" -m pip --no-cache-dir freeze > "$B/installed.txt"
 (cd "$B" && sha256sum db.sqlite3 env.production env.common source.tar.gz installed.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
