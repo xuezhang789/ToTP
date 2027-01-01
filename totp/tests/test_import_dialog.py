@@ -34,7 +34,10 @@ class ImportDialogTests(BrowserLiveServerTestCase):
 
         page.click('a[href*="modal=import"]')
         page.wait_for_selector("#importModal.show")
-        page.check("#importModeFile", force=True)
+        # Bootstrap 隐藏原生单选框，按用户实际操作点击对应标签。
+        page.click('label[for="importModeFile"]')
+        self.assertTrue(page.is_checked("#importModeFile"))
+        page.wait_for_selector("#importFilePanel")
         page.set_input_files("#importFileInput", {**backup, "name": "archive.txt", "mimeType": "text/plain"})
         page.click("#importPreviewBtn")
         page.wait_for_selector("#backupPassword:focus")
