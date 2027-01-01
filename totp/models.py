@@ -170,6 +170,8 @@ class TeamAudit(models.Model):
         TEAM_RENAMED = "team_renamed", "修改团队名称"
         ASSET_CREATED = "asset_created", "创建资产"
         ASSET_UPDATED = "asset_updated", "更新资产"
+        ASSET_ACCESS = "asset_access", "调整资产权限"
+        DETAILS_UPDATED = "details_updated", "编辑账号资料"
         ASSET_DELETED = "asset_deleted", "删除资产"
         ASSET_CHANGED = "asset_changed", "调整密钥归属"
         LINK_CREATED = "one_time_link_created", "创建分享链接"
@@ -254,7 +256,33 @@ class Group(models.Model):
         return self.name
 
 
+class TeamAssetQuerySet(models.QuerySet):
+    def visible_to(self, user):
+        memberships = TeamMembership.objects.filter(user=user, team__dissolved_at=None)
+        managers = memberships.filter(role__in=TeamMembership.Role.manager_roles())
+        # 用成员关系而非用户标识授权。成员离开团队时级联清理，重新加入不继承。
+        grants = memberships.filter(team_id=models.OuterRef("team_id"))
+        assigned = (
+            models.Exists(grants.filter(viewable_assets=models.OuterRef("pk")))
+            | models.Exists(grants.filter(editable_assets=models.OuterRef("pk")))
+        )
+        return self.filter(
+            Q(team_id__in=managers.values("team_id"))
+            | Q(access=TeamAsset.Access.ALL, team_id__in=memberships.values("team_id"))
+            | (Q(access=TeamAsset.Access.SELECTED) & assigned)
+        )
+
+
 class TeamAsset(models.Model):
+    class Access(models.TextChoices):
+        ALL = "all", "全员可用"
+        SELECTED = "selected", "指定成员可用"
+        MANAGERS = "managers", "仅拥有者和管理员"
+
+    objects = TeamAssetQuerySet.as_manager()
+    access = models.CharField(max_length=10, choices=Access.choices, default=Access.ALL)
+    viewers = models.ManyToManyField(TeamMembership, related_name="viewable_assets", blank=True)
+    editors = models.ManyToManyField(TeamMembership, related_name="editable_assets", blank=True)
     team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="assets")
     name = models.CharField(max_length=80)
     description = models.TextField(blank=True)
@@ -274,6 +302,17 @@ class TeamAsset(models.Model):
     def __str__(self):
         return f"{self.team}: {self.name}"
 
+    def can_edit_details(self, membership):
+        return membership.team_id == self.team_id and (
+            membership.can_manage_entries
+            or (self.access != self.Access.MANAGERS and self.editors.filter(pk=membership.pk).exists())
+        )
+
+
+def _asset_scope(user):
+    visible = TeamAsset.objects.visible_to(user).filter(team_id=models.OuterRef("team_id"), pk=models.OuterRef("asset_id"))
+    return Q(asset__isnull=True) | Q(models.Exists(visible))
+
 
 class ActiveTOTPEntryManager(models.Manager):
     """仅返回未被删除（不在回收站）的密钥对象。"""
@@ -287,14 +326,14 @@ class ActiveTOTPEntryManager(models.Manager):
         shared_ids = self.model.shared_teams.through.objects.filter(team=team).values("totpentry_id")
         return self.get_queryset().filter(
             models.Exists(membership),
-            Q(team=team) | Q(team__isnull=True, pk__in=shared_ids),
+            (Q(team=team) & _asset_scope(viewer)) | Q(team__isnull=True, pk__in=shared_ids),
         )
 
     def _team_scope(self, user):
         # 子查询避免一条密钥共享给多个团队时放大列表、分页计数和验证码查询。
         teams = TeamMembership.objects.filter(user=user, team__dissolved_at__isnull=True).values("team_id")
         shared_ids = self.model.shared_teams.through.objects.filter(team_id__in=teams).values("totpentry_id")
-        return Q(team_id__in=teams) | Q(team__isnull=True, pk__in=shared_ids)
+        return (Q(team_id__in=teams) & _asset_scope(user)) | Q(team__isnull=True, pk__in=shared_ids)
 
     def team_codes(self, user):
         return self.get_queryset().filter(self._team_scope(user))
@@ -315,7 +354,8 @@ class AllTOTPEntryManager(models.Manager):
             self.get_queryset()
             .filter(
                 Q(team__isnull=True, user=user)
-                | Q(team__isnull=False, team__memberships__user=user, team__dissolved_at__isnull=True)
+                | (Q(team__isnull=False, team__memberships__user=user, team__dissolved_at__isnull=True)
+                   & _asset_scope(user))
             )
             .distinct()
         )
@@ -401,7 +441,7 @@ class TOTPEntry(models.Model):
         if user is None or not getattr(user, "is_authenticated", False):
             return False
         if self.team_id:
-            return self.team.has_member(user)
+            return type(self).all_objects.for_user(user).filter(pk=self.pk).exists()
         return self.user_id == user.id
 
     def user_can_manage(self, user) -> bool:
@@ -455,6 +495,7 @@ class TOTPEntryAudit(models.Model):
     class Action(models.TextChoices):
         CREATED = "created", "创建"
         RENAMED = "renamed", "重命名"
+        DETAILS_UPDATED = "details_updated", "编辑账号资料"
         GROUP_CHANGED = "group_changed", "分组调整"
         ASSET_CHANGED = "asset_changed", "资产归属调整"
         TRASHED = "trashed", "移入回收站"
@@ -509,6 +550,8 @@ def log_entry_audit(entry: TOTPEntry, actor, action: str, *, old_value="", new_v
         details = {"entry_id": entry.pk}
         if action == TeamAudit.Action.ASSET_CHANGED:
             details["entry_name"] = entry.name
+            if metadata.get("revoked_links"):
+                details["revoked_links"] = metadata["revoked_links"]
         else:
             details["link_id"] = metadata.get("one_time_link_id")
         log_team_audit(entry.team, actor_obj, action, old_value=old_value, new_value=new_value, metadata=details)

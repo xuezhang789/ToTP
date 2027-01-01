@@ -1,20 +1,17 @@
-<div class="d-grid gap-2">
-    <a class="btn btn-outline-secondary" href="{% url 'totp:one_time_team_audit' team.id %}">分享链接 · {{ active_share_links }} 条有效</a>
-    <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' team.id %}#members">成员与邀请 · {{ pending_invites_count }} 条待确认</a>
-    <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;asset=0">未归属资产 · {{ unassigned_entries_count }} 条</a>
-    <a class="btn btn-outline-secondary" href="{% url 'totp:team_audit' team.id %}">审计记录</a>
-</div>
-{% if recent_high_risk %}<h3 class="fs-6 mt-4">高风险操作</h3>{% endif %}
-{% for audit in recent_high_risk %}
-    {% include 'totp/_team_event.html' %}
-{% endfor %}
-{% if recent_audits %}<h3 class="fs-6 mt-4">近期活动</h3>{% endif %}
-{% for audit in recent_audits %}
-    {% include 'totp/_team_event.html' %}
-{% endfor %}
+<nav class="team-security-links" aria-label="团队安全概览">
+    <a href="{% url 'totp:one_time_team_audit' team.id %}"><i class="bi bi-link-45deg" aria-hidden="true"></i>分享链接<small>{{ active_share_links }} 条有效</small><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    <a href="{% url 'totp:team_home' team.id %}#members"><i class="bi bi-people" aria-hidden="true"></i>成员与邀请<small>{{ pending_invites_count }} 条待确认</small><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    <a href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;asset=0"><i class="bi bi-folder2" aria-hidden="true"></i>未归属资产<small>{{ unassigned_entries_count }} 条</small><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+    <a href="{% url 'totp:team_audit' team.id %}"><i class="bi bi-clock-history" aria-hidden="true"></i>审计记录<small>查看全部</small><i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+</nav>
+{% if recent_high_risk %}<h3>高风险操作</h3>{% endif %}
+{% for audit in recent_high_risk %}{% include 'totp/_team_event.html' %}{% endfor %}
+{% if recent_audits %}<h3>近期活动</h3>{% endif %}
+{% for audit in recent_audits %}{% include 'totp/_team_event.html' %}{% endfor %}
+{% if not recent_high_risk and not recent_audits %}<p class="settings-empty mt-3">暂无团队活动</p>{% endif %}
 {% if active_share_links %}
 <details class="border-top mt-3 pt-3">
-    <summary class="text-danger py-2">处理链接 · 撤销全部分享链接</summary>
+    <summary>处理链接 · 撤销全部分享链接</summary>
     <div class="small my-2">
         <strong>撤销确认摘要 · {{ active_share_links }} 条</strong>
         <div>最近创建：{{ latest_link_created_at|date:"Y-m-d H:i" }}</div>

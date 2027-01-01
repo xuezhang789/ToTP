@@ -1,16 +1,19 @@
-<div class="modal fade" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}Label" aria-hidden="true">
-    <div class="modal-dialog modal-dialog-centered">
-        <form class="modal-content" method="post" action="{% if team %}{% url 'totp:team_rename' team.id %}{% else %}{% url 'totp:team_create' %}{% endif %}">
+<div class="modal fade{% if selected_space %} code-modal{% endif %}" id="{{ modal_id }}" tabindex="-1" aria-labelledby="{{ modal_id }}Label" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <form class="modal-content app-modal-shell" method="post" action="{% if team %}{% url 'totp:team_rename' team.id %}{% else %}{% url 'totp:team_create' %}{% endif %}">
             {% csrf_token %}
-            <div class="modal-header">
-                <h2 class="modal-title fs-5" id="{{ modal_id }}Label">{{ title }}</h2>
+            <div class="modal-header app-modal-header">
+                <h2 class="modal-title app-modal-title" id="{{ modal_id }}Label">{% if selected_space %}<i class="bi bi-people" aria-hidden="true"></i>{% endif %}{{ title }}</h2>
                 <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal" aria-label="关闭"></button>
             </div>
-            <div class="modal-body">
-                <label class="form-label" for="teamNameInput">团队名称</label>
-                <input class="form-control" id="teamNameInput" name="name" value="{{ team.name }}" maxlength="80" required data-autofocus>
+            <div class="modal-body app-modal-body">
+                <div>
+                    <label class="form-label" for="teamNameInput">团队名称</label>
+                    <input class="form-control" id="teamNameInput" name="name" value="{{ team.name }}" autocapitalize="off" autocomplete="off" aria-describedby="teamNameHint" maxlength="80" required data-autofocus>
+                    <div id="teamNameHint" class="form-text">最多 80 个字符。{% if team %}修改后，所有成员都会看到新名称。{% else %}创建后，你将成为团队拥有者。{% endif %}</div>
+                </div>
             </div>
-            <div class="modal-footer">
+            <div class="modal-footer app-modal-footer">
                 <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
                 <button class="btn btn-primary">{% if team %}保存{% else %}创建{% endif %}</button>
             </div>

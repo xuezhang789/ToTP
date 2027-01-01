@@ -1,6 +1,7 @@
-{% extends 'base.html' %}
+{% extends 'totp/_team_page.html' %}
+{% load static %}
 {% block title %}资产详情{% endblock %}
-
-{% block content %}
+{% block team_styles %}<link rel="stylesheet" href="{% static 'css/team-assets.css' %}">{% endblock %}
+{% block team_content %}
 {% include 'totp/_asset_detail.html' %}
 {% endblock %}

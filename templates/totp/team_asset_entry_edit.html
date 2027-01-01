@@ -1,0 +1,45 @@
+{% extends 'totp/_team_page.html' %}
+{% load static %}
+{% block title %}编辑账号资料{% endblock %}
+{% block team_styles %}<link rel="stylesheet" href="{% static 'css/team-assets.css' %}">{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='编辑账号资料' active='assets' %}
+<form id="assetEntryDetails" method="post" class="account-panel asset-editor">
+    {% csrf_token %}
+    <input type="hidden" name="version" value="{{ entry.updated_at.isoformat }}">
+    <div class="team-panel-heading">
+        <h2><i class="bi bi-person-vcard" aria-hidden="true"></i>{{ entry.name }}</h2>
+        <a href="{% url 'totp:team_asset_detail' team.id asset.id %}">返回资产详情</a>
+    </div>
+    <p class="settings-note">所属资产为「{{ asset.name }}」。资料按普通文本保存，请勿填写密码、密钥或恢复码。</p>
+    {% if conflict %}
+    <div role="alert" class="alert alert-warning mb-0">资料已发生变化，请保留草稿并<a class="alert-link" href="{{ request.path }}">重新加载</a>。</div>
+    {% endif %}
+    <div class="asset-pair">
+        <div>
+            <label class="form-label" for="assetService">服务名称</label>
+            <input class="form-control" id="assetService" name="service" maxlength="64" placeholder="GitHub" value="{{ details.service }}" autocomplete="off">
+        </div>
+        <div>
+            <label class="form-label" for="assetAccount">账号</label>
+            <input class="form-control" id="assetAccount" name="account" maxlength="128" placeholder="工作邮箱" value="{{ details.account }}" autocomplete="off">
+        </div>
+        <div>
+            <label class="form-label" for="assetWebsite">服务网址</label>
+            <input class="form-control" id="assetWebsite" name="website" type="url" maxlength="240" placeholder="https://github.com" value="{{ details.website }}" autocomplete="off">
+        </div>
+        <div>
+            <label class="form-label" for="assetTags">标签</label>
+            <input class="form-control" id="assetTags" name="tags" maxlength="128" placeholder="工作、开发" value="{{ details.tags }}" autocomplete="off">
+        </div>
+    </div>
+    <div>
+        <label class="form-label" for="assetNotes">备注</label>
+        <textarea class="form-control" id="assetNotes" name="notes" maxlength="500" rows="3">{{ details.notes }}</textarea>
+    </div>
+    <div class="team-form-actions">
+        <a class="btn btn-outline-secondary" href="{% url 'totp:team_asset_detail' team.id asset.id %}">取消</a>
+        <button type="submit" class="btn btn-primary"{% if conflict %} disabled{% endif %}>保存</button>
+    </div>
+</form>
+{% endblock %}

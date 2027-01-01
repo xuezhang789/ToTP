@@ -1,14 +1,22 @@
-    <section class="team-directory">
-        <h2>收到的邀请</h2>
+<section class="account-panel team-invitations" aria-labelledby="incomingTitle">
+    <h2 id="incomingTitle"{% if compact %} class="visually-hidden"{% endif %}><i class="bi bi-envelope-open" aria-hidden="true"></i>收到的邀请<span class="account-count">{{ incoming_invitations|length }}</span></h2>
+    <ul class="settings-list">
         {% for invite in incoming_invitations %}
-        <div class="directory-row" id="invitation-{{ invite.pk }}">
-            <div class="directory-label"><strong>{{ invite.team.name }}</strong><small>{{ invite.inviter.username }} 邀请你成为{{ invite.get_role_display }} · {{ invite.expires_at|date:"m-d H:i" }} 前有效</small></div>
-            <form method="post" action="{% url 'totp:team_invitation_decline' invite.id %}">{% csrf_token %}
-                <button class="btn btn-link text-secondary">拒绝</button>
-            </form>
-            <form method="post" action="{% url 'totp:team_invitation_accept' invite.id %}">{% csrf_token %}
-                <button class="btn btn-primary">加入</button>
-            </form>
-        </div>
+        <li class="settings-row" id="invitation-{{ invite.pk }}">
+            <div>
+                <strong>{{ invite.team.name }}</strong>
+                <small>{{ invite.inviter.username }} 邀请你成为{{ invite.get_role_display }}</small>
+                <small><time datetime="{{ invite.expires_at|date:'c' }}">{{ invite.expires_at|date:"Y-m-d H:i" }}</time> 前有效</small>
+            </div>
+            <div class="settings-actions">
+                <form method="post" action="{% url 'totp:team_invitation_decline' invite.id %}">{% csrf_token %}
+                    <button class="btn btn-outline-secondary" aria-label="拒绝加入 {{ invite.team.name }}">拒绝</button>
+                </form>
+                <form method="post" action="{% url 'totp:team_invitation_accept' invite.id %}">{% csrf_token %}
+                    <button class="btn btn-primary" aria-label="加入 {{ invite.team.name }}">加入</button>
+                </form>
+            </div>
+        </li>
         {% endfor %}
-    </section>
+    </ul>
+</section>

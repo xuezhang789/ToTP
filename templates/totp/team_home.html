@@ -1,137 +1,93 @@
-{% extends 'base.html' %}
-{% load static %}
+{% extends 'totp/_team_page.html' %}
 {% block title %}团队成员{% endblock %}
-{% block content %}
-<div class="teams-workspace" data-revision="{{ revision }}" data-role="{{ membership.role }}">
-    <header class="team-bar{% if team.name|length > 12 %} long-title{% endif %}">
-        <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}" aria-label="返回团队验证码"><i class="bi bi-chevron-left"></i></a>
-        <div class="directory-label">
-            <h1 class="app-section-title mb-0">{{ team.name }}</h1>
-            <small>{{ membership.get_role_display }}</small>
-        </div>
-        {% if can_manage %}
-        <button class="btn btn-outline-secondary" data-bs-toggle="modal" data-bs-target="#renameTeamModal" aria-label="修改团队名称"><i class="bi bi-pencil"></i></button>
-        {% endif %}
-        <a class="btn btn-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}{% if can_manage %}&amp;modal=add{% endif %}">{% if can_manage %}添加账号{% else %}验证码{% endif %}</a>
-    </header>
-    {% if can_manage %}
-    <section class="team-directory" id="invite">
-        <h2>邀请成员</h2>
-        <form class="invite-line" method="post" action="{% url 'totp:team_add_member' team.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
-            {% csrf_token %}
-            <input class="form-control" name="identifier" placeholder="已注册的用户名或邮箱" aria-label="用户名或邮箱" autocomplete="off" required>
-            {% if membership.role == 'owner' %}
-            <select class="form-select" name="role" aria-label="邀请角色">
-                <option value="member">成员</option>
-                <option value="admin">管理员</option>
-            </select>
-            {% endif %}
-            <button class="btn btn-primary">发送邀请</button>
-        </form>
-        <p class="small text-muted mb-0 px-3 pb-3">邀请 7 天内有效。成员可使用验证码，管理员还可管理账号、分享链接和普通成员。</p>
-        {% if pending_invites %}
-        <h2>待确认邀请</h2>
-        {% for invite in pending_invites %}
-        <div class="directory-row">
-            <span class="directory-label">{{ invite.invitee.username }}<small>{{ invite.get_role_display }} · {{ invite.expires_at|date:"m-d H:i" }} 前有效</small></span>
-            <button class="btn btn-outline-secondary" type="button" data-invite="{% url 'totp:teams' %}?invite={{ invite.pk }}#invitation-{{ invite.pk }}" aria-label="复制给 {{ invite.invitee.username }} 的邀请链接" title="仅受邀账号可加入"><i class="bi bi-copy"></i>复制</button>
-            {% if membership.role == 'owner' or invite.role == 'member' %}
-            <form method="post" action="{% url 'totp:team_invitation_cancel' invite.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">{% csrf_token %}
-                <button class="btn btn-outline-secondary">撤回邀请</button>
-            </form>
-            {% endif %}
-        </div>
-        {% endfor %}
-        {% endif %}
-    </section>
-    {% endif %}
-    <section class="team-directory" id="members">
-        <div class="member-heading">
-            <h2>团队成员 · {{ page_obj.paginator.count }}</h2>
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='团队成员' active='members' %}
+<div class="settings-grid">
+    <section class="account-panel" id="members" aria-labelledby="memberTitle">
+        <div class="team-panel-heading">
+            <h2 id="memberTitle"><i class="bi bi-people" aria-hidden="true"></i>{% if q %}匹配的成员{% else %}成员列表{% endif %}<span class="account-count">{{ page_obj.paginator.count }}</span></h2>
+            {% if can_manage %}<a class="invite-jump d-lg-none" href="#invite"><i class="bi bi-person-plus" aria-hidden="true"></i>邀请成员</a>{% endif %}
             {% if q or page_obj.paginator.count > 8 %}
                 {% if can_manage %}{% include 'totp/_team_search.html' with placeholder="搜索用户名或邮箱" %}
                 {% else %}{% include 'totp/_team_search.html' with placeholder="搜索用户名" %}{% endif %}
             {% endif %}
         </div>
-        {% for m in page_obj %}
-        <div class="directory-row" data-member-id="{{ m.id }}">
-            <div class="directory-label"><strong>{{ m.user.username }}</strong>{% if m.user_id == user.id %}（我）{% endif %}
-                {% if can_manage and m.user.email %}<small>{{ m.user.email }}</small>{% endif %}
-            </div>
-            <span class="member-role role-{{ m.role }}">{{ m.get_role_display }}</span>
-            {% if m.can_remove %}
-            <div class="dropdown">
-                <button type="button" class="btn btn-outline-secondary" data-bs-toggle="dropdown" aria-expanded="false" aria-label="管理 {{ m.user.username }}"><i class="bi bi-three-dots"></i></button>
-                <div class="dropdown-menu dropdown-menu-end">
-                    {% if membership.role == 'owner' %}
-                    <form method="post" action="{% url 'totp:team_member_role' team.id m.id %}?{{ request.GET.urlencode }}">
-                        {% csrf_token %}
-                        {% if m.role == 'member' %}
-                        <input type="hidden" name="role" value="admin">
-                        <button class="dropdown-item" data-confirm="允许 {{ m.user.username }} 管理密钥、分享和成员？" data-confirm-title="设为管理员" data-confirm-variant="primary">设为管理员</button>
-                        {% else %}
-                        <input type="hidden" name="role" value="member">
-                        <button class="dropdown-item" data-confirm="将 {{ m.user.username }} 设为普通成员？其个人账号共享、分享链接和待确认邀请都会撤销。">设为普通成员</button>
-                        {% endif %}
-                    </form>
-                    <form method="post" action="{% url 'totp:team_ownership' team.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="action" value="transfer">
-                        <input type="hidden" name="team_version" value="{{ team.updated_at.isoformat }}">
-                        <input type="hidden" name="recipient" value="{{ m.user.username }}">
-                        <input type="hidden" name="previous_role" value="{{ m.role }}">
-                        <input type="hidden" name="member_id" value="{{ m.pk }}">
-                        <button class="dropdown-item" id="transfer-{{ m.pk }}" data-confirm="将「{{ team.name }}」转让给 {{ m.user.username }}？"
-                                data-confirm-title="转让所有权" data-confirm-hint="你将成为管理员，待确认的管理员邀请会撤销。新拥有者可移除你或解散团队。" data-confirm-ok="转让">转让所有权</button>
-                    </form>
-                    {% endif %}
-                    <form method="post" action="{% url 'totp:team_remove_member' team.id m.id %}?{{ request.GET.urlencode }}">
-                        {% csrf_token %}
-                        <input type="hidden" name="previous_role" value="{{ m.role }}">
-                        <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="将失去团队访问权限，其个人账号共享、分享链接和待确认邀请都会撤销。" data-confirm-ok="移除">移除成员</button>
-                    </form>
+        {% if page_obj %}
+        <ul class="settings-list member-list">
+            {% for m in page_obj %}
+            <li class="settings-row" data-member-id="{{ m.id }}">
+                <span class="team-monogram" aria-hidden="true">{{ m.user.username|slice:":1"|upper }}</span>
+                <div>
+                    <div class="settings-inline">
+                        <strong>{{ m.user.username }}</strong>
+                        {% if m.user_id == user.id %}<span class="team-self">我</span>{% endif %}
+                    </div>
+                    {% if can_manage and m.user.email %}<small>{{ m.user.email }}</small>{% endif %}
                 </div>
-            </div>
-            {% endif %}
-        </div>
-        {% empty %}<p class="text-center text-muted my-4">没有匹配的成员</p>{% endfor %}
+                <span class="account-state role-{{ m.role }}">{{ m.get_role_display }}</span>
+                {% if m.can_remove %}{% include 'totp/_member_actions.html' %}{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
         {% include 'totp/_pagination.html' with pagination_label='成员分页' %}
-    </section>
-    <nav class="team-tools" aria-label="团队工具">
-        <a href="{% url 'totp:team_assets' team.id %}"><i class="bi bi-folder"></i>团队资产</a>
-        {% if can_manage %}
-        <a href="{% url 'totp:list' %}?space=team:{{ team.id }}"><i class="bi bi-key"></i>管理账号</a>
-        <button type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check"></i>分享与安全</button>
-        <a href="{% url 'totp:team_audit' team.id %}"><i class="bi bi-clock-history"></i>审计记录</a>
+        {% else %}
+        <div class="settings-empty">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <strong>没有匹配的成员</strong>
+            <a href="{% url 'totp:team_home' team.id %}">查看所有成员</a>
+        </div>
         {% endif %}
-    </nav>
-    {% if membership.role == 'owner' %}
-    <details class="team-directory team-danger">
-        <summary class="text-danger">解散团队</summary>
-        <form method="post" action="{% url 'totp:team_ownership' team.pk %}">
-            {% csrf_token %}
-            <input type="hidden" name="action" value="dissolve">
-            <input type="hidden" name="team_version" value="{{ team.updated_at.isoformat }}">
-            <p>所有成员将失去访问权限，邀请与团队分享链接立即失效。团队数据和审计记录归档，个人账号保留。此操作无法自行撤销。</p>
-            <label for="confirmTeam" class="form-label">输入团队名称「{{ team.name }}」确认</label>
-            <input class="form-control" name="confirm_name" autocapitalize="off" spellcheck="false" id="confirmTeam" required autocomplete="off">
-            <button type="submit" class="btn btn-danger mt-3" id="dissolveTeam">确认解散</button>
-        </form>
-    </details>
-    {% else %}
-    <form method="post" action="{% url 'totp:team_remove_member' team.id membership.id %}">
-        {% csrf_token %}
-        <input type="hidden" name="action" value="leave">
-        <input type="hidden" name="previous_role" value="{{ membership.role }}">
-        <button class="btn btn-outline-danger" data-confirm="退出「{{ team.name }}」？" data-confirm-hint="将失去团队访问权限，你的个人账号共享、分享链接和待确认邀请都会撤销。团队密钥会保留。" data-confirm-title="退出团队" data-confirm-ok="退出">退出团队</button>
-    </form>
-    {% endif %}
+    </section>
+    <div class="settings-column">
+        {% if can_manage %}{% include 'totp/_team_invite.html' %}{% endif %}
+        <section class="account-panel team-controls" aria-labelledby="teamControls">
+            {% if can_manage %}
+            <h2 id="teamControls"><i class="bi bi-sliders" aria-hidden="true"></i>团队操作</h2>
+            <div class="settings-actions">
+                <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;modal=add"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加账号</a>
+                <button class="btn btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check" aria-hidden="true"></i>分享与安全</button>
+            </div>
+            {% else %}
+            <h2 id="teamControls"><i class="bi bi-person-badge" aria-hidden="true"></i>我的权限</h2>
+            <p class="settings-note">你于 {{ membership.joined_at|date:"Y-m-d" }} 加入团队，可使用已授权的验证码。在资产目录中可以查看你有权访问的资产。</p>
+            <a class="btn btn-outline-primary" href="{% url 'totp:team_assets' team.id %}">查看团队资产</a>
+            {% endif %}
+            <div class="settings-divider">
+                {% if membership.role == 'owner' %}
+                <details class="team-danger">
+                    <summary><i class="bi bi-exclamation-triangle" aria-hidden="true"></i> 解散团队</summary>
+                    <form method="post" action="{% url 'totp:team_ownership' team.pk %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="action" value="dissolve">
+                        <input type="hidden" name="team_version" value="{{ team.updated_at.isoformat }}">
+                        <p>所有成员将失去访问权限，邀请与团队分享链接立即失效。团队数据和审计记录归档，个人账号保留。此操作无法自行撤销。</p>
+                        <label for="confirmTeam" class="form-label">输入团队名称「{{ team.name }}」确认</label>
+                        <input class="form-control" name="confirm_name" autocapitalize="off" spellcheck="false" id="confirmTeam" required autocomplete="off">
+                        <button type="submit" class="btn btn-danger mt-3" id="dissolveTeam">确认解散</button>
+                    </form>
+                </details>
+                {% else %}
+                <form method="post" action="{% url 'totp:team_remove_member' team.id membership.id %}">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="leave">
+                    <input type="hidden" name="previous_role" value="{{ membership.role }}">
+                    <button class="btn btn-outline-danger" data-confirm="退出「{{ team.name }}」？" data-confirm-hint="你将失去团队访问权限。在本团队中，你发出的共享、链接和待确认邀请，以及指定你本站账号接收的链接都会撤销。团队密钥会保留。" data-confirm-title="退出团队" data-confirm-ok="退出">退出团队</button>
+                </form>
+                {% endif %}
+            </div>
+        </section>
+    </div>
 </div>
+{% endblock %}
+{% block team_dialogs %}
 {% if can_manage %}
 {% include 'totp/_team_name_modal.html' with modal_id="renameTeamModal" title="修改团队名称" %}
 <aside class="offcanvas offcanvas-end" tabindex="-1" id="teamActionsOffcanvas" aria-labelledby="securityTitle">
     <div class="offcanvas-header">
-        <h2 id="securityTitle" class="fs-5 mb-0">分享与安全 · {{ team.name }}</h2>
+        <div>
+            <h2 id="securityTitle"><i class="bi bi-shield-check" aria-hidden="true"></i>分享与安全</h2>
+            <p class="settings-note">{{ team.name }}</p>
+        </div>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="关闭"></button>
     </div>
     <div {% if needs_reauth %}data-reauth="{% url 'accounts:reauth' %}"{% endif %} id="teamSidebarPanel" class="offcanvas-body" data-url="{% url 'totp:team_actions_panel' team.id %}"></div>

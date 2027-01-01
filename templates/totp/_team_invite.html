@@ -1,0 +1,44 @@
+<section class="account-panel" id="invite" aria-labelledby="inviteTitle">
+    <h2 id="inviteTitle"><i class="bi bi-person-plus" aria-hidden="true"></i>邀请成员</h2>
+    <form class="invite-line" method="post" action="{% url 'totp:team_add_member' team.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">
+        {% csrf_token %}
+        <div>
+            <label class="form-label" for="inviteAccount">用户名或邮箱</label>
+            <input id="inviteAccount" class="form-control" name="identifier" placeholder="已注册的用户名或邮箱" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+        </div>
+        {% if membership.role == 'owner' %}
+        <div>
+            <label class="form-label" for="inviteRole">邀请角色</label>
+            <select class="form-select" id="inviteRole" name="role" aria-describedby="inviteHelp">
+                <option value="member">成员</option>
+                <option value="admin">管理员</option>
+            </select>
+        </div>
+        {% endif %}
+        <p class="settings-note" id="inviteHelp">邀请 7 天内有效。成员可使用获授权的验证码。{% if membership.role == 'owner' %}管理员还可管理账号、分享链接和普通成员。{% endif %}</p>
+        <button class="btn btn-primary" type="submit"><i class="bi bi-send" aria-hidden="true"></i>发送邀请</button>
+    </form>
+    {% if pending_invites %}
+    <div class="settings-divider">
+        <h3 class="settings-inline">待确认邀请<span class="account-count">{{ pending_invites|length }}</span></h3>
+        <ul class="settings-list">
+        {% for invite in pending_invites %}
+            <li class="settings-row">
+                <div>
+                    <strong>{{ invite.invitee.username }}</strong>
+                    <small>{{ invite.get_role_display }} · {{ invite.expires_at|date:"m-d H:i" }} 前有效</small>
+                </div>
+                <div class="settings-actions">
+                    <button class="btn btn-outline-secondary" type="button" data-invite="{% url 'totp:teams' %}?invite={{ invite.pk }}#invitation-{{ invite.pk }}" aria-label="复制给 {{ invite.invitee.username }} 的邀请链接" title="仅受邀账号可加入"><i class="bi bi-copy" aria-hidden="true"></i>复制链接</button>
+                    {% if membership.role == 'owner' or invite.role == 'member' %}
+                    <form method="post" action="{% url 'totp:team_invitation_cancel' invite.id %}{% if request.GET %}?{{ request.GET.urlencode }}{% endif %}">{% csrf_token %}
+                        <button class="btn btn-outline-secondary" aria-label="撤回对 {{ invite.invitee.username }} 的邀请">撤回邀请</button>
+                    </form>
+                    {% endif %}
+                </div>
+            </li>
+        {% endfor %}
+        </ul>
+    </div>
+    {% endif %}
+</section>

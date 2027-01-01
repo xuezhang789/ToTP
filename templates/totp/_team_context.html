@@ -1,0 +1,29 @@
+<div class="space-context team-context">
+    <div class="space-identity team-identity">
+        <i class="bi bi-people-fill" aria-hidden="true"></i>
+        <strong>{{ team.name }}</strong>
+        <span class="account-state role-{{ membership.role }}"><span class="visually-hidden">我的角色</span>{{ membership.get_role_display }}</span>
+        {% if active == 'members' and membership.can_manage_entries %}
+        <button class="team-rename" type="button" data-bs-toggle="modal" data-bs-target="#renameTeamModal" aria-label="修改团队名称" title="修改团队名称"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+        {% endif %}
+    </div>
+    <nav class="space-nav team-nav" aria-label="团队导航">
+        <a href="{% url 'totp:list' %}?space=team:{{ team.id }}"{% if active == 'codes' %} aria-current="page"{% endif %}>
+            <i class="bi bi-stopwatch" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>验证码</span>
+        </a>
+        <a href="{% url 'totp:team_home' team.id %}"{% if active == 'members' %} aria-current="page"{% endif %}>
+            <i class="bi bi-people" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>成员</span>
+        </a>
+        <a href="{% url 'totp:team_assets' team.id %}"{% if active == 'assets' %} aria-current="page"{% endif %}>
+            <i class="bi bi-folder2" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>资产</span>
+        </a>
+        {% if membership.can_manage_entries %}
+        <a href="{% url 'totp:one_time_team_audit' team.id %}"{% if active == 'links' %} aria-current="page"{% endif %}>
+            <i class="bi bi-link-45deg" aria-hidden="true"></i><span>分享<span class="space-nav-extra">链接</span></span>
+        </a>
+        <a href="{% url 'totp:team_audit' team.id %}"{% if active == 'audit' %} aria-current="page"{% endif %}>
+            <i class="bi bi-clock-history" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>审计</span>
+        </a>
+        {% endif %}
+    </nav>
+</div>

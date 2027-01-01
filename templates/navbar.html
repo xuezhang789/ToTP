@@ -4,7 +4,7 @@
         {% if request.user.is_authenticated %}
         {% with current=request.resolver_match.url_name %}
         <a class="nav-link app-team-shortcut d-lg-none" href="{% url 'totp:teams' %}"
-           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' %}aria-current="location"{% endif %}>
+           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' or is_team_audit %}aria-current="location"{% endif %}>
             <i class="bi bi-people" aria-hidden="true"></i>团队空间
         </a>
         <button class="navbar-toggler app-navbar-toggler ms-auto" type="button" data-bs-toggle="collapse" data-bs-target="#nav" aria-controls="nav"
@@ -19,7 +19,7 @@
                     <span class="text-truncate" title="{{ request.user.username }}">{{ request.user.username }}</span>
                 </span>
                 <a class="btn btn-outline-primary app-navbar-action{% if current == 'profile' %} active{% endif %}"
-                   href="{% url 'accounts:profile' %}"{% if current == 'profile' %} aria-current="page"{% endif %}>账号设置</a>
+                   href="{% url 'accounts:profile' %}"{% if current == 'profile' %} aria-current="page"{% elif current == 'devices' or current == 'passkeys' or current == 'recovery' or current == 'backup_center' or current == 'one_time_audit' %} aria-current="location"{% endif %}>账号设置</a>
                 <form method="post" action="{% url 'accounts:logout' %}">
                     {% csrf_token %}
                     <button class="btn btn-outline-secondary app-navbar-action" type="submit" id="navbarLogoutButton"

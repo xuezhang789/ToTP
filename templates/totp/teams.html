@@ -1,31 +1,54 @@
-{% extends 'base.html' %}
+{% extends 'totp/_team_page.html' %}
 {% load static %}
 {% block title %}团队空间{% endblock %}
 {% block scripts %}<script src="{% static 'js/totp_teams.js' %}"></script>{% endblock %}
-{% block content %}
-<div class="teams-workspace" data-revision="{{ revision }}">
-    <header class="team-bar">
-        <h1 class="app-section-title mb-0">团队空间</h1>
-        <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTeamModal"><i class="bi bi-plus-lg"></i>创建团队</button>
-    </header>
-    {% if incoming_invitations %}{% include 'totp/_incoming_invites.html' %}{% endif %}
-    {% if memberships or q %}
-    {% include 'totp/_team_search.html' with placeholder="搜索团队名称" %}
-    <section class="team-directory" aria-label="我的团队">
-        {% for m in memberships %}
-        <div class="directory-row">
-            <a class="team-destination" href="{% url 'totp:list' %}?space=team:{{ m.team_id }}">
-                <i class="bi bi-people" aria-hidden="true"></i>
-                <span class="directory-label"><strong>{{ m.team.name }}</strong><small>{{ m.get_role_display }}</small></span>
-                <span class="team-open">验证码 <i class="bi bi-chevron-right"></i></span>
-            </a>
-            <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' m.team_id %}" aria-label="{{ m.team.name }} 的成员">成员</a>
+{% block team_content %}
+<header class="account-header">
+    <h1>团队空间</h1>
+    <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#createTeamModal"><i class="bi bi-plus-lg" aria-hidden="true"></i>创建团队</button>
+</header>
+<div{% if incoming_invitations %} class="settings-grid team-overview"{% endif %}>
+    <section class="account-panel" aria-labelledby="myTeams">
+        <div class="team-panel-heading">
+            <h2 id="myTeams"><i class="bi bi-people" aria-hidden="true"></i>{% if q %}匹配的团队{% else %}我的团队{% endif %}<span class="account-count">{{ memberships|length }}</span></h2>
+            {% if memberships or q %}{% include 'totp/_team_search.html' with placeholder="搜索团队名称" %}{% endif %}
         </div>
-        {% empty %}<p class="text-muted text-center my-4">没有匹配的团队</p>{% endfor %}
+        {% if memberships %}
+        <ul class="settings-list team-directory">
+            {% for m in memberships %}
+            <li class="settings-row">
+                <a class="team-destination" href="{% url 'totp:list' %}?space=team:{{ m.team_id }}">
+                    <span class="team-monogram" aria-hidden="true">{{ m.team.name|slice:":1"|upper }}</span>
+                    <span>
+                        <span class="settings-inline"><strong>{{ m.team.name }}</strong><span class="account-state role-{{ m.role }}">{{ m.get_role_display }}</span></span>
+                        <small>{{ m.joined_at|date:"Y-m-d" }} 加入</small>
+                    </span>
+                </a>
+                <div class="team-entry-links">
+                    <a href="{% url 'totp:team_home' m.team_id %}" aria-label="{{ m.team.name }} 的成员"><i class="bi bi-people" aria-hidden="true"></i>成员</a>
+                    <a href="{% url 'totp:team_assets' m.team_id %}" aria-label="{{ m.team.name }} 的资产"><i class="bi bi-folder2" aria-hidden="true"></i>资产</a>
+                    <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ m.team_id }}" aria-label="{{ m.team.name }} 的验证码">验证码<i class="bi bi-chevron-right" aria-hidden="true"></i></a>
+                </div>
+            </li>
+            {% endfor %}
+        </ul>
+        {% elif q %}
+        <div class="settings-empty">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <strong>没有匹配的团队</strong>
+            <a href="{% url 'totp:teams' %}">查看所有团队</a>
+        </div>
+        {% else %}
+        <div class="settings-empty">
+            <i class="bi bi-people" aria-hidden="true"></i>
+            <strong>还没有加入团队</strong>
+            {% if incoming_invitations %}确认收到的邀请后，即可使用团队分配的验证码。{% else %}创建团队，与成员共享验证码。也可以请管理员用你的用户名或邮箱邀请你加入。{% endif %}
+        </div>
+        {% endif %}
     </section>
-    {% elif not incoming_invitations %}
-    <p class="text-muted text-center my-5">你可以创建团队，或请管理员用你的用户名邀请你加入。</p>
-    {% endif %}
+    {% if incoming_invitations %}{% include 'totp/_incoming_invites.html' %}{% endif %}
 </div>
+{% endblock %}
+{% block team_dialogs %}
 {% include 'totp/_team_name_modal.html' with modal_id="createTeamModal" title="创建团队" %}
 {% endblock %}

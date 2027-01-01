@@ -1,219 +1,199 @@
-{% extends 'base.html' %}
+{% extends 'totp/_team_page.html' %}
+{% load static %}
 {% block title %}团队审计{% endblock %}
-{% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
-                    <span>/</span>
-                    <a class="text-decoration-none" href="{% url 'totp:team_home' team.id %}">{{ team.name }}</a>
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">团队审计</h1>
-                </div>
-            </div>
-            <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' team.id %}">
-                    <i class="bi bi-arrow-left me-1"></i> 团队成员
-                </a>
-                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}">
-                    <i class="bi bi-box-arrow-up-right me-1"></i> 团队验证码
-                </a>
-                <a class="btn btn-primary"
-                   href="{% url 'totp:team_audit_export' team.id %}{% if querystring %}?{{ querystring }}{% endif %}"
-                   data-app-no-nav="1" title="导出当前筛选结果，最多 20000 条">
-                    导出 CSV
-                </a>
-            </div>
+{% block team_styles %}
+<link rel="stylesheet" href="{% static 'css/team-audit.css' %}">
+{% endblock %}
+
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='团队审计' active='audit' %}
+<section class="account-panel team-audit-filters" aria-labelledby="auditFilterTitle">
+    <div class="team-panel-heading">
+        <div class="settings-inline">
+            <h2 id="auditFilterTitle"><i class="bi bi-funnel" aria-hidden="true"></i>筛选记录</h2>
+            <span class="account-state">团队共 {{ base_count }} 条</span>
+            <span class="account-state{% if high_risk_count %} is-warning{% endif %}">高风险 {{ high_risk_count }} 条</span>
         </div>
-
-        <p class="team-page-summary mb-0">共 {{ base_count }} 条 · 当前结果 {{ filtered_count }} 条 · 高风险 {{ high_risk_count }} 条</p>
-    </section>
-
-    <div class="team-page-layout team-audit-layout">
-        <div class="team-page-main-column">
-            <section class="team-page-panel">
-                <nav class="audit-shortcuts" aria-label="快速筛选">
-                    <a class="btn {% if risk == 'high' %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.high_risk }}">只看高风险</a>
-                    <a class="btn {% if days == 7 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.last7 }}">最近 7 天</a>
-                    <a class="btn {% if days == 30 %}btn-primary{% else %}btn-outline-primary{% endif %}"
-                       href="{{ quick_links.last30 }}">最近 30 天</a>
-                </nav>
-                {% if filter_chips %}
-                <div class="team-page-chip-row mb-3">
-                    {% for chip in filter_chips %}
-                    <a class="team-page-chip team-page-chip-primary text-decoration-none"
-                       href="{{ chip.remove_url }}" aria-label="移除筛选：{{ chip.label }}">
-                        {{ chip.label }} ×
-                    </a>
-                    {% endfor %}
-                    <a class="team-page-chip team-page-chip-muted text-decoration-none"
-                       href="{% url 'totp:team_audit' team.id %}">清除全部</a>
-                </div>
-                {% endif %}
-
-                <form method="get" class="team-audit-filter-grid" role="search" aria-label="团队审计筛选">
-                    {% if risk %}<input type="hidden" name="risk" value="{{ risk }}">{% endif %}
-                    {% if days %}<input type="hidden" name="days" value="{{ days }}">{% endif %}
-                    <div class="team-form-field">
-                        <label class="form-label small text-muted mb-1" for="auditAction">动作</label>
-                        <select class="form-select" name="action" id="auditAction">
-                            <option value="">全部</option>
-                            {% for value,label in action_choices %}
-                            <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="team-form-field">
-                        <label class="form-label small text-muted mb-1" for="auditActor">操作人</label>
-                        <select class="form-select" name="actor" id="auditActor">
-                            <option value="">全部</option>
-                            {% for row in actor_options %}
-                            <option value="{{ row.actor_id }}" {% if selected_actor == row.actor_id|stringformat:'s' %}selected{% endif %}>
-                                {{ row.actor__username }}{% if row.actor__email %}（{{ row.actor__email }}）{% endif %}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="team-form-field">
-                        <label class="form-label small text-muted mb-1" for="auditTarget">目标用户</label>
-                        <select class="form-select" name="target" id="auditTarget">
-                            <option value="">全部</option>
-                            {% for row in target_options %}
-                            <option value="{{ row.target_user_id }}" {% if selected_target == row.target_user_id|stringformat:'s' %}selected{% endif %}>
-                                {{ row.target_user__username }}{% if row.target_user__email %}（{{ row.target_user__email }}）{% endif %}
-                            </option>
-                            {% endfor %}
-                        </select>
-                    </div>
-                    <div class="team-form-field team-audit-filter-search">
-                        <label class="form-label small text-muted mb-1" for="auditQuery">搜索</label>
-                        <input class="form-control" id="auditQuery" name="q" value="{{ q|default_if_none:'' }}" placeholder="成员或变更内容" maxlength="80">
-                    </div>
-                    <div class="team-form-actions team-audit-filter-actions">
-                        <button class="btn btn-primary" type="submit">筛选</button>
-                        <a class="btn btn-outline-secondary" href="{% url 'totp:team_audit' team.id %}">重置</a>
-                    </div>
-                </form>
-
-            </section>
-
-            <section class="team-page-panel">
-                <div class="team-page-panel-head">
-                    <div>
-                        <div class="team-page-panel-title">审计时间线</div>
-                    </div>
-                    <a href="{{ request.get_full_path }}" class="audit-refresh" data-audit-latest="{{ latest_audit }}" hidden>有新记录，点击刷新</a>
-                </div>
-
-                {% if records %}
-                <div class="team-audit-feed">
-                    {% for record in records %}
-                    <article class="team-audit-item" data-state="{{ record.ui_meta.variant }}">
-                        <div class="team-audit-item-head">
-                            <div class="team-audit-item-title-wrap">
-                                <span class="team-audit-item-icon">
-                                    <i class="bi {{ record.ui_meta.icon }}"></i>
-                                </span>
-                                <div>
-                                    <div class="team-audit-item-title">{{ record.get_action_display }}</div>
-                                    <div class="team-audit-item-meta">
-                                        <span>{{ record.created_at|date:"Y-m-d H:i:s" }}</span>
-                                        <span>操作人：{% if record.actor %}{{ record.actor.username }}{% else %}系统{% endif %}</span>
-                                        {% if record.target_user %}
-                                        <span>目标：{{ record.target_user.username }}</span>
-                                        {% endif %}
-                                    </div>
-                                </div>
-                            </div>
-                            <span class="badge rounded-pill bg-{{ record.ui_meta.variant }}-subtle text-{{ record.ui_meta.variant }}-emphasis fw-semibold">
-                                {{ record.ui_meta.group }}
-                            </span>
-                        </div>
-
-                        {% if record.old_value or record.new_value %}
-                        <div class="team-audit-item-values">
-                            {% if record.old_value %}<span class="text-muted"><span class="visually-hidden">变更前</span>{{ record.old_value }}</span>{% endif %}
-                            {% if record.old_value and record.new_value %}<i class="bi bi-arrow-right" aria-hidden="true"></i>{% endif %}
-                            {% if record.new_value %}<strong><span class="visually-hidden">变更后</span>{{ record.new_value }}</strong>{% endif %}
-                            {% if record.metadata.entry_ids %}<span class="text-muted">· {{ record.metadata.entry_ids|length }} 条密钥</span>
-                            {% elif record.metadata.entry_name %}<span class="text-muted">· {{ record.metadata.entry_name }}</span>{% endif %}
-                        </div>
-                        {% endif %}
-
-                        {% if record.metadata_text and record.metadata_text != '{}' %}
-                        <details class="team-audit-item-details">
-                            <summary>查看详情</summary>
-                            <pre class="small text-muted mb-0 mt-2">{{ record.metadata_text }}</pre>
-                        </details>
-                        {% endif %}
-                    </article>
-                    {% endfor %}
-                </div>
-                {% else %}
-                <div class="team-page-empty compact">
-                    {% if is_filtered %}
-                    <p class="mb-0">未找到匹配的审计记录，请尝试调整筛选条件。</p>
-                    {% else %}
-                    <p class="mb-0">暂无审计记录</p>
-                    {% endif %}
-                </div>
-                {% endif %}
-
-                {% if page_obj and page_obj.has_other_pages %}
-                <div class="card-footer bg-transparent border-0 px-0 pt-3">
-                    <nav aria-label="团队审计分页">
-                        <ul class="pagination justify-content-center mb-0">
-                            {% if page_obj.has_previous %}
-                            <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}" aria-label="上一页">
-                                    <span aria-hidden="true">&laquo;</span>
-                                </a>
-                            </li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
-                            {% endif %}
-
-                            {% if page_window.0 != 1 %}
-                            <li class="page-item"><a class="page-link" href="?page=1{% if querystring %}&amp;{{ querystring }}{% endif %}">1</a></li>
-                            {% if show_start_ellipsis %}
-                            <li class="page-item disabled"><span class="page-link">…</span></li>
-                            {% endif %}
-                            {% endif %}
-                            {% for num in page_window %}
-                            {% if num == page_obj.number %}
-                            <li class="page-item active" aria-current="page"><span class="page-link">{{ num }}</span></li>
-                            {% else %}
-                            <li class="page-item"><a class="page-link" href="?page={{ num }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ num }}</a></li>
-                            {% endif %}
-                            {% endfor %}
-                            {% if page_window|last != page_obj.paginator.num_pages %}
-                            {% if show_end_ellipsis %}
-                            <li class="page-item disabled"><span class="page-link">…</span></li>
-                            {% endif %}
-                            <li class="page-item"><a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ page_obj.paginator.num_pages }}</a></li>
-                            {% endif %}
-
-                            {% if page_obj.has_next %}
-                            <li class="page-item">
-                                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}" aria-label="下一页">
-                                    <span aria-hidden="true">&raquo;</span>
-                                </a>
-                            </li>
-                            {% else %}
-                            <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
-                            {% endif %}
-                        </ul>
-                    </nav>
-                </div>
-                {% endif %}
-            </section>
-        </div>
-
+        <nav class="audit-shortcuts mb-0" aria-label="快速筛选">
+            <a class="btn btn-sm {% if risk == 'high' %}btn-primary{% else %}btn-outline-primary{% endif %}"
+               href="{{ quick_links.high_risk }}">只看高风险</a>
+            <a class="btn btn-sm {% if days == 7 %}btn-primary{% else %}btn-outline-primary{% endif %}"
+               href="{{ quick_links.last7 }}">最近 7 天</a>
+            <a class="btn btn-sm {% if days == 30 %}btn-primary{% else %}btn-outline-primary{% endif %}"
+               href="{{ quick_links.last30 }}">最近 30 天</a>
+        </nav>
     </div>
-</div>
+    {% if filter_chips %}
+    <div class="settings-inline team-audit-chips">
+        {% for chip in filter_chips %}
+        <a class="badge rounded-pill bg-primary-subtle text-primary-emphasis text-decoration-none"
+           href="{{ chip.remove_url }}" aria-label="移除筛选：{{ chip.label }}">
+            {{ chip.label }} ×
+        </a>
+        {% endfor %}
+        <a class="badge rounded-pill bg-body-secondary text-body-secondary text-decoration-none"
+           href="{% url 'totp:team_audit' team.id %}">清除全部</a>
+    </div>
+    {% endif %}
+    <form method="get" class="team-audit-filter-grid" role="search" aria-label="团队审计筛选">
+        {% if risk %}<input type="hidden" name="risk" value="{{ risk }}">{% endif %}
+        {% if days %}<input type="hidden" name="days" value="{{ days }}">{% endif %}
+        <div class="team-form-field">
+            <label class="form-label small text-muted mb-1" for="auditAction">动作</label>
+            <select class="form-select" name="action" id="auditAction">
+                <option value="">全部</option>
+                {% for value,label in action_choices %}
+                <option value="{{ value }}" {% if selected_action == value %}selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="team-form-field">
+            <label class="form-label small text-muted mb-1" for="auditActor">操作人</label>
+            <select class="form-select" name="actor" id="auditActor">
+                <option value="">全部</option>
+                {% for row in actor_options %}
+                <option value="{{ row.actor_id }}" {% if selected_actor == row.actor_id|stringformat:'s' %}selected{% endif %}>
+                    {{ row.actor__username }}{% if row.actor__email %}（{{ row.actor__email }}）{% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="team-form-field">
+            <label class="form-label small text-muted mb-1" for="auditTarget">目标用户</label>
+            <select class="form-select" name="target" id="auditTarget">
+                <option value="">全部</option>
+                {% for row in target_options %}
+                <option value="{{ row.target_user_id }}" {% if selected_target == row.target_user_id|stringformat:'s' %}selected{% endif %}>
+                    {{ row.target_user__username }}{% if row.target_user__email %}（{{ row.target_user__email }}）{% endif %}
+                </option>
+                {% endfor %}
+            </select>
+        </div>
+        <div class="team-form-field team-audit-filter-search">
+            <label class="form-label small text-muted mb-1" for="auditQuery">搜索</label>
+            <input type="search" class="form-control" id="auditQuery" name="q" value="{{ q|default_if_none:'' }}" placeholder="搜索关键词" maxlength="80" enterkeyhint="search">
+        </div>
+        <div class="d-flex gap-2 team-audit-filter-actions">
+            <button class="btn btn-primary flex-grow-1" type="submit">筛选</button>
+            <a class="btn btn-outline-secondary flex-grow-1" href="{% url 'totp:team_audit' team.id %}">重置</a>
+        </div>
+    </form>
+</section>
+
+<section class="account-panel team-audit-results" aria-labelledby="auditTimelineTitle">
+    <div class="team-panel-heading account-header">
+        <div class="settings-inline">
+            <h2 id="auditTimelineTitle"><i class="bi bi-clock-history" aria-hidden="true"></i>审计时间线</h2>
+            {% if is_filtered %}<span class="account-count">当前结果 {{ filtered_count }} 条</span>{% endif %}
+        </div>
+        <a href="{% url 'totp:team_audit_export' team.id %}{% if querystring %}?{{ querystring }}{% endif %}"
+           data-app-no-nav="1" title="导出当前筛选结果，最多 20000 条">
+            <i class="bi bi-download" aria-hidden="true"></i>导出 CSV
+        </a>
+    </div>
+    <a href="{{ request.get_full_path }}" class="audit-refresh" data-audit-latest="{{ latest_audit }}" hidden>有新记录，点击刷新</a>
+    {% if filtered_count > 20000 %}
+    <p class="settings-note">CSV 最多导出前 20000 条记录。请缩小筛选范围后再导出。</p>
+    {% endif %}
+    {% if records %}
+    <div class="team-audit-feed">
+        {% for record in records %}
+        <article class="team-audit-item" data-state="{{ record.ui_meta.variant }}">
+            <div class="team-audit-item-head">
+                <div class="team-audit-item-title-wrap">
+                    <span class="team-audit-item-icon">
+                        <i class="bi {{ record.ui_meta.icon }}" aria-hidden="true"></i>
+                    </span>
+                    <div>
+                        <h3 class="team-audit-item-title mb-0">{{ record.get_action_display }}</h3>
+                        <div class="team-audit-item-meta">
+                            <time datetime="{{ record.created_at|date:'c' }}">{{ record.created_at|date:"Y-m-d H:i:s" }}</time>
+                            <span>操作人：{% if record.actor %}{{ record.actor.username }}{% else %}系统{% endif %}</span>
+                            {% if record.target_user %}
+                            <span>目标：{{ record.target_user.username }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                <span class="badge rounded-pill bg-{{ record.ui_meta.variant }}-subtle text-{{ record.ui_meta.variant }}-emphasis fw-semibold">
+                    {{ record.ui_meta.group }}
+                </span>
+            </div>
+
+            {% if record.old_value or record.new_value %}
+            <div class="team-audit-item-values">
+                {% if record.old_value %}<span class="text-muted"><span class="visually-hidden">变更前</span>{{ record.old_value }}</span>{% endif %}
+                {% if record.old_value and record.new_value %}<i class="bi bi-arrow-right" aria-hidden="true"></i>{% endif %}
+                {% if record.new_value %}<strong><span class="visually-hidden">变更后</span>{{ record.new_value }}</strong>{% endif %}
+                {% if record.metadata.entry_ids %}<span class="text-muted">· {{ record.metadata.entry_ids|length }} 条密钥</span>
+                {% elif record.metadata.entry_name %}<span class="text-muted">· {{ record.metadata.entry_name }}</span>{% endif %}
+            </div>
+            {% endif %}
+
+            {% if record.metadata_text and record.metadata_text != '{}' %}
+            <details class="team-audit-item-details">
+                <summary>查看详情</summary>
+                <pre class="small text-muted mb-0 mt-2">{{ record.metadata_text }}</pre>
+            </details>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="settings-empty">
+        <i class="bi bi-clock-history" aria-hidden="true"></i>
+        {% if is_filtered %}
+        <strong>未找到匹配的审计记录</strong>请尝试调整筛选条件。
+        {% else %}
+        <strong>暂无审计记录</strong>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    {% if page_obj.has_other_pages %}
+    <nav aria-label="团队审计分页">
+        <ul class="pagination justify-content-center flex-wrap mb-0">
+            {% if page_obj.has_previous %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.previous_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}" aria-label="上一页">
+                    <span aria-hidden="true">&laquo;</span>
+                </a>
+            </li>
+            {% else %}
+            <li class="page-item disabled"><span class="page-link">&laquo;</span></li>
+            {% endif %}
+
+            {% if page_window.0 != 1 %}
+            <li class="page-item"><a class="page-link" href="?page=1{% if querystring %}&amp;{{ querystring }}{% endif %}">1</a></li>
+            {% if show_start_ellipsis %}
+            <li class="page-item disabled"><span class="page-link">…</span></li>
+            {% endif %}
+            {% endif %}
+            {% for num in page_window %}
+            {% if num == page_obj.number %}
+            <li class="page-item active" aria-current="page"><span class="page-link">{{ num }}</span></li>
+            {% else %}
+            <li class="page-item"><a class="page-link" href="?page={{ num }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ num }}</a></li>
+            {% endif %}
+            {% endfor %}
+            {% if page_window|last != page_obj.paginator.num_pages %}
+            {% if show_end_ellipsis %}
+            <li class="page-item disabled"><span class="page-link">…</span></li>
+            {% endif %}
+            <li class="page-item"><a class="page-link" href="?page={{ page_obj.paginator.num_pages }}{% if querystring %}&amp;{{ querystring }}{% endif %}">{{ page_obj.paginator.num_pages }}</a></li>
+            {% endif %}
+
+            {% if page_obj.has_next %}
+            <li class="page-item">
+                <a class="page-link" href="?page={{ page_obj.next_page_number }}{% if querystring %}&amp;{{ querystring }}{% endif %}" aria-label="下一页">
+                    <span aria-hidden="true">&raquo;</span>
+                </a>
+            </li>
+            {% else %}
+            <li class="page-item disabled"><span class="page-link">&raquo;</span></li>
+            {% endif %}
+        </ul>
+    </nav>
+    {% endif %}
+</section>
 {% endblock %}

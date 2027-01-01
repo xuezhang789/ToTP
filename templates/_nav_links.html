@@ -17,7 +17,7 @@
     </li>
     <li class="nav-item{% if not guest %} d-none d-lg-block{% endif %}">
         <a class="nav-link" href="{% if guest %}{{ login_url }}?next={% endif %}{{ teams_url }}"
-           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' or next == teams_url %}aria-current="location"{% endif %}>
+           {% if current == 'teams' %}aria-current="page"{% elif current|slice:":5" == 'team_' or is_team_audit or next == teams_url %}aria-current="location"{% endif %}>
             <svg aria-hidden="true"><use href="{{ icons }}#people"/></svg>团队空间
         </a>
     </li>

@@ -43,6 +43,7 @@ from .views import (
 
 UserModel = get_user_model()
 HIGH_RISK_ACTIONS = [
+    TeamAudit.Action.ASSET_ACCESS,
     TeamAudit.Action.ASSET_DELETED,
     TeamAudit.Action.LINK_CREATED,
     TeamAudit.Action.LINKS_REVOKED_ALL,
@@ -63,7 +64,7 @@ def teams_overview(request):
     q = request.GET.get("q", "").strip()
     memberships = (
         TeamMembership.objects.filter(user=request.user, team__dissolved_at__isnull=True)
-        .select_related("team").only("role", "team__name")
+        .select_related("team").only("role", "joined_at", "team__name")
         .order_by("team__name", "team_id")
     )
     if q:
@@ -155,11 +156,10 @@ def team_actions_panel(request, team_id: int):
         .order_by("-created_at")[:30]
     )
     for audit in audits:
-        meta = _team_audit_ui_meta(audit.action)
-        audit.ui_meta = meta
-        audit.is_high_risk = meta.get("priority") == "high"
-    recent_high_risk = [a for a in audits if getattr(a, "is_high_risk", False)][:4]
-    recent_normal = [a for a in audits if not getattr(a, "is_high_risk", False)][:6]
+        audit.ui_meta = _team_audit_ui_meta(audit.action)
+    # 与审计页的计数和「只看高风险」筛选保持一致。
+    recent_high_risk = [a for a in audits if a.action in HIGH_RISK_ACTIONS][:4]
+    recent_normal = [a for a in audits if a.action not in HIGH_RISK_ACTIONS][:6]
     return render(
         request,
         "totp/_team_actions_panel.html",

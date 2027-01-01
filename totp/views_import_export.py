@@ -225,6 +225,7 @@ def batch_import_preview(request):
             "target_label": target_label,
             "asset_id": str(target_asset.id) if target_asset else "",
             "asset_name": target_asset.name if target_asset else "",
+            "asset_access_label": target_asset.get_access_display() if target_asset else ("全员可用" if target_team else ""),
             "preview_token": preview_token,
             "entries": entries_payload,
             "warnings": warnings,

@@ -314,7 +314,8 @@ def list_view(request):
     available_team_assets = []
     if selected_team is not None:
         available_team_assets = list(
-            TeamAsset.objects.filter(team=selected_team).only("name").order_by("name")
+            TeamAsset.objects.visible_to(request.user).filter(team=selected_team)
+            .only("name", "access", "updated_at").order_by("name")
         )
 
     categories = available_team_assets if selected_team else groups
@@ -348,7 +349,7 @@ def list_view(request):
         request.user.username, request.user.has_usable_password(),
         sort_mode, (privacy.configured_at, privacy.mask_codes, privacy.idle_minutes) if privacy else None,
         _membership_options(memberships, invitations),
-        [(c.pk, c.name) for c in categories],
+        [(c.pk, c.name, c.updated_at if selected_team else None) for c in categories],
     )
     # 复用分页、筛选和共享预取结果。即使列表为空也检查权限和新增记录。
     known_rows = set(request.headers.get("X-List-Rows", "").split(",")) if fragment else set()
@@ -437,24 +438,29 @@ def _cleanup_team_asset_user_roles(*, team: Team, user_id: int):
 
 
 def _team_audit_ui_meta(action: str):
-    if action in {TeamAudit.Action.ASSET_CREATED, TeamAudit.Action.ASSET_UPDATED, TeamAudit.Action.ASSET_CHANGED}:
-        return {"group": "资产", "variant": "info", "priority": "normal", "icon": "bi-folder"}
+    if action == TeamAudit.Action.ASSET_ACCESS:
+        return {"group": "资产", "variant": "warning", "icon": "bi-shield-lock"}
+    if action in {
+        TeamAudit.Action.ASSET_CREATED, TeamAudit.Action.ASSET_UPDATED,
+        TeamAudit.Action.ASSET_CHANGED, TeamAudit.Action.DETAILS_UPDATED,
+    }:
+        return {"group": "资产", "variant": "info", "icon": "bi-folder"}
     if action == TeamAudit.Action.ASSET_DELETED:
-        return {"group": "资产", "variant": "warning", "priority": "high", "icon": "bi-folder-minus"}
+        return {"group": "资产", "variant": "warning", "icon": "bi-folder-minus"}
     if action == TeamAudit.Action.LINK_REVOKED:
-        return {"group": "链接", "variant": "secondary", "priority": "normal", "icon": "bi-link-45deg"}
+        return {"group": "链接", "variant": "secondary", "icon": "bi-link-45deg"}
     if action in {
         TeamAudit.Action.LINK_CREATED,
         TeamAudit.Action.LINKS_REVOKED_ALL,
         TeamAudit.Action.LINKS_REVOKE_REMINDER_SENT,
     }:
-        return {"group": "链接", "variant": "danger", "priority": "high", "icon": "bi-link-45deg"}
+        return {"group": "链接", "variant": "danger", "icon": "bi-link-45deg"}
     if action in {
         TeamAudit.Action.MEMBER_ROLE_CHANGED,
         TeamAudit.Action.MEMBER_REMOVED,
         TeamAudit.Action.MEMBER_LEFT,
     }:
-        return {"group": "成员", "variant": "warning", "priority": "high", "icon": "bi-people"}
+        return {"group": "成员", "variant": "warning", "icon": "bi-people"}
     if action in {
         TeamAudit.Action.INVITE_SENT,
         TeamAudit.Action.INVITE_UPDATED,
@@ -462,12 +468,12 @@ def _team_audit_ui_meta(action: str):
         TeamAudit.Action.INVITE_ACCEPTED,
         TeamAudit.Action.INVITE_DECLINED,
     }:
-        return {"group": "邀请", "variant": "info", "priority": "normal", "icon": "bi-envelope"}
+        return {"group": "邀请", "variant": "info", "icon": "bi-envelope"}
     if action in {TeamAudit.Action.TRANSFERRED, TeamAudit.Action.DISSOLVED, TeamAudit.Action.ACCOUNT_SHARED}:
-        return {"group": "团队", "variant": "warning", "priority": "high", "icon": "bi-shield-lock"}
+        return {"group": "团队", "variant": "warning", "icon": "bi-shield-lock"}
     if action in {TeamAudit.Action.TEAM_CREATED, TeamAudit.Action.TEAM_RENAMED, TeamAudit.Action.ACCOUNT_UNSHARED}:
-        return {"group": "团队", "variant": "secondary", "priority": "normal", "icon": "bi-building"}
-    return {"group": "其他", "variant": "secondary", "priority": "normal", "icon": "bi-info-circle"}
+        return {"group": "团队", "variant": "secondary", "icon": "bi-building"}
+    return {"group": "其他", "variant": "secondary", "icon": "bi-info-circle"}
 
 
 @login_required
@@ -525,11 +531,6 @@ def add_entry(request):
                 request.user, team_id, require_manage=True
             )
             team = membership.team
-            if asset_id:
-                try:
-                    asset = TeamAsset.objects.get(pk=int(asset_id), team=team)
-                except (TeamAsset.DoesNotExist, ValueError, TypeError, OverflowError):
-                    return invalid("资产已不可用，请重新选择。", "asset_id")
         if group_id and team is None:
             try:
                 group = Group.objects.get(pk=int(group_id), user=request.user)
@@ -553,6 +554,13 @@ def add_entry(request):
                     team=team, user=request.user, team__dissolved_at=None, role__in=TEAM_MANAGER_ROLES,
                 ).exists():
                     return invalid("团队权限已变化，请重新选择空间。", "team_id")
+                if team and asset_id:
+                    try:
+                        asset = TeamAsset.objects.select_for_update().get(pk=int(asset_id), team=team)
+                    except (TeamAsset.DoesNotExist, ValueError, TypeError, OverflowError):
+                        return invalid("资产已不可用，请重新选择。", "asset_id")
+                    if "asset_version" in request.POST and request.POST["asset_version"] != asset.updated_at.isoformat():
+                        return invalid("资产或访问范围已变更，请重新选择并核对。", "asset_id")
                 entry = TOTPEntry.objects.create(
                     user=request.user,
                     team=team,
@@ -1115,7 +1123,7 @@ def _edit_conflict():
     return JsonResponse({"ok": False, "message": "账号已在其他页面变更，请刷新后再编辑。"}, status=409)
 
 
-def _save_entry_change(request, entry, field, value):
+def _save_entry_change(request, entry, field, value, **details):
     """兼容旧客户端。按原值更新单个字段，避免覆盖其他设备的改动。"""
     current = getattr(entry, field)
     if request.POST.get("previous", str(current or "")) != str(current or ""):
@@ -1123,11 +1131,11 @@ def _save_entry_change(request, entry, field, value):
     previous_version = entry.updated_at
     if request.POST.get("version", previous_version.isoformat()) != previous_version.isoformat():
         return False
-    if current == value:
+    if current == value and all(getattr(entry, key) == val for key, val in details.items()):
         return True
     entry.updated_at = timezone.now()
     return TOTPEntry.objects.filter(pk=entry.pk, updated_at=previous_version, **{field: current}).update(
-        **{field: value}, updated_at=entry.updated_at,
+        **{field: value}, **details, updated_at=entry.updated_at,
     )
 
 
@@ -1195,17 +1203,23 @@ def update_entry_asset(request, pk: int):
         except (TeamAsset.DoesNotExist, ValueError, TypeError, OverflowError):
             return JsonResponse({"error": "invalid_asset"}, status=400)
 
+    for item in (entry.asset, asset):
+        if item and request.POST.get(f"asset_version_{item.pk}", item.updated_at.isoformat()) != item.updated_at.isoformat():
+            return _edit_conflict()
     old_asset = entry.asset.name if entry.asset else ""
     if not _save_entry_change(request, entry, "asset_id", asset.pk if asset else None):
         return _edit_conflict()
     if entry.asset_id != (asset.pk if asset else None):
+        revoked = 0
+        if any(a and a.access != TeamAsset.Access.ALL for a in (entry.asset, asset)):
+            revoked = OneTimeLink.active.filter(entry=entry).update(revoked_at=timezone.now())
         log_entry_audit(
             entry,
             request.user,
             TOTPEntryAudit.Action.ASSET_CHANGED,
             old_value=old_asset,
             new_value=asset.name if asset else "",
-            metadata={"space": "team", "team_id": entry.team_id},
+            metadata={"space": "team", "team_id": entry.team_id, "revoked_links": revoked},
         )
     return JsonResponse(
         {
@@ -1238,7 +1252,11 @@ def rename_entry(request, pk: int):
             },
             status=400,
         )
-    if len(new_name) > ENTRY_NAME_MAX_LENGTH:
+    try:
+        details = clean_details({k: request.POST.get(k, getattr(entry, k)) for k in DETAIL_FIELDS})
+    except DetailError as exc:
+        return JsonResponse({"ok": False, "message": str(exc), "field": exc.field}, status=400)
+    if len(new_name) > ENTRY_NAME_MAX_LENGTH or "\x00" in new_name:
         return JsonResponse(
             {
                 "ok": False,
@@ -1280,10 +1298,19 @@ def rename_entry(request, pk: int):
         )
 
     old_name = entry.name
+    changed_fields = [key for key, value in details.items() if value != getattr(entry, key)]
     try:
         with transaction.atomic():
-            if not _save_entry_change(request, entry, "name", new_name):
+            if not _save_entry_change(request, entry, "name", new_name, **details):
                 return _edit_conflict()
+            if old_name != new_name or changed_fields:
+                renamed = old_name != new_name
+                log_entry_audit(
+                    entry, request.user,
+                    TOTPEntryAudit.Action.RENAMED if renamed else TOTPEntryAudit.Action.DETAILS_UPDATED,
+                    old_value=old_name if renamed else "", new_value=new_name if renamed else "",
+                    metadata={"space": "team" if entry.team_id else "personal", "fields": changed_fields},
+                )
     except IntegrityError:
         return JsonResponse(
             {
@@ -1293,18 +1320,7 @@ def rename_entry(request, pk: int):
             },
             status=400,
         )
-    log_entry_audit(
-        entry,
-        request.user,
-        TOTPEntryAudit.Action.RENAMED,
-        old_value=old_name,
-        new_value=new_name,
-        metadata={
-            "space": "team" if entry.team_id else "personal",
-        },
-    )
-
-    return JsonResponse({"ok": True, "name": new_name, "version": entry.updated_at.isoformat()})
+    return JsonResponse({"ok": True, "name": new_name, "details": details, "version": entry.updated_at.isoformat()})
 
 _views_assets = import_module(".views_assets", __package__)
 team_asset_assign_entries = _views_assets.team_asset_assign_entries
@@ -1312,6 +1328,7 @@ team_asset_create = _views_assets.team_asset_create
 team_asset_delete = _views_assets.team_asset_delete
 team_asset_detail = _views_assets.team_asset_detail
 team_asset_edit = _views_assets.team_asset_edit
+team_asset_entry_edit = _views_assets.team_asset_entry_edit
 team_asset_options = _views_assets.team_asset_options
 team_asset_remove_entries = _views_assets.team_asset_remove_entries
 team_assets = _views_assets.team_assets

@@ -1,0 +1,10 @@
+<a class="btn btn-outline-secondary" href="{% url 'totp:team_asset_edit' team.id asset.id %}" aria-label="编辑资产 {{ asset.name }}">编辑</a>
+{% if not asset.delete_blocked %}
+<form method="post" action="{% url 'totp:team_asset_delete' team.id asset.id %}">
+    {% csrf_token %}
+    <input type="hidden" name="revision" value="{{ asset.delete_revision }}">
+    <button class="btn btn-outline-danger" type="submit" aria-label="删除资产 {{ asset.name }}"
+            data-confirm-title="删除资产" data-confirm-ok="删除资产" data-confirm="确定删除资产「{{ asset.name }}」吗？"
+            data-confirm-hint="关联的密钥将保留在团队的未归属列表中。">删除</button>
+</form>
+{% endif %}

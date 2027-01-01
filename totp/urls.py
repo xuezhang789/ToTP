@@ -32,6 +32,11 @@ urlpatterns = [
     path("teams/<int:team_id>/assets/create/", views.team_asset_create, name="team_asset_create"),
     path("teams/<int:team_id>/assets/<int:asset_id>/", views.team_asset_detail, name="team_asset_detail"),
     path("teams/<int:team_id>/assets/<int:asset_id>/edit/", views.team_asset_edit, name="team_asset_edit"),
+    path(
+        "teams/<int:team_id>/assets/<int:asset_id>/entries/<int:entry_id>/edit/",
+        views.team_asset_entry_edit,
+        name="team_asset_entry_edit",
+    ),
     path("teams/<int:team_id>/assets/<int:asset_id>/delete/", views.team_asset_delete, name="team_asset_delete"),
     path(
         "teams/<int:team_id>/assets/<int:asset_id>/entries/assign/",

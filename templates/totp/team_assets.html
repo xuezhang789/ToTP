@@ -1,113 +1,77 @@
-{% extends 'base.html' %}
+{% extends 'totp/_team_page.html' %}
 {% load static %}
 {% block title %}团队资产{% endblock %}
-
-{% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
-                    <span>/</span>
-                    <span class="fw-semibold">{{ team.name }}</span>
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">资产目录</h1>
-                </div>
-            </div>
-            <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' team.id %}">
-                    <i class="bi bi-layout-sidebar-inset me-1"></i> 团队成员
-                </a>
-                <a class="btn btn-outline-secondary" href="{% url 'totp:list' %}?space=team:{{ team.id }}">
-                    <i class="bi bi-box-arrow-up-right me-1"></i> 团队验证码
-                </a>
-                {% if can_manage %}
-                <a class="btn btn-primary" href="{% url 'totp:team_asset_create' team.id %}">
-                    <i class="bi bi-plus-lg me-1"></i> 新建资产
-                </a>
-                {% endif %}
-            </div>
-        </div>
-
-        <p class="team-page-summary mb-0">资产 {{ asset_summary.asset_total }} · 成员 {{ asset_summary.member_total }} · 团队密钥 {{ asset_summary.entry_total }} · 未归属 {{ asset_summary.unassigned_entries }}</p>
-    </section>
-
-    <section class="team-page-panel">
-        <form method="get" action="{% url 'totp:team_assets' team.id %}" class="team-page-toolbar">
-            <div class="team-page-toolbar-search">
-                <div class="input-group">
-                    <span class="input-group-text bg-transparent">
-                        <i class="bi bi-search"></i>
-                    </span>
-                    <input class="form-control" name="q" type="search" aria-label="搜索资产名称、描述、负责人或关注人" enterkeyhint="search" value="{{ q|default_if_none:'' }}" placeholder="资产名称、描述或成员" maxlength="80">
-                    <button class="btn btn-primary" type="submit">搜索</button>
-                    {% if q %}
-                    <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">重置</a>
-                    {% endif %}
-                </div>
-            </div>
-        </form>
-    </section>
-
-    {% if assets %}
-    <section class="team-page-section">
-        <div class="team-page-section-head">
-            <div>
-                <div class="team-page-panel-title">{% if q %}找到 {{ assets|length }} 个资产{% else %}资产清单{% endif %}</div>
-            </div>
-        </div>
-        <div class="team-collection-grid team-asset-card-grid">
-            {% for asset in assets %}
-            <article class="team-entity-card team-asset-card">
-                <div class="team-entity-card-head">
-                    <div class="min-width-0">
-                        <h2 class="team-entity-card-title mb-1">
-                            <a class="text-decoration-none" href="{% url 'totp:team_asset_detail' team.id asset.id %}">
-                                {{ asset.name }}
-                            </a>
-                        </h2>
-                        {% if asset.description %}<div class="team-entity-card-subtitle">{{ asset.description|truncatechars:120 }}</div>{% endif %}
-                    </div>
-                    <span class="badge bg-primary-subtle text-primary-emphasis">密钥 {{ asset.entry_count }}</span>
-                </div>
-                <div class="asset-people">
-                    <div><span class="text-muted">负责人</span> {{ asset.owners.all|join:"、"|default:"未设置" }}</div>
-                    <div><span class="text-muted">关注人</span> {{ asset.watchers.all|join:"、"|default:"未设置" }}</div>
-                </div>
-                <div class="team-entity-card-actions">
-                    <a class="btn btn-sm btn-outline-primary" href="{% url 'totp:team_asset_detail' team.id asset.id %}">{% if can_manage %}分配密钥{% else %}查看详情{% endif %}</a>
-                    {% if can_manage %}
-                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'totp:team_asset_edit' team.id asset.id %}">编辑</a>
-                    <form method="post" action="{% url 'totp:team_asset_delete' team.id asset.id %}">
-                        {% csrf_token %}
-                        <input type="hidden" name="revision" value="{{ asset.delete_revision }}">
-                        <button class="btn btn-sm btn-outline-danger" type="submit"
-                                data-confirm-title="删除资产" data-confirm-ok="删除资产" data-confirm="确定删除资产「{{ asset.name }}」吗？删除后其关联密钥将变为未归属。">
-                            删除
-                        </button>
-                    </form>
-                    {% endif %}
-                </div>
-            </article>
-            {% endfor %}
-        </div>
-    </section>
-    {% else %}
-    <section class="team-page-empty">
-        {% if q %}
-        <p class="lead mb-2">未找到匹配的资产</p>
-        <p class="text-muted mb-3">尝试换个关键词，或重置筛选条件。</p>
-        <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">重置搜索</a>
-        {% else %}
-        <p class="lead mb-2">还没有团队资产</p>
-        <p class="text-muted mb-3">创建资产后，可以把团队密钥按系统或项目归档，并指定负责人。</p>
+{% block team_styles %}<link rel="stylesheet" href="{% static 'css/team-assets.css' %}">{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='资产目录' active='assets' %}
+<section class="account-panel asset-directory">
+    <div class="team-panel-heading">
+        <h2><i class="bi bi-collection" aria-hidden="true"></i>资产清单</h2>
         {% if can_manage %}
-        <a class="btn btn-primary" href="{% url 'totp:team_asset_create' team.id %}">新建资产</a>
+        <a class="btn btn-primary" href="{% url 'totp:team_asset_create' team.id %}">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i> 新建资产
+        </a>
         {% endif %}
-        {% endif %}
-    </section>
+    </div>
+    <dl class="account-totals asset-totals">
+        <div><dt>{% if not can_manage %}可见{% endif %}资产</dt><dd>{{ asset_summary.asset_total }}</dd></div>
+        <div><dt>团队成员</dt><dd>{{ asset_summary.member_total }}</dd></div>
+        <div><dt>{% if can_manage %}团队{% else %}可用{% endif %}密钥</dt><dd>{{ asset_summary.entry_total }}</dd></div>
+        <div><dt>待分配</dt><dd>{{ asset_summary.unassigned_entries }}</dd></div>
+    </dl>
+    {% if assets or q %}
+    <form method="get" action="{% url 'totp:team_assets' team.id %}" class="asset-search" role="search">
+        <div class="access-input">
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input class="form-control" name="q" type="search" aria-label="搜索资产名称、描述、负责人或关注人" enterkeyhint="search"
+                   value="{{ q|default_if_none:'' }}" placeholder="搜索资产名称、描述或成员" maxlength="80">
+        </div>
+        <button class="btn btn-outline-primary" type="submit">搜索</button>
+    </form>
     {% endif %}
-</div>
+    {% if q %}
+    <div class="team-panel-heading">
+        <p class="settings-note">{% if assets %}找到 {{ assets|length }} 个资产{% else %}未找到匹配的资产{% endif %}</p>
+        <a href="{% url 'totp:team_assets' team.id %}">重置搜索</a>
+    </div>
+    {% endif %}
+    {% if assets %}
+    <ul class="settings-list">
+        {% for asset in assets %}
+        <li class="asset-row">
+            <div>
+                <h3><a href="{% url 'totp:team_asset_detail' team.id asset.id %}">{{ asset.name }}</a></h3>
+                {% if asset.description %}<small>{{ asset.description|truncatechars:120 }}</small>{% endif %}
+                <div class="settings-inline asset-labels">
+                    <span class="account-count">密钥 {{ asset.entry_count }}</span>
+                    <span class="account-state">
+                        <i class="bi {% if asset.access == 'all' %}bi-people{% else %}bi-lock{% endif %}" aria-hidden="true"></i>
+                        {{ asset.get_access_display }}
+                    </span>
+                </div>
+            </div>
+            <dl class="asset-people-list">
+                <div><dt>负责人</dt><dd>{{ asset.owners.all|join:"、"|default:"未设置" }}</dd></div>
+                <div><dt>关注人</dt><dd>{{ asset.watchers.all|join:"、"|default:"未设置" }}</dd></div>
+            </dl>
+            <div class="asset-actions">
+                <a class="btn btn-outline-primary" href="{% url 'totp:team_asset_detail' team.id asset.id %}">{% if can_manage %}分配密钥{% else %}查看详情{% endif %}</a>
+                {% if can_manage %}{% include 'totp/_asset_actions.html' %}{% endif %}
+            </div>
+        </li>
+        {% endfor %}
+    </ul>
+    {% elif not q %}
+    <div class="settings-empty">
+        <i class="bi bi-collection" aria-hidden="true"></i>
+        {% if can_manage %}
+        <strong>还没有团队资产</strong>
+        按系统或项目新建资产，即可分配密钥并指定负责人。
+        {% else %}
+        <strong>暂无可见资产</strong>
+        如需访问某个资产，请联系团队管理员。
+        {% endif %}
+    </div>
+    {% endif %}
+</section>
 {% endblock %}

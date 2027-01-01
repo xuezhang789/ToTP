@@ -1,0 +1,17 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/account-settings.css' %}">
+<link rel="stylesheet" href="{% static 'css/team.css' %}">
+{% block team_styles %}{% endblock %}
+{% endblock %}
+{% block content %}
+{# 仅目录和成员页按整页版本同步。资产和审计有各自的局部刷新机制。 #}
+{% with current=request.resolver_match.url_name %}
+<div class="settings-workspace team-workspace{% if current == 'teams' or current == 'team_home' %} teams-workspace{% endif %}"
+     {% if current == 'teams' or current == 'team_home' %}data-revision="{{ revision }}"{% if membership %} data-role="{{ membership.role }}"{% endif %}{% endif %}>
+    {% block team_content %}{% endblock %}
+</div>
+{% endwith %}
+{% block team_dialogs %}{% endblock %}
+{% endblock %}

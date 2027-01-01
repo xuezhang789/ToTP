@@ -3,6 +3,32 @@
   const scope = document.currentScript.dataset;
   const detail = document.querySelector('[data-asset-revision]');
   const audit = document.querySelector('[data-audit-latest]');
+  const entryForm = document.getElementById('assetEntryDetails');
+  const assetAccess = document.getElementById('assetAccess');
+  if (assetAccess) {
+    const lists = assetAccess.form.querySelectorAll('select[multiple]');
+    // 保留原生多选和键盘交互。即使部分选项滚出了视野，也能核对已选人数。
+    function showSelection(list) {
+      const count = list.labels[0].querySelector('.account-count');
+      count.hidden = list.disabled || !list.selectedOptions.length;
+      count.textContent = '已选 ' + list.selectedOptions.length;
+    }
+    for (const list of lists) {
+      const count = document.createElement('span');
+      count.className = 'account-count';
+      count.setAttribute('aria-live', 'polite');
+      list.labels[0].append(count);
+      list.addEventListener('change', () => showSelection(list));
+    }
+    function updateAccessControls() {
+      document.getElementById('assetViewers').disabled = assetAccess.value !== 'selected';
+      document.getElementById('assetEditors').disabled = assetAccess.value === 'managers';
+      lists.forEach(showSelection);
+    }
+    assetAccess.addEventListener('change', updateAccessControls);
+    window.addEventListener('pageshow', updateAccessControls);
+    updateAccessControls();
+  }
   let saving = false;
   let assetRequest;
   function updateSelection(panel) {
@@ -108,6 +134,14 @@
     if (detail) return syncAsset();
     checking = true;
     try {
+      if (entryForm) {
+        const check = await fetch(location.href, {
+          headers: { 'X-Requested-With': 'asset-entry-access', 'X-Team-Viewer': scope.viewer },
+          cache: 'no-store', signal: AbortSignal.timeout(10000),
+        });
+        if (check.redirected || check.status === 404) location.replace('/?space=personal');
+        return;
+      }
       const headers = { 'X-Requested-With': workspace ? 'team-sync' : 'team-access' };
       if (audit) headers['X-Audit-Latest'] = audit.dataset.auditLatest;
       const response = await fetch(workspace ? location.href : scope.home, {

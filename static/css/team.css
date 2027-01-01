@@ -1,0 +1,195 @@
+/* 团队页面与账号设置共用标题、面板、列表和状态。 */
+.team-workspace :is(.btn, .form-control, .form-select, .dropdown-item),
+.team-invitations .btn { min-height: 44px; }
+.team-workspace .btn, .team-invitations .btn { font-size: .925rem; }
+.team-workspace form, .team-invitations form { margin: 0; min-width: 0; }
+.team-workspace :is(.account-panel, .asset-detail, .team-panel-heading) { min-width: 0; }
+.team-workspace .asset-detail { display: grid; grid-template-columns: minmax(0, 1fr); gap: inherit; }
+.team-workspace h2 { line-height: 1.4; }
+/* 团队导航和个人验证码使用同一套空间导航。 */
+.team-panel-heading, .space-context, .space-identity, .space-nav, .team-entry-links {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.team-panel-heading { flex-wrap: wrap; justify-content: space-between; }
+.space-context {
+  background: var(--app-surface);
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-xl);
+  justify-content: space-between;
+  padding: .6rem .75rem .6rem 1.25rem;
+}
+.space-identity { min-width: 0; gap: .65rem; }
+.space-identity > i { color: var(--app-primary); font-size: 1.2rem; }
+.space-identity strong { font-size: 1.02rem; font-weight: 650; }
+.space-identity .team-rename, .space-nav :is(a, button), .team-entry-links a:not(.btn), .invite-jump {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .4rem;
+  border-radius: var(--app-radius-md);
+  background: none;
+  color: var(--app-muted-color);
+  text-decoration: none;
+  border: 0;
+  min-height: 44px;
+  font-size: .9rem;
+  font-weight: 500;
+  padding-inline: .8rem;
+}
+.space-identity .team-rename { width: 44px; flex: none; margin-left: -.45rem; }
+.space-nav { flex: none; gap: .25rem; }
+.space-nav :is(a, button) { white-space: nowrap; }
+.space-nav a[aria-current], .space-nav :is(a, button):hover, .team-rename:hover, .team-entry-links a:not(.btn):hover {
+  color: var(--app-primary-dark);
+  background: var(--app-primary-soft);
+}
+.space-nav a[aria-current] { font-weight: 650; }
+.team-workspace .role-owner, .team-monogram, .personal-code-nav .account-state {
+  color: var(--app-primary-dark);
+  background: var(--app-primary-soft);
+}
+.team-workspace .role-admin {
+  background: color-mix(in srgb, var(--app-success) 10%, var(--app-surface));
+  color: var(--app-success);
+}
+
+/* 团队目录、邀请与成员 */
+.team-search { flex: 0 1 21rem; min-width: 0; }
+.team-search .btn { width: 44px; }
+.team-directory .settings-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .6rem;
+}
+.team-destination {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: .85rem;
+  text-decoration: none;
+  min-height: 44px;
+}
+.team-destination:hover strong { color: var(--app-primary); }
+.team-monogram {
+  display: grid;
+  place-items: center;
+  border-radius: var(--app-radius-lg);
+  width: 2.55rem;
+  height: 2.55rem;
+  font-weight: 650;
+}
+.team-entry-links { gap: .25rem; }
+.team-entry-links .btn { margin-left: .5rem; }
+.team-entry-links .bi-chevron-right { font-size: .75rem; }
+.team-invitations .settings-row, #invite .settings-row {
+  grid-template-columns: minmax(0, 1fr);
+  gap: .7rem;
+}
+.team-invitations .settings-row { scroll-margin-top: 5rem; }
+.team-invitations .settings-row:target {
+  border-radius: var(--app-radius-lg);
+  background: var(--app-primary-soft);
+  padding: .8rem;
+}
+.team-inbox { margin-bottom: .75rem; border-radius: var(--app-radius-lg); background: var(--app-primary-soft); }
+.team-inbox summary { font-size: .9rem; color: var(--app-primary-dark); min-height: 44px; padding: .7rem 1rem; }
+.team-inbox .team-invitations { padding: 1rem; }
+.entry-workspace .team-invitations .settings-row { grid-template-columns: minmax(0, 1fr) auto; }
+.member-list .settings-row { grid-template-columns: auto minmax(0, 1fr) auto; min-height: 44px; }
+.member-list:has(.dropdown) .settings-row { grid-template-columns: auto minmax(0, 1fr) auto 44px; }
+.member-list .team-monogram { border-radius: 50%; color: var(--app-muted-color); background: var(--app-surface-alt); }
+.team-self { color: var(--app-primary); font-size: .82rem; }
+.member-list .team-member-menu { width: 44px; border-color: transparent; }
+.member-list .team-member-menu:is(:hover, .show) { background: var(--app-surface-alt); }
+.invite-jump { color: var(--app-primary); padding: 0; margin-block: -.6rem; }
+.invite-line { display: grid; gap: .85rem; grid-template-columns: minmax(0, 1fr); }
+.invite-line .form-label { font-size: .93rem; font-weight: 550; }
+.invite-line .btn { justify-self: end; }
+#invite h3 { font-size: .96rem; font-weight: 600; margin-bottom: .8rem; }
+.team-workspace :is(#members, #invite):target { border-color: var(--app-primary); }
+.team-danger summary, #teamSidebarPanel summary {
+  min-height: 44px;
+  padding: .65rem 0;
+  color: var(--app-danger);
+  font-size: .93rem;
+  font-weight: 550;
+}
+.team-danger:not([open]) { margin-block: -.6rem; }
+.team-danger summary { display: flex; align-items: center; gap: .5rem; }
+.team-danger summary::-webkit-details-marker { display: none; }
+.team-danger summary::after {
+  content: "";
+  margin-left: auto;
+  margin-right: .4rem;
+  width: .52rem;
+  height: .52rem;
+  border: solid currentColor;
+  border-width: 0 1.5px 1.5px 0;
+  transform: rotate(45deg);
+}
+.team-danger[open] summary::after { transform: rotate(225deg); }
+.team-danger p { font-size: .9rem; color: var(--app-muted-color); }
+.team-controls > .settings-actions .btn { flex: 1 1 auto; white-space: nowrap; }
+
+/* 分享与安全侧栏 */
+#teamActionsOffcanvas { --bs-offcanvas-width: 27rem; --bs-offcanvas-bg: var(--app-surface); }
+#teamActionsOffcanvas .offcanvas-header { justify-content: space-between; gap: 1rem; border-bottom: 1px solid var(--app-border-color); }
+#teamActionsOffcanvas .offcanvas-header .btn-close { flex: none; }
+#teamSidebarPanel { display: block; }
+#teamActionsOffcanvas h2, #teamSidebarPanel h3 { font-weight: 650; font-size: 1.1rem; margin: 0 0 .3rem; }
+#teamActionsOffcanvas h2 i { margin-right: .5rem; color: var(--app-primary); }
+#teamSidebarPanel h3 { margin-top: 1.5rem; font-size: 1rem; }
+.team-security-links { display: grid; gap: .35rem; }
+.team-security-links a {
+  display: flex;
+  align-items: center;
+  padding: .7rem .8rem;
+  gap: .5rem;
+  font-size: .9rem;
+  min-height: 44px;
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface-alt);
+  color: var(--app-text-color);
+  text-decoration: none;
+}
+.team-security-links a:hover { background: var(--app-primary-soft); }
+.team-security-links i { color: var(--app-primary); }
+.team-security-links .bi-chevron-right { font-size: .75rem; color: var(--app-muted-color); }
+.team-security-links small { margin-left: auto; color: var(--app-muted-color); }
+.team-event { font-size: .9rem; padding-block: .75rem; }
+.team-event + .team-event { border-top: 1px solid var(--app-border-color); }
+.team-event .settings-note { font-size: .8rem; margin-top: .28rem; }
+.team-event time { margin-left: auto; }
+
+@media (max-width: 991.98px) {
+  .space-context { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; padding: 0 .85rem; }
+  .space-identity { min-height: 3.45rem; padding-block: .35rem; }
+  .space-nav { border-top: 1px solid var(--app-border-color); padding-block: .35rem; }
+  .space-nav :is(a, button) { flex: 1; padding-inline: .3rem; }
+  .team-overview .team-invitations { grid-row: 1; }
+}
+@media (max-width: 575.98px) {
+  .space-context { padding-inline: .65rem; }
+  .space-identity { gap: .5rem; }
+  .space-identity strong { font-size: .95rem; }
+  .space-identity .team-rename { margin-right: -.4rem; }
+  .space-nav { gap: .15rem; }
+  .space-nav i, .space-nav .space-nav-extra { display: none; }
+  .space-nav :is(a, button) { font-size: .88rem; padding-inline: .1rem; }
+  .team-search { flex: 1 0 100%; }
+  .team-directory .settings-row, .entry-workspace .team-invitations .settings-row { grid-template-columns: minmax(0, 1fr); }
+  .team-entry-links { justify-content: space-between; }
+  .team-entry-links a:not(.btn) { padding-inline: .35rem; }
+  .team-workspace .team-entry-links .btn { margin-left: 0; padding-inline: .6rem; }
+  .team-monogram { width: 2.15rem; height: 2.15rem; }
+  .member-list .settings-row { column-gap: .45rem; }
+  .member-list .account-state { padding-inline: .45rem; }
+  .invite-line .btn { width: 100%; }
+}
+@media (max-width: 374.98px) {
+  .member-list .settings-row .team-monogram { display: none; }
+  .member-list .settings-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .member-list:has(.dropdown) .settings-row { grid-template-columns: minmax(0, 1fr) auto 44px; }
+  .team-entry-links .bi-chevron-right { display: none; }
+}

@@ -1,0 +1,53 @@
+.team-audit-filters .audit-shortcuts .btn { font-size: .85rem; min-height: 44px; }
+.team-audit-chips .badge {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.team-audit-filter-grid .form-label { font-weight: 500; }
+.team-audit-filter-actions { min-width: 10rem; }
+.team-audit-results .team-panel-heading a { margin-block: -.6rem; }
+.team-audit-results .audit-refresh {
+  color: var(--app-primary-dark);
+  background: var(--app-primary-soft);
+  border-radius: var(--app-radius-md);
+  padding: .72rem 1rem;
+  text-align: center;
+  font-size: .9rem;
+}
+.team-audit-item { overflow-wrap: anywhere; }
+.team-audit-item:last-child { padding-bottom: 0; }
+.team-audit-item-title-wrap > div { min-width: 0; }
+.team-audit-item-title { line-height: 1.45; font-weight: 600; }
+.team-audit-item-icon { background: var(--app-primary-soft); }
+.team-audit-item[data-state="warning"] .team-audit-item-icon {
+  color: var(--bs-warning-text-emphasis);
+  background: var(--bs-warning-bg-subtle);
+}
+.team-audit-item[data-state="danger"] .team-audit-item-icon {
+  color: var(--bs-danger-text-emphasis);
+  background: var(--bs-danger-bg-subtle);
+}
+.team-audit-item-details summary { font-weight: 550; }
+.team-audit-item-details pre {
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-md);
+  padding: .75rem 1rem;
+  font-size: .82rem;
+}
+@media (max-width: 1200px) {
+  .team-audit-filter-actions { grid-column: 1 / -1; justify-self: end; }
+}
+@media (max-width: 767.98px) {
+  .team-audit-filter-actions { justify-self: stretch; }
+  .team-audit-filters .audit-shortcuts { width: 100%; }
+  .team-audit-filters .audit-shortcuts .btn { padding-inline: .15rem; }
+  .team-audit-item-values, .team-audit-item-details { margin-inline-start: 0; }
+}
+@media (max-width: 479.98px) {
+  .team-audit-filters .settings-inline h2 { flex-basis: 100%; }
+  .team-audit-results .team-panel-heading { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+  .team-audit-results .team-panel-heading .settings-inline { display: contents; }
+  .team-audit-results .account-count { order: 1; grid-column: 1 / -1; justify-self: start; }
+}

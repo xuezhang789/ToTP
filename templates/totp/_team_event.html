@@ -1,5 +1,10 @@
-<div class="small py-2 border-top">
-    <span class="badge bg-{{ audit.ui_meta.variant }}-subtle text-{{ audit.ui_meta.variant }}-emphasis">{{ audit.ui_meta.group }}</span>
-    {{ audit.get_action_display }} · {{ audit.created_at|date:"m-d H:i" }}
-    <div class="text-muted">{{ audit.actor.username|default:"系统" }}{% if audit.target_user %} → {{ audit.target_user.username }}{% endif %}</div>
+<div class="team-event">
+    <div class="settings-inline">
+        <span class="badge bg-{{ audit.ui_meta.variant }}-subtle text-{{ audit.ui_meta.variant }}-emphasis">{{ audit.ui_meta.group }}</span>
+        {{ audit.get_action_display }}
+    </div>
+    <div class="settings-note settings-inline">
+        <span>{{ audit.actor.username|default:"系统" }}{% if audit.target_user %} → {{ audit.target_user.username }}{% endif %}</span>
+        <time datetime="{{ audit.created_at|date:'c' }}">{{ audit.created_at|date:"m-d H:i" }}</time>
+    </div>
 </div>

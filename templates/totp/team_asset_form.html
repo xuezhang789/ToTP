@@ -1,91 +1,93 @@
-{% extends 'base.html' %}
+{% extends 'totp/_team_page.html' %}
 {% load static %}
 {% block title %}{% if asset %}编辑资产{% else %}新建资产{% endif %}{% endblock %}
-
-{% block content %}
-<div class="team-page">
-    <section class="team-page-header">
-        <div class="team-page-header-bar">
-            <div class="team-page-header-main">
-                <div class="team-page-breadcrumb">
-                    <a class="text-decoration-none" href="{% url 'totp:teams' %}">团队空间</a>
-                    <span>/</span>
-                    <a class="text-decoration-none" href="{% url 'totp:team_assets' team.id %}">{{ team.name }}</a>
-                </div>
-                <div class="team-page-title-row">
-                    <h1 class="app-section-title mb-0">{% if asset %}编辑资产{% else %}新建资产{% endif %}</h1>
-                </div>
+{% block team_styles %}<link rel="stylesheet" href="{% static 'css/team-assets.css' %}">{% endblock %}
+{% block team_content %}
+{% if asset %}
+{% include 'totp/_team_header.html' with title='编辑资产' active='assets' %}
+{% else %}
+{% include 'totp/_team_header.html' with title='新建资产' active='assets' %}
+{% endif %}
+<form method="post" class="asset-editor">
+    {% csrf_token %}
+    {% if asset %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
+    {% if conflict %}
+    <div class="alert alert-warning mb-0" role="alert">
+        资产已被其他成员修改，当前输入尚未保存。请先复制需要保留的内容，再<a href="{{ request.path }}" class="alert-link">载入最新版本</a>。
+    </div>
+    {% endif %}
+    <div class="asset-columns">
+        <section class="account-panel">
+            <div class="team-panel-heading">
+                <h2><i class="bi bi-collection" aria-hidden="true"></i>资产信息</h2>
+                {% if asset %}<a href="{% url 'totp:team_asset_detail' team.id asset.id %}">查看详情</a>{% endif %}
             </div>
-            <div class="team-page-header-actions">
-                <a class="btn btn-outline-secondary" href="{% url 'totp:team_assets' team.id %}">
-                    <i class="bi bi-arrow-left me-1"></i> 资产目录
-                </a>
-                {% if asset %}
-                <a class="btn btn-outline-secondary" href="{% url 'totp:team_asset_detail' team.id asset.id %}">查看详情</a>
-                {% endif %}
-            </div>
-        </div>
-    </section>
-
-    <section class="team-page-panel">
-        <div class="team-page-panel-head">
             <div>
-                <div class="team-page-panel-title">资产信息</div>
-            </div>
-        </div>
-
-        <form method="post" class="team-form-stack">
-            {% csrf_token %}
-            {% if asset %}<input type="hidden" name="revision" value="{{ revision }}">{% endif %}
-            {% if conflict %}
-            <div class="alert alert-warning" role="alert">
-                资产已被其他成员修改，当前输入尚未保存。请先复制需要保留的内容，再<a href="{{ request.path }}" class="alert-link">载入最新版本</a>。
-            </div>
-            {% endif %}
-            <div class="team-form-field">
                 <label class="form-label" for="assetName">资产名称</label>
                 <input id="assetName" name="name" class="form-control" maxlength="80" required
-                       value="{{ form.name|default:'' }}" placeholder="例如：GitHub / AWS / 生产堡垒机" data-autofocus>
-                <div class="form-text">同一团队内资产名称不能重复。</div>
+                       value="{{ form.name|default:'' }}" placeholder="例如 GitHub、AWS 或生产堡垒机" data-autofocus aria-describedby="assetNameNote">
+                <p class="form-text" id="assetNameNote">同一团队内资产名称不能重复。</p>
             </div>
-
-            <div class="team-form-field">
+            <div>
                 <label class="form-label" for="assetDesc">描述（可选）</label>
                 <textarea id="assetDesc" name="description" class="form-control" rows="4"
-                          placeholder="用途、使用范围、轮换规则等">{{ form.description|default:'' }}</textarea>
+                          placeholder="填写资产的用途、使用范围或轮换规则">{{ form.description|default:'' }}</textarea>
             </div>
-
-            <div class="team-form-split">
-                <div class="team-form-field">
+            <div class="asset-pair">
+                <div>
                     <label class="form-label" for="assetOwners">负责人（可多选）</label>
-                    <select id="assetOwners" name="owners" class="form-select" multiple size="4">
+                    <select id="assetOwners" name="owners" class="form-select" multiple size="4" aria-describedby="assetPeopleNote">
                         {% for m in members %}
-                        <option value="{{ m.user_id }}" {% if m.user_id|stringformat:"s" in form.owners %}selected{% endif %}>
-                            {{ m.user.username }}（{{ m.get_role_display }}）
-                        </option>
+                        <option value="{{ m.user_id }}"{% if m.user_id|stringformat:"s" in form.owners %} selected{% endif %}>{{ m.user.username }}（{{ m.get_role_display }}）</option>
                         {% endfor %}
                     </select>
-                    <div class="form-text">仅标记负责人，不改变成员权限。</div>
                 </div>
-
-                <div class="team-form-field">
+                <div>
                     <label class="form-label" for="assetWatchers">关注人（可多选）</label>
-                    <select id="assetWatchers" name="watchers" class="form-select" multiple size="4">
+                    <select id="assetWatchers" name="watchers" class="form-select" multiple size="4" aria-describedby="assetPeopleNote">
                         {% for m in members %}
-                        <option value="{{ m.user_id }}" {% if m.user_id|stringformat:"s" in form.watchers %}selected{% endif %}>
-                            {{ m.user.username }}（{{ m.get_role_display }}）
-                        </option>
+                        <option value="{{ m.user_id }}"{% if m.user_id|stringformat:"s" in form.watchers %} selected{% endif %}>{{ m.user.username }}（{{ m.get_role_display }}）</option>
                         {% endfor %}
                     </select>
-                    <div class="form-text">选择需要了解变更的成员。</div>
                 </div>
             </div>
-
-            <div class="team-form-actions">
-                <a class="btn btn-outline-secondary" href="{% if asset %}{% url 'totp:team_asset_detail' team.id asset.id %}{% else %}{% url 'totp:team_assets' team.id %}{% endif %}">取消</a>
-                <button class="btn btn-primary" type="submit"{% if conflict %} disabled{% endif %}>保存</button>
+            <p id="assetPeopleNote" class="settings-note">负责人和关注人仅用于标记分工，不改变成员权限。电脑上按住 Ctrl 或 ⌘ 可多选或取消选择。</p>
+        </section>
+        <section class="account-panel">
+            <h2><i class="bi bi-shield-check" aria-hidden="true"></i>资产权限</h2>
+            <div>
+                <label class="form-label" for="assetAccess">访问范围</label>
+                <select name="access" id="assetAccess" class="form-select" aria-describedby="assetAccessNote">
+                    {% for key, label in access_choices %}
+                    <option value="{{ key }}"{% if key == form.access %} selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <p class="form-text" id="assetAccessNote">拥有者和管理员始终保留管理权限。</p>
             </div>
-        </form>
-    </section>
-</div>
+            <div>
+                <label class="form-label" for="assetViewers">仅使用验证码</label>
+                <select id="assetViewers" name="viewers" class="form-select" multiple size="4" aria-describedby="assetViewersNote">
+                    {% for m in members %}{% if not m.can_manage_entries or m.pk|stringformat:"s" in form.viewers %}
+                    <option value="{{ m.pk }}"{% if m.pk|stringformat:"s" in form.viewers %} selected{% endif %}>{{ m.user.username }}{% if m.can_manage_entries %}（恢复成员身份后生效）{% endif %}</option>
+                    {% endif %}{% endfor %}
+                </select>
+                <p class="form-text" id="assetViewersNote">仅在选择「指定成员可用」时生效。</p>
+            </div>
+            <div>
+                <label class="form-label" for="assetEditors">使用验证码并编辑账号资料</label>
+                <select id="assetEditors" name="editors" class="form-select" multiple size="4" aria-describedby="assetEditorsNote">
+                    {% for m in members %}{% if not m.can_manage_entries or m.pk|stringformat:"s" in form.editors %}
+                    <option value="{{ m.pk }}"{% if m.pk|stringformat:"s" in form.editors %} selected{% endif %}>{{ m.user.username }}{% if m.can_manage_entries %}（恢复成员身份后生效）{% endif %}</option>
+                    {% endif %}{% endfor %}
+                </select>
+                <p class="form-text" id="assetEditorsNote">可在资产详情中编辑资料，不能分享、删除或调整归属。无需在上方重复选择。</p>
+            </div>
+            {% if asset %}<p class="settings-note asset-warning">更改访问范围或授权名单会撤销该资产的有效分享链接。</p>{% endif %}
+        </section>
+    </div>
+    <div class="team-form-actions">
+        <a class="btn btn-outline-secondary" href="{% if asset %}{% url 'totp:team_asset_detail' team.id asset.id %}{% else %}{% url 'totp:team_assets' team.id %}{% endif %}">取消</a>
+        <button class="btn btn-primary" type="submit"{% if conflict %} disabled{% endif %}>保存</button>
+    </div>
+</form>
 {% endblock %}
