@@ -64,6 +64,25 @@ class AssetAccessTests(TestCase):
                                          HTTP_X_TEAM_VIEWER=str(self.member.pk)).status_code, 410)
         self.assertFalse(TOTPEntry.objects.team_codes(self.member).exists())
 
+    def test_asset_version_and_access_invalidate_incremental_results(self):
+        self.client.force_login(self.member)
+        params = {"space": self.space}
+        page = self.client.get("/", params)
+        self.assertContains(page, f'data-version="{self.asset.updated_at.isoformat()}"')
+        headers = {
+            "HTTP_X_REQUESTED_WITH": "entry-search",
+            "HTTP_X_LIST_REVISION": page.context["list_revision"],
+        }
+        self.assertEqual(self.client.get("/", params, **headers).status_code, 204)
+        # 改变其他字段时名称和可见性不变，但前端提交所需的版本号必须更新。
+        TeamAsset.objects.filter(pk=self.asset.pk).update(updated_at=self.asset.updated_at + timedelta(seconds=1))
+        changed = self.client.get("/", params, **headers)
+        self.assertEqual(changed.status_code, 200)
+        self.assertNotEqual(changed.context["list_options"], page.context["list_options"])
+        headers["HTTP_X_LIST_REVISION"] = changed.context["list_revision"]
+        TeamAsset.objects.filter(pk=self.asset.pk).update(access=TeamAsset.Access.ALL)
+        self.assertEqual(self.client.get("/", params, **headers).status_code, 200)
+
     def test_editor_can_only_change_details(self):
         self.asset.editors.add(self.other_membership)
         self.client.force_login(self.other)

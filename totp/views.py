@@ -320,7 +320,7 @@ def list_view(request):
     number = request.GET.get("page")
     if space == "personal" and q and not favorites and sort_mode == "new":
         # 模糊搜索只执行一次匹配。窗口中不传输备注等详情，限制排序所用的临时空间。
-        page_obj = team_page(ordered, number, per_page=10, details=ordered)
+        page_obj = team_page(ordered, number, per_page=10, load_details=lambda ids: ordered.filter(pk__in=ids))
     elif space == "personal":
         page_obj = personal_page(
             entry_qs, ordered, number, user=request.user, favorites=favorites, per_page=10,
@@ -329,10 +329,11 @@ def list_view(request):
     elif q or asset_id or favorites:
         page_obj = team_page(ordered, number, per_page=10)
     else:
-        details, _ = entries_queryset_for_list(**filters, by_id=True)
-        page_obj = team_page(
-            ordered, number, per_page=10, details=with_preferences(details, request.user, favorites),
-        )
+        def load_details(ids):
+            details, _ = entries_queryset_for_list(**filters, ids=ids)
+            return with_preferences(details, request.user, favorites)
+
+        page_obj = team_page(ordered, number, per_page=10, load_details=load_details)
     paginator = page_obj.paginator
     if space == "personal" and writable:
         # 个人列表仅需共享目标 ID。直接读取当前页的关联表，不实例化团队和逐行的关联管理器。
@@ -358,7 +359,7 @@ def list_view(request):
         request.user.username, request.user.has_usable_password(),
         sort_mode, (privacy.configured_at, privacy.mask_codes, privacy.idle_minutes) if privacy else None,
         _membership_options(memberships, invitations),
-        [(c.pk, c.name, c.updated_at if selected_team else None) for c in categories],
+        [tuple(c) for c in available_team_assets] if selected_team else [(g.pk, g.name) for g in groups],
     )
     # 复用分页、筛选和共享预取结果。即使列表为空也检查权限和新增记录。
     known_rows = set(request.headers.get("X-List-Rows", "").split(",")) if fragment else set()
