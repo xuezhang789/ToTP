@@ -71,6 +71,26 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
         self.assertEqual(page.evaluate("window.pages"), 1)
         self.assertTrue(page.locator(".token-heading h2:focus").is_visible())
 
+    def test_typing_updates_links_without_serializing_filters_on_each_keystroke(self):
+        self._mail_entries(20)
+        self._open("space=personal&sort=name&page=2")
+        result = self.page.evaluate("""() => {
+            const form = document.querySelector('#searchForm');
+            const input = form.elements.q;
+            let serializations = 0;
+            form.addEventListener('formdata', () => serializations++);
+            for (const text of ['M', 'Mail', 'Mail + 团队']) {
+                input.value = text;
+                input.dispatchEvent(new InputEvent('input', {isComposing: true}));
+            }
+            const params = link => Object.fromEntries(new URL(link.href).searchParams);
+            return [serializations, params(document.querySelector('#favoritesFilter')),
+                    params(form.querySelector('.space-picker a[href]'))];
+        }""")
+        self.assertEqual(result[0], 0)
+        self.assertEqual(result[1], {"space": "personal", "sort": "name", "favorites": "1", "q": "Mail + 团队"})
+        self.assertEqual(result[2]["q"], "Mail + 团队")
+
     def test_top_controls_keep_focus_until_the_page_disappears(self):
         self._mail_entries(31)
         self._open("space=personal&sort=name")
@@ -154,6 +174,9 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
         page = self.page
         page.evaluate("""() => {
             window.oldRows = [...document.querySelectorAll('tr[data-id]')];
+            window.revealChanges = 0;
+            const observer = new MutationObserver(records => { window.revealChanges += records.length; });
+            for (const row of oldRows) observer.observe(row.querySelector('.reveal-code'), {attributes: true});
             const fetch = window.fetch;
             window.tokenRequests = 0;
             window.fetch = (url, options) => {
@@ -165,6 +188,7 @@ class LargeListBrowserTests(BrowserLiveServerTestCase):
             with self.subTest(keyword=keyword):
                 self._search(keyword)
                 self.assertTrue(page.evaluate("window.oldRows.every(row => row.isConnected)"))
+                self.assertEqual(page.evaluate("window.revealChanges"), 0)
                 links = page.locator("a.token-source, .token-source a")
                 self.assertEqual(links.count(), 11)
                 self.assertTrue(links.evaluate_all("""(links, expected) =>

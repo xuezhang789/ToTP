@@ -89,19 +89,24 @@
     if (syncPending || qInput.value !== qInput.defaultValue) syncPage();
   });
   function updateSearchControls() {
-    const params = filterParams();
     if (currentCodeLink) currentCodeLink.href = location.pathname + location.search;
     resetFilters.hidden = !tbody.querySelector('tr[data-id]')
       || !(qInput.defaultValue || form.elements.favorites || categorySelect?.value);
-    if (form.elements.favorites) params.delete('favorites');
-    else params.set('favorites', '1');
-    favorites.href = '?' + params;
+    const favoriteParams = filterParams();
+    if (form.elements.favorites) favoriteParams.delete('favorites');
+    else favoriteParams.set('favorites', '1');
+    updateKeywordLinks(favoriteParams);
+  }
+  // 输入时只改关键词。收藏和切换空间即刻可用，无需每次按键遍历分组、资产和团队选项。
+  function updateKeywordLinks(favoriteParams = new URLSearchParams(favorites.search)) {
     const keyword = qInput.value.trim();
+    if (keyword) favoriteParams.set('q', keyword);
+    else favoriteParams.delete('q');
+    favorites.href = '?' + favoriteParams;
     // 跨空间只保留关键词，不携带原空间的分组、资产和页码。
     spaceLink.href = spacePath + (keyword ? '&q=' + encodeURIComponent(keyword) : '');
     const hasSearch = qInput.value || qInput.defaultValue;
-    const clearGroup = categorySelect?.name === 'group' && categorySelect.value;
-    clearBtn.classList.toggle('d-none', !hasSearch && !clearGroup);
+    clearBtn.classList.toggle('d-none', !hasSearch && !categorySelect?.value);
     const label = hasSearch ? '清除搜索' : '清除筛选';
     if (clearBtn.title !== label) {
       clearBtn.title = label;
@@ -245,8 +250,9 @@
         return;
       }
       if (!response.ok) throw new Error();
-      const doc = new DOMParser().parseFromString(await response.text(), 'text/html');
+      const html = await response.text();
       if (controller.signal.aborted) return;
+      const doc = new DOMParser().parseFromString(html, 'text/html');
       const nextBody = doc.getElementById('tbody');
       if (!nextBody) {
         window.location.reload();
@@ -462,7 +468,7 @@
   });
   function queueSearch(event) {
     cancelSearch();
-    updateSearchControls();
+    updateKeywordLinks();
     if (!event.isComposing && qInput.value !== qInput.defaultValue) {
       searchTimer = setTimeout(searchEntries, 280);
     }
@@ -482,7 +488,7 @@
   function clearSearch() {
     cancelSearch();
     qInput.value = '';
-    updateSearchControls();
+    updateKeywordLinks();
     qInput.focus({ preventScroll: true });
     if (qInput.defaultValue) searchEntries();
   }
@@ -1045,11 +1051,13 @@
   function filterGroupRows() {
     const keyword = groupSearch?.value.trim().toLowerCase();
     let matches = 0;
-    for (const row of groupManageList.querySelectorAll('[data-group-id]')) {
-      row.hidden = !!keyword && !row.querySelector('input').defaultValue.toLowerCase().includes(keyword);
-      if (!row.hidden) matches++;
+    for (const input of groupManageList.querySelectorAll('.group-name-input')) {
+      const row = input.closest('[data-group-id]');
+      const hidden = !!keyword && !input.defaultValue.toLowerCase().includes(keyword);
+      if (row.hidden !== hidden) row.hidden = hidden;
+      if (!hidden) matches++;
     }
-    groupManageEmpty.textContent = keyword ? '没有匹配的分组' : '暂无分组';
+    if (!matches) groupManageEmpty.textContent = keyword ? '没有匹配的分组' : '暂无分组';
     groupManageEmpty.classList.toggle('d-none', matches > 0);
   }
   groupSearch?.addEventListener('input', filterGroupRows);

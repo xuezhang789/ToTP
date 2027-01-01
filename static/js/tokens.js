@@ -27,9 +27,16 @@
       const id = Number(tr.dataset.id);
       const button = tr.querySelector('.copy-btn');
       const current = state.get(id);
-      keep.set(id, current?.button === button ? current : {
+      if (current?.button === button) {
+        keep.set(id, current);
+        continue;
+      }
+      const reveal = tr.querySelector('.reveal-code');
+      reveal.hidden = !masked;
+      reveal.disabled = !button.dataset.code;
+      keep.set(id, {
         button,
-        reveal: tr.querySelector('.reveal-code'),
+        reveal,
         digits: button.querySelectorAll('span > span'),
         seconds: tr.querySelector('.token-life span'),
       });
@@ -39,10 +46,6 @@
       if (keep.get(id) !== row) displayCode(row, '');
     }
     state = keep;
-    for (const row of state.values()) {
-      row.reveal.hidden = !masked;
-      row.reveal.disabled = !row.button.dataset.code;
-    }
     // 仅保留仍能填充当前行的请求。已有码的行即使复用，也不应让旧请求阻塞新结果。
     if (request && !Array.from(request.rows).some(([id, row]) => state.get(id) === row)) cancelRequest();
     if (!state.size) {
@@ -95,14 +98,14 @@
     if (button.dataset.code === code && (code || (!error && !button.classList.contains('is-error')))) return;
     if (button.dataset.code) window.appResetCopyFeedback(button.querySelector('i'));
     button.dataset.code = code;
-    button.disabled = !code;
+    button.disabled = row.reveal.disabled = !code;
     button.classList.toggle('is-error', !!error);
     button.setAttribute('aria-label', error || (code ? '复制验证码' : '等待刷新'));
     // 等待换码期间保留八位码的字号，避免数字与秒环来回跳动。
     if (code) button.classList.toggle('is-long', code.length === 8);
     renderDigits(row, false, error);
     if (!code) {
-      seconds.textContent = '--';
+      seconds.firstChild.data = '--';
       button.parentElement.classList.remove('is-expiring');
     }
   }
@@ -111,19 +114,20 @@
     clearTimeout(row.hideTimer);
     const { reveal, digits, button } = row;
     const code = masked && !shown ? '' : button.dataset.code;
-    reveal.hidden = !masked;
-    reveal.disabled = !button.dataset.code;
-    reveal.setAttribute('aria-pressed', String(shown));
-    digits[0].textContent = error || code.slice(0, code.length / 2) || '•••';
-    digits[1].textContent = error ? '' : code.slice(code.length / 2) || '•••';
+    if (reveal.getAttribute('aria-pressed') !== String(shown)) reveal.setAttribute('aria-pressed', String(shown));
+    // 隐私模式下换码仍要更新有效期和复制内容，但占位符不必反复重建。
+    const first = error || code.slice(0, code.length / 2) || '•••';
+    const second = error ? '' : code.slice(code.length / 2) || '•••';
+    if (digits[0].textContent !== first) digits[0].textContent = first;
+    if (digits[1].textContent !== second) digits[1].textContent = second;
     if (shown) row.hideTimer = setTimeout(() => renderDigits(row), 5000);
   }
   function setMask(value) {
     masked = value;
     maskButton.setAttribute('aria-pressed', String(masked));
     for (const row of state.values()) {
-      if (row.button.classList.contains('is-error')) row.reveal.hidden = !masked;
-      else renderDigits(row);
+      row.reveal.hidden = !masked;
+      if (!row.button.classList.contains('is-error')) renderDigits(row);
     }
   }
   maskButton?.addEventListener('click', () => {
