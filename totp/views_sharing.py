@@ -1029,10 +1029,10 @@ def external_totp_tool(request, legacy=False):
 
     digits = ["4", "5", "6", "7", "8"]
     periods = ["15", "20", "30", "45", "60", "90", "120"]
+    options = {key: value for key, allowed in (("digits", digits), ("period", periods))
+               if (value := request.GET.get(key, "").strip()) in allowed}
     # 旧链接仅转发有效的显示选项。显式开启旧版密钥预填时原地处理，不将密钥写入 Location。
     if legacy and not (settings.EXTERNAL_TOOL_ALLOW_SECRET_PREFILL and "secret" in request.GET):
-        options = {key: request.GET[key] for key, allowed in (("digits", digits), ("period", periods))
-                   if request.GET.get(key) in allowed}
         return redirect(reverse("totp:external_totp_tool", query=options), permanent=True)
 
     max_secret_length = int(getattr(settings, "EXTERNAL_TOTP_MAX_SECRET_LENGTH", 256) or 256)
@@ -1045,8 +1045,8 @@ def external_totp_tool(request, legacy=False):
                 if getattr(settings, "EXTERNAL_TOOL_ALLOW_SECRET_PREFILL", False)
                 else ""
             ),
-            "prefill_digits": (request.GET.get("digits") or "6").strip(),
-            "prefill_period": (request.GET.get("period") or "30").strip(),
+            "prefill_digits": options.get("digits", "6"),
+            "prefill_period": options.get("period", "30"),
             "digits_choices": digits,
             "period_choices": periods,
         },
@@ -1054,7 +1054,8 @@ def external_totp_tool(request, legacy=False):
 
 
 @never_cache
-@require_GET
+@require_http_methods(["GET", "POST"])
+@sensitive_post_parameters("code")
 @sensitive_variables("token", "secret", "code")
 def one_time_view(request, token: str):
     """展示一次性访问链接的验证码。"""

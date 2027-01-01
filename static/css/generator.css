@@ -1,0 +1,83 @@
+/* 表单和结果沿用账号设置面板。短屏仍保留可触控的按钮尺寸。 */
+.quick-generator { align-items: stretch; }
+@media (min-width: 992px) {
+  .quick-generator { grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); }
+}
+.quick-generator :is(.form-select, .btn) { min-height: 46px; }
+.quick-generator .form-label span { color: var(--app-muted-color); font-weight: 400; }
+#secret-note i { margin-right: .4rem; }
+#form-alert { color: var(--app-danger); }
+.quick-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .85rem;
+}
+.quick-actions { margin-top: auto; }
+.quick-actions #refresh-btn { flex: 1 0 auto; }
+.quick-actions [type="reset"] { flex: none; }
+.quick-result { container-type: inline-size; }
+.quick-result header, .quick-value, .quick-copy {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.quick-result header { flex-wrap: wrap; justify-content: space-between; }
+.quick-display {
+  flex: 1;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem .5rem;
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-lg);
+}
+.quick-value {
+  justify-content: center;
+  gap: clamp(.6rem, 5cqw, 1.75rem);
+  color: var(--app-primary-dark);
+}
+#otp-code {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--app-radius-md);
+  color: inherit;
+  gap: .32em;
+  font-size: min(3rem, 11cqw);
+  line-height: 1.2;
+  font-weight: 650;
+  letter-spacing: .055em;
+  user-select: all;
+  font-variant-numeric: tabular-nums;
+}
+#otp-code:enabled:hover { color: var(--app-primary); }
+.quick-value .token-life { width: 3rem; height: 3rem; font-size: 1rem; }
+.quick-result:has(#copy-btn:disabled) :is(.quick-value, .token-life) { color: var(--app-muted-color-soft); }
+.quick-result #copy-btn:disabled {
+  color: var(--app-muted-color-soft);
+  background: var(--app-surface-alt);
+  border-color: var(--app-border-color);
+  opacity: 1;
+}
+.quick-result #copy-btn:is(:hover, :active) .quick-copy { color: inherit !important; }
+@container (max-width: 20rem) {
+  .quick-value .token-life { width: 2.4rem; height: 2.4rem; font-size: .85rem; }
+  .quick-result .settings-note { font-size: .82rem; }
+}
+@media (max-width: 991.98px) {
+  .quick-display { gap: .55rem; padding-block: 1.25rem; }
+}
+@media (max-width: 575.98px) {
+  #secret-note { font-size: .82rem; line-height: 1.5; }
+  .quick-generator .account-panel { gap: .8rem; }
+  .quick-options { gap: .65rem; }
+}
+@media (max-height: 700px) and (max-width: 991.98px) {
+  .settings-workspace .quick-generator :is(.account-panel, .auth-form-stack) { gap: .65rem; }
+  .quick-generator .account-panel { padding-block: .85rem; }
+  .quick-display { padding-block: .75rem; }
+}

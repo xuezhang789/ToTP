@@ -1,221 +1,81 @@
-{% extends 'accounts/_access_shell.html' %}
+{% extends 'accounts/_settings_page.html' %}
+{% load static %}
 {% block title %}临时验证码{% endblock %}
-{% block heading %}生成临时验证码{% endblock %}
-{% block panel %}
-<form id="totp-form" class="auth-form-stack" method="post" action="{% url 'totp:external_totp' %}" novalidate>
-    <div class="auth-field-wrap">
-        <label for="secret-input" class="form-label">TOTP 密钥 <span>（Base32）</span></label>
-        <div class="access-input">
-            <i class="bi bi-key" aria-hidden="true"></i>
-            <input type="password" id="secret-input" name="secret" spellcheck="false" autocomplete="off"
-                   autocapitalize="off" class="form-control" placeholder="输入或粘贴密钥" enterkeyhint="go"
-                   value="{{ prefill_secret }}" aria-describedby="secret-note form-alert" required>
-            {% include 'accounts/_password_toggle.html' with field_id='secret-input' toggle_label='密钥' only %}
-        </div>
-        <div id="form-alert" class="small d-none" role="alert"></div>
-    </div>
-    <div class="quick-options">
-        <div class="auth-field-wrap">
-            <label for="digits-input" class="form-label">验证码位数</label>
-            <select id="digits-input" name="digits" class="form-select">
-                {% for val in digits_choices %}
-                <option value="{{ val }}"{% if prefill_digits == val %} selected{% endif %}>{{ val }} 位</option>
-                {% endfor %}
-            </select>
-        </div>
-        <div class="auth-field-wrap">
-            <label for="period-input" class="form-label">刷新周期</label>
-            <select id="period-input" name="period" class="form-select">
-                {% for val in period_choices %}
-                <option value="{{ val }}"{% if prefill_period == val %} selected{% endif %}>{{ val }} 秒</option>
-                {% endfor %}
-            </select>
-        </div>
-    </div>
-    <div class="quick-actions">
-        <button id="refresh-btn" class="btn btn-primary" type="submit">生成验证码</button>
-        <button class="btn btn-outline-secondary" type="reset">清空</button>
-    </div>
-</form>
-<section id="result-card" class="quick-result" aria-label="验证结果">
-    <header>
-        <strong>当前验证码</strong>
-        <small id="generated-at" role="status">等待生成</small>
-    </header>
-    <div class="quick-value">
-        <button id="copy-btn" type="button" title="复制验证码" aria-label="复制验证码" aria-describedby="otp-code" disabled>
-            <span id="otp-code"><span>•••</span><span>•••</span></span>
-            <span class="quick-copy" aria-hidden="true"><i class="bi bi-copy"></i></span>
-        </button>
-        <span class="token-life" role="timer" aria-label="剩余秒数"><span id="otp-remaining">--</span></span>
-    </div>
-</section>
-{% endblock %}
-{% block switch %}<span id="secret-note">密钥发至本站服务器，不会存入账号。</span>{% endblock %}
-
-{% block scripts %}
+{% block section_styles %}
+{% if 'secret' in request.GET %}
 <script nonce="{{ csp_nonce }}">
-(() => {
-  const url = new URL(location.href);
-  if (url.searchParams.has('secret')) {
-    url.searchParams.delete('secret');
-    history.replaceState(history.state, '', url);
-  }
-  const form = document.getElementById('totp-form');
-  const secretInput = form.elements.secret;
-  const defaultDigits = form.elements.digits.value;
-  const alertBox = document.getElementById('form-alert');
-  const resultCard = document.getElementById('result-card');
-  const codeEl = document.getElementById('otp-code');
-  const remainEl = document.getElementById('otp-remaining');
-  const generatedAtEl = document.getElementById('generated-at');
-  const copyBtn = document.getElementById('copy-btn');
-  const copyIcon = copyBtn.querySelector('.quick-copy').cloneNode(true);
-  const refreshBtn = document.getElementById('refresh-btn');
-  let pending = null;
-  let active = false;
-  const timer = window.appCodeTimer((seconds) => {
-    remainEl.textContent = seconds;
-    resultCard.style.setProperty('--life', (100 * seconds / form.elements.period.value) + '%');
-    resultCard.classList.toggle('is-expiring', seconds <= 5);
-  }, () => {
-    clearCode();
-    if (active) refreshCode();
-  });
-
-  function displayCode(code) {
-    // 新一轮验证码不能继承上一次复制的成功提示。
-    copyBtn.querySelector('.quick-copy').replaceWith(copyIcon.cloneNode(true));
-    const split = Math.ceil(code.length / 2);
-    codeEl.firstElementChild.textContent = code.slice(0, split);
-    codeEl.lastElementChild.textContent = code.slice(split);
-  }
-
-  function clearCode() {
-    timer.stop();
-    displayCode('•'.repeat(Number(form.elements.digits.value)));
-    remainEl.textContent = '--';
-    resultCard.style.removeProperty('--life');
-    resultCard.classList.remove('is-expiring');
-    generatedAtEl.textContent = '等待生成';
-    copyBtn.disabled = true;
-  }
-
-  function updateAction() {
-    refreshBtn.disabled = Boolean(pending);
-    refreshBtn.textContent = pending ? (active ? '刷新中…' : '生成中…') : (active ? '立即刷新' : '生成验证码');
-    resultCard.setAttribute('aria-busy', String(Boolean(pending)));
-  }
-
-  function cancel() {
-    pending?.abort();
-    pending = null;
-    clearCode();
-    updateAction();
-  }
-
-  function reset() {
-    active = false;
-    cancel();
-    window.appInlineAlert(alertBox, 'danger', '');
-    secretInput.removeAttribute('aria-invalid');
-  }
-
-  form.addEventListener('input', reset);
-  form.addEventListener('reset', () => {
-    // reset 事件早于浏览器复位表单，先同步占位位数，并清除预填密钥。
-    secretInput.defaultValue = '';
-    form.elements.digits.value = defaultDigits;
-    reset();
-  });
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) cancel();
-    else if (active) refreshCode();
-  });
-  window.addEventListener('pagehide', () => {
-    reset();
-    secretInput.value = secretInput.defaultValue = '';
-  });
-
-  function showError(message, invalidSecret = false) {
-    reset();
-    if (invalidSecret) {
-      secretInput.setAttribute('aria-invalid', 'true');
-      secretInput.focus();
-    }
-    window.appInlineAlert(alertBox, 'danger', message);
-  }
-
-  async function refreshCode() {
-    if (pending || document.hidden) return;
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 10000);
-    pending = controller;
-    updateAction();
-    const started = performance.now();
-    const wallStart = Date.now();
-    try {
-      const response = await fetch(form.action, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
-        signal: controller.signal,
-        cache: 'no-store',
-        body: JSON.stringify({
-          secret: secretInput.value.trim(),
-          digits: form.elements.digits.value,
-          period: form.elements.period.value,
-        }),
-      });
-      const data = await response.json();
-      if (controller !== pending) return;
-      if (!response.ok || !data.ok) {
-        showError(data.message || '请求失败，请重试。', response.status === 400);
-        return;
-      }
-      const remaining = data.remaining_ms - Math.max(performance.now() - started, Date.now() - wallStart);
-      if (!(remaining > 0)) {
-        showError('本轮验证码已过期，请重新生成。');
-        return;
-      }
-      active = true;
-      displayCode(data.code);
-      copyBtn.disabled = false;
-      generatedAtEl.textContent = '更新于 ' + new Date(data.timestamp * 1000).toLocaleTimeString('zh-CN', { hour12: false });
-      timer.start(remaining);
-    } catch {
-      if (controller === pending) showError('无法获取验证码，请检查网络后重试。');
-    } finally {
-      clearTimeout(timeout);
-      if (pending === controller) {
-        pending = null;
-        updateAction();
-      }
-    }
-  }
-
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    if (!secretInput.value.trim()) {
-      showError('请输入 Base32 密钥。', true);
-      return;
-    }
-    window.appInlineAlert(alertBox, 'danger', '');
-    refreshCode();
-  });
-
-  copyBtn.addEventListener('click', () => {
-    if (!timer.sync()) return;
-    window.appCopyWithFeedback(copyBtn.querySelector('.quick-copy'), codeEl.textContent, {
-      successHtml: '<i class="bi bi-check-lg"></i>',
-      failureHtml: '<i class="bi bi-exclamation-circle"></i>',
-      successClass: 'text-success',
-      failureClass: 'text-danger',
-      toastFailure: '复制失败，请手动复制。',
-    }).catch(() => {});
-  });
-
-  clearCode();
-  if (secretInput.value.trim()) refreshCode();
-})();
+  const cleanGeneratorUrl = new URL(location.href);
+  cleanGeneratorUrl.searchParams.delete('secret');
+  history.replaceState(history.state, '', cleanGeneratorUrl);
 </script>
+{% endif %}
+<link rel="stylesheet" href="{% static 'css/generator.css' %}">
+{% endblock %}
+{% block settings %}
+<header class="account-header">
+    <h1>临时验证码</h1>
+    <a href="{% url 'dashboard' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>{% if user.is_authenticated %}返回验证码{% else %}返回首页{% endif %}</a>
+</header>
+<div class="settings-grid quick-generator">
+    <section class="account-panel" aria-labelledby="quickSettings">
+        <h2 id="quickSettings"><i class="bi bi-sliders" aria-hidden="true"></i>生成设置</h2>
+        <form id="totp-form" class="auth-form-stack" method="post" action="{% url 'totp:external_totp' %}" novalidate>
+            <div class="auth-field-wrap">
+                <label for="secret-input" class="form-label">TOTP 密钥 <span>（Base32）</span></label>
+                <div class="access-input">
+                    <i class="bi bi-key" aria-hidden="true"></i>
+                    <input type="password" id="secret-input" name="secret" spellcheck="false" autocomplete="off"
+                           autocapitalize="off" class="form-control" placeholder="输入或粘贴密钥" enterkeyhint="go"
+                           value="{{ prefill_secret }}" aria-describedby="secret-note form-alert" required>
+                    {% include 'accounts/_password_toggle.html' with field_id='secret-input' toggle_label='密钥' only %}
+                </div>
+                <div id="form-alert" class="small d-none" role="alert"></div>
+                <p id="secret-note" class="settings-note"><i class="bi bi-info-circle" aria-hidden="true"></i>密钥会发送至本站服务器计算，不会保存到账号。</p>
+            </div>
+            <div class="quick-options">
+                <div class="auth-field-wrap">
+                    <label for="digits-input" class="form-label">验证码位数</label>
+                    <select id="digits-input" name="digits" class="form-select">
+                        {% for val in digits_choices %}
+                        <option value="{{ val }}"{% if prefill_digits == val %} selected{% endif %}>{{ val }} 位</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="auth-field-wrap">
+                    <label for="period-input" class="form-label">刷新周期</label>
+                    <select id="period-input" name="period" class="form-select">
+                        {% for val in period_choices %}
+                        <option value="{{ val }}"{% if prefill_period == val %} selected{% endif %}>{{ val }} 秒</option>
+                        {% endfor %}
+                    </select>
+                </div>
+            </div>
+            <div class="settings-actions quick-actions">
+                <button id="refresh-btn" class="btn btn-primary" type="submit">
+                    <i class="bi bi-lightning-charge" aria-hidden="true"></i><span>生成验证码</span>
+                </button>
+                <button class="btn btn-outline-secondary" type="reset"><i class="bi bi-x-lg" aria-hidden="true"></i>清空</button>
+            </div>
+        </form>
+    </section>
+    <section id="result-card" class="account-panel quick-result" aria-labelledby="quickResult">
+        <header>
+            <h2 id="quickResult"><i class="bi bi-stopwatch" aria-hidden="true"></i>当前验证码</h2>
+            <span class="account-state" id="quickStatus" role="status">等待生成</span>
+        </header>
+        <div class="quick-display">
+            <div class="quick-value">
+                <button type="button" id="otp-code" dir="ltr" title="点击复制验证码" disabled><span>•••</span><span>•••</span></button>
+                <span class="token-life" role="timer" aria-label="剩余秒数"><span id="otp-remaining">--</span></span>
+            </div>
+            <small class="settings-note" id="generated-at">生成后按所选周期自动刷新</small>
+        </div>
+        <button class="btn btn-outline-primary" id="copy-btn" type="button" aria-label="复制验证码" aria-describedby="otp-code" disabled>
+            <span class="quick-copy" aria-hidden="true"><i class="bi bi-copy"></i>复制验证码</span>
+        </button>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{% static 'js/generator.js' %}"></script>
 {% endblock %}
