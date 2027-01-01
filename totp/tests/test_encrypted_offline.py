@@ -106,6 +106,18 @@ class EncryptedOfflineBrowserTests(BrowserLiveServerTestCase):
                 self.assertEqual(viewer.locator(".offline-code").text_content(), expected)
                 self.assertEqual(viewer.locator(".entry-name").text_content(), "PersonalMail")
                 if lock == "button":
+                    # 模拟剪贴板权限对话框跨过换码时间，不接触系统剪贴板。
+                    viewer.evaluate("""Object.defineProperty(navigator, 'clipboard', {
+                        value: {writeText: () => new Promise(resolve => { window.finishCopy = resolve; })}
+                    })""")
+                    copy = viewer.locator('[data-role="copy"]')
+                    copy.click()
+                    self.assertTrue(copy.is_disabled())
+                    viewer.clock.fast_forward(30000)
+                    viewer.wait_for_selector('[data-role="copy"]:enabled')
+                    viewer.evaluate("window.finishCopy()")
+                    self.assertEqual(copy.inner_text(), "复制")
+                    self.assertTrue(copy.is_enabled())
                     viewer.click("#destroyBtn")
                 else:
                     viewer.clock.fast_forward(301000)

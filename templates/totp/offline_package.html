@@ -617,6 +617,14 @@
   let destroyed = !!unlockForm;
   let unlockExpires = 0;
   const rendered = [];
+
+  function resetCopy(data) {
+    clearTimeout(data.copyTimer);
+    data.copyAttempt = null;
+    data.copyBtn.textContent = '复制';
+    data.copyBtn.disabled = true;
+  }
+
   function prepareRow(entry) {
     const secretBytes = decodeBase32(entry.secret);
     entry.secret = "";
@@ -630,9 +638,13 @@
       copyBtn: row.querySelector('[data-role="copy"]'),
     };
     row._data.copyBtn?.addEventListener('click', () => {
-      const code = row._data.codeEl?.textContent.trim();
+      const data = row._data;
+      const code = data.codeEl.textContent.trim();
       if (destroyed || !code || document.hidden) return;
-      if (row._data.cycle !== Math.floor(Date.now() / (entry.period * 1000))) {
+      const isCurrent = () => !destroyed && !document.hidden &&
+        (!unlockForm || Date.now() < unlockExpires) &&
+        data.cycle === Math.floor(Date.now() / (entry.period * 1000));
+      if (!isCurrent()) {
         refreshAll();
         return;
       }
@@ -658,20 +670,18 @@
         }
         return Promise.resolve();
       };
-      copy().then(() => {
-        if (destroyed) return;
-        row._data.copyBtn.textContent = '已复制';
-        row._data.copyBtn.disabled = true;
-        setTimeout(() => {
-          row._data.copyBtn.textContent = '复制';
-          row._data.copyBtn.disabled = destroyed || row._data.cycle == null;
+      data.copyBtn.disabled = true;
+      const attempt = data.copyAttempt = copy();
+      function showResult(message) {
+        // 权限提示可能跨过换码、锁定或页面切换，旧反馈不得覆盖新验证码。
+        if (data.copyAttempt !== attempt || !isCurrent()) return;
+        data.copyBtn.textContent = message;
+        data.copyTimer = setTimeout(() => {
+          resetCopy(data);
+          data.copyBtn.disabled = !isCurrent();
         }, 1500);
-      }).catch(() => {
-        row._data.copyBtn.textContent = '复制失败';
-        setTimeout(() => {
-          row._data.copyBtn.textContent = '复制';
-        }, 1500);
-      });
+      }
+      attempt.then(() => showResult('已复制'), () => showResult('复制失败'));
     });
     rendered.push(row);
   }
@@ -696,10 +706,8 @@
     if (row._data.countdownEl) {
       row._data.countdownEl.textContent = '已清空';
     }
-    if (row._data.copyBtn) {
-      row._data.copyBtn.disabled = true;
-      row._data.copyBtn.textContent = '已禁用';
-    }
+    resetCopy(row._data);
+    row._data.copyBtn.textContent = '已禁用';
     row.style.opacity = '0.5';
   }
 
@@ -724,11 +732,11 @@
       if (!document.hidden && data.cycle === cycle) return;
       data.cycle = null;
       codeEl.textContent = '••••••';
-      copyBtn.disabled = true;
+      resetCopy(data);
       if (document.hidden) return;
       try {
         const { otp } = await calculateTOTP(secretBytes, digits, period, epochSeconds);
-        if (destroyed || version !== generation || document.hidden ||
+        if (destroyed || version !== generation || document.hidden || (unlockForm && Date.now() >= unlockExpires) ||
             Math.floor(Date.now() / (period * 1000)) !== cycle) return;
         data.cycle = cycle;
         const tail = document.createElement('span');
@@ -772,11 +780,13 @@
   }
 
   const bytes = text => Uint8Array.from(atob(text), c => c.charCodeAt(0));
+  password.addEventListener('input', () => { status.textContent = ''; });
   unlockForm.addEventListener('submit', async event => {
     event.preventDefault();
     if (button.disabled || !destroyed) return;
     const attempt = ++generation;
     button.disabled = true;
+    password.readOnly = true;
     status.textContent = '';
     const phrase = new TextEncoder().encode(password.value);
     password.value = '';
@@ -798,12 +808,14 @@
       lockTimer = setTimeout(lock, 300000);
       manualRefresh.focus();
     } catch {
+      if (generation !== attempt) return;
       lock();
       status.textContent = '无法解锁，请核对口令和文件是否完整。';
       password.focus();
     } finally {
       phrase.fill(0);
       plaintext?.fill(0);
+      password.readOnly = false;
       button.disabled = false;
     }
   });

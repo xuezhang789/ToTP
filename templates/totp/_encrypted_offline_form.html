@@ -1,6 +1,6 @@
 <form id="encryptedOfflineForm" method="post" action="{% url 'totp:export_offline' %}" class="auth-form-stack" data-app-no-nav>
     {% csrf_token %}
-    <p class="settings-note" id="offlineHelp">在可信浏览器中打开下载的 HTML 文件，输入独立口令即可离线查看个人验证码。口令遗失后无法找回。恢复数据请使用加密 JSON 备份。</p>
+    <p class="settings-note" id="offlineHelp">在可信浏览器中打开 HTML 文件，输入独立口令即可离线查看个人验证码。口令需 12 至 256 个字符，首尾空格会保留但不计入最短长度。口令遗失后无法找回。恢复数据请使用加密 JSON 备份。</p>
     <div class="account-names">
         {% include 'totp/_backup_password.html' with field_id='offlinePassphrase' label='离线包口令' name='passphrase' offline=True only %}
         {% include 'totp/_backup_password.html' with field_id='offlinePassphrase2' label='确认离线包口令' name='passphrase2' offline=True only %}
