@@ -78,6 +78,9 @@ class DeviceBrowserTests(BrowserLiveServerTestCase):
                 page.wait_for_function("path => location.pathname === path", arg=reverse(route))
                 header = page.locator(".settings-workspace > .account-header")
                 self.assertTrue(header.locator("h1").is_visible())
+                section = header.locator(".settings-sections a[aria-current]")
+                self.assertEqual(section.count(), 1)
+                self.assertEqual(section.get_attribute("href"), reverse(entry))
                 # 测试环境不加载 Bootstrap，仅检查各页共用的标题和返回操作。
                 self.assertTrue(header.evaluate(
                     "el => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= innerWidth"

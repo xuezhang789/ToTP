@@ -1,8 +1,11 @@
-.profile-grid { margin-top: 1rem; }
+.profile-grid { margin-top: clamp(1.125rem, 1.6vw, 1.5rem); }
 .profile-jumps { display: none; }
-.profile-grid :is(.account-panel, #security, #googleLogin) { scroll-margin-block-start: var(--profile-offset, 5rem); }
+.profile-grid :is(.account-panel, #security, #googleLogin) {
+  scroll-margin-block-start: var(--profile-offset, calc(var(--app-nav-height, 4.5rem) + 1rem));
+}
 .profile-grid :is(.account-panel:target, #security:target > :first-child) {
   border-color: color-mix(in srgb, var(--app-primary) 55%, var(--app-border-color));
+  box-shadow: var(--app-shadow-focus);
 }
 .profile-grid .account-panel { gap: 1.25rem; }
 .profile-heading, .privacy-row, .profile-alerts li:not([hidden]) {
@@ -81,9 +84,15 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
   height: 1.2rem;
   border-radius: 50%;
   background: white;
+  box-shadow: 0 1px 3px rgb(10 32 71 / 20%);
 }
 .privacy-row input:checked { background: var(--app-primary); }
 .privacy-row input:checked::before { transform: translateX(1.2rem); }
+.privacy-row input[type=checkbox]:focus-visible { outline: 2px solid var(--app-primary); outline-offset: 3px; }
+@media (prefers-reduced-motion: no-preference) {
+  .privacy-row input[type=checkbox] { transition: background-color .15s ease; }
+  .privacy-row input[type=checkbox]::before { transition: transform .15s ease; }
+}
 @media (forced-colors: active) {
   .privacy-row input[type=checkbox] { appearance: auto; }
   .privacy-row input[type=checkbox]::before { display: none; }
@@ -114,12 +123,13 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
   place-items: center;
   width: 2.35rem;
   aspect-ratio: 1;
-  border-radius: var(--app-radius-lg);
+  border-radius: var(--app-radius-md);
   background: var(--app-surface-alt);
   color: var(--app-muted-color);
   font-size: 1.2rem;
 }
 .profile-link > i:last-child { color: var(--app-muted-color-soft); font-size: .9rem; }
+.profile-link:focus-visible { outline-offset: .2rem; border-radius: var(--app-radius-md); }
 .profile-link:is(:hover, :focus-visible),
 .profile-link:is(:hover, :focus-visible) > i { color: var(--app-primary); }
 .profile-link:is(:hover, :focus-visible) > i:first-child { background: var(--app-primary-soft); }
@@ -130,6 +140,14 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
 .google-actions:not(:has(a)) { display: none; }
 .profile-grid .google-actions .btn { padding-inline: .9rem; font-size: .89rem; }
 .profile-grid .profile-alerts { gap: .75rem; }
+.profile-alerts:has(li:not([hidden], #noSecurityAlerts)) {
+  background: linear-gradient(110deg, color-mix(in srgb, var(--app-warning) 5%, var(--app-surface)), var(--app-surface) 90%);
+  border-color: color-mix(in srgb, var(--app-warning) 20%, var(--app-border-color));
+}
+.profile-alerts:has(li:not([hidden], #noSecurityAlerts)) h2 > i {
+  color: var(--app-warning);
+  background: color-mix(in srgb, currentColor 9%, var(--app-surface));
+}
 .profile-alerts ul { list-style: none; margin: 0; padding: 0; font-size: .9rem; color: var(--app-muted-color); }
 .profile-alerts li:not([hidden]) + li {
   border-top: 1px solid var(--app-border-color);
@@ -156,10 +174,13 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
   .profile-jumps {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
-    margin: .5rem calc(-1 * var(--mobile-gutter, 0px)) 0;
-    padding-inline: var(--mobile-gutter, 0);
+    margin-top: .75rem;
+    padding: .25rem;
+    gap: .15rem;
     background: var(--app-surface);
-    border-block: 1px solid var(--app-border-color);
+    border: 1px solid var(--app-border-color);
+    border-radius: var(--app-radius-lg);
+    box-shadow: var(--app-shadow-soft);
   }
   .profile-jumps a {
     display: grid;
@@ -169,10 +190,12 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
     font-size: .91rem;
     font-weight: 550;
     min-height: 44px;
+    border-radius: var(--app-radius-md);
   }
   .profile-jumps a[aria-current], .profile-jumps a:focus-visible {
-    color: var(--app-primary);
-    box-shadow: inset 0 -2px currentColor;
+    color: var(--app-primary-dark);
+    background: var(--app-primary-soft);
+    font-weight: 650;
   }
   @media (hover: hover) {
     .profile-jumps a:hover { background: var(--app-primary-soft); }
@@ -185,14 +208,10 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
 @media (max-width: 991.98px) and (min-height: 38rem) {
   .profile-jumps {
     position: sticky;
-    top: 4rem;
+    top: calc(var(--app-nav-height, 4.5rem) + .375rem);
     z-index: 2;
   }
-  .profile-grid { --profile-offset: calc(7.75rem + var(--app-safe-top)); }
-  @media (max-width: 768px) {
-    .profile-jumps { top: calc(3.25rem + max(.25rem, var(--app-safe-top))); }
-    .profile-grid { --profile-offset: calc(7.25rem + var(--app-safe-top)); }
-  }
+  .profile-grid { --profile-offset: calc(var(--app-nav-height, 4.5rem) + 4.5rem); }
   .profile-grid :is(input, a, button) { scroll-margin-block-start: var(--profile-offset); }
 }
 @media (max-width: 639.98px) {

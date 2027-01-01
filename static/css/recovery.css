@@ -26,7 +26,7 @@
   body:has(.recovery-sheet) { background: white; color: black; }
   body:has(.recovery-sheet) > :not(main), .app-main > :not(.settings-workspace),
   .settings-workspace > .account-header, .recovery-sheet .settings-actions, .recovery-sheet i { display: none !important; }
-  .recovery-sheet { background: white; border: 0; break-inside: avoid; padding: 0; }
+  .recovery-sheet { background: white; border: 0; box-shadow: none; break-inside: avoid; padding: 0; }
   #recoveryCodes { grid-template-columns: minmax(0, 1fr); }
   #recoveryCodes li { background: white; border-bottom: 1px dashed #999; }
   #recoveryCodes code, .recovery-sheet .settings-note { color: black; }

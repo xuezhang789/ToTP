@@ -1,10 +1,16 @@
-.device-row[data-current="1"] { grid-template-columns: auto minmax(0, 1fr); }
-.device-row[data-current="1"] > i, .passkey-row > i {
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
+.device-row[data-current="1"] {
+  grid-template-columns: auto minmax(0, 1fr);
+  background: color-mix(in srgb, var(--app-success) 5%, var(--app-surface));
+  border-radius: var(--app-radius-lg);
+  padding: clamp(.75rem, 1.1vw, 1rem);
 }
+.device-row[data-current="1"] > i {
+  background: color-mix(in srgb, var(--app-success) 9%, var(--app-surface));
+  color: var(--app-success);
+}
+.device-row small, .history-row small { overflow-wrap: anywhere; }
 .history-row { grid-template-columns: minmax(0, 1fr) auto; align-items: start; }
-.history-row + .history-row { padding-top: .8rem; margin-top: .8rem; }
+.history-row + .history-row { padding-top: .95rem; margin-top: .95rem; }
 .history-row .account-state { margin-top: .1rem; }
 @media (max-width: 575.98px) {
   .device-row:not([data-current="1"]) { grid-template-columns: auto minmax(0, 1fr); }
@@ -20,6 +26,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: end;
 }
+.passkey-row > i { background: var(--section-tint); color: var(--section-ink); }
 .passkey-row .settings-more { grid-column: 2 / -1; margin-top: -.6rem; }
 .rename-passkey { display: flex; gap: .5rem; }
 .rename-passkey .btn { flex: none; }

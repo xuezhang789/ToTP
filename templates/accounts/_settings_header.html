@@ -1,4 +1,14 @@
 <header class="account-header">
-    <h1>{{ title }}</h1>
+    <h1><i class="bi bi-person-gear" aria-hidden="true"></i>{{ title }}</h1>
+    {% if not codes %}
+    {% with current=request.resolver_match.url_name %}
+    <nav class="settings-sections" aria-label="账号设置子页面">
+        <a href="{% url 'accounts:devices' %}"{% if current == 'devices' %} aria-current="page"{% endif %}><i class="bi bi-pc-display" aria-hidden="true"></i>登录设备</a>
+        <a href="{% url 'accounts:passkeys' %}" aria-label="通行密钥与恢复码"{% if current == 'passkeys' %} aria-current="page"{% elif current == 'recovery' %} aria-current="location"{% endif %}><i class="bi bi-fingerprint" aria-hidden="true"></i>通行密钥</a>
+        <a href="{% url 'totp:backup_center' %}" aria-label="备份与恢复中心"{% if current == 'backup_center' %} aria-current="page"{% endif %}><i class="bi bi-cloud-check" aria-hidden="true"></i>备份</a>
+        <a href="{% url 'totp:one_time_audit' %}" aria-label="分享链接审计"{% if current == 'one_time_audit' %} aria-current="page"{% endif %}><i class="bi bi-link-45deg" aria-hidden="true"></i>分享</a>
+    </nav>
+    {% endwith %}
+    {% endif %}
     <a href="{% url 'accounts:profile' %}#{% if request.resolver_match.namespace == 'totp' %}accountData{% else %}security{% endif %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>返回账号设置</a>
 </header>

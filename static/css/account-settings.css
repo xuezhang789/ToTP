@@ -1,24 +1,125 @@
 .settings-workspace, .settings-grid, .settings-column {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.25rem;
+  gap: clamp(1.125rem, 1.6vw, 1.5rem);
   align-content: start;
+}
+.account-header:has(h1) {
+  --header-ink: var(--app-primary);
+  --indicator: var(--team-ink);
+  padding-block: .125rem;
+}
+.team-workspace .account-header:has(h1) {
+  --header-ink: var(--team-ink);
+  --indicator: var(--app-primary);
+}
+.account-header h1 {
+  display: flex;
+  align-items: center;
+  gap: .72rem;
+  font-size: clamp(1.35rem, 2.05vw, 1.85rem);
+  line-height: 1.35;
+  letter-spacing: -.025em;
+}
+.account-header h1 i {
+  display: grid;
+  place-items: center;
+  width: 2.5rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  color: var(--header-ink);
+  font-size: 1.25rem;
+  box-shadow: var(--app-shadow-soft);
+  /* 与首页计时环的开口和指示点同向。 */
+  background:
+    radial-gradient(circle at 79% 21%, var(--indicator) 0 8%, transparent 9%),
+    radial-gradient(closest-side, var(--app-surface) 78%, transparent 80%),
+    conic-gradient(currentColor 23deg, var(--app-surface) 24deg 66deg, currentColor 67deg);
+}
+.account-header:has(h1) > a {
+  color: var(--app-muted-color);
+  font-weight: 500;
+  border-radius: var(--app-radius-md);
+}
+.account-header:has(h1) > a:is(:hover, :focus-visible) { color: var(--header-ink); }
+.settings-sections {
+  display: flex;
+  box-sizing: border-box;
+  min-width: 0;
+  gap: .25rem;
+  padding: .25rem;
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-soft);
+}
+.settings-sections a {
+  flex: 1 1 auto;
+  justify-content: center;
+  padding-inline: .9rem;
+  color: var(--app-muted-color);
+  border-radius: var(--app-radius-md);
+}
+.settings-sections a:is([aria-current], :hover, :focus-visible) {
+  background: var(--app-primary-soft);
+  color: var(--app-primary-dark);
+  text-decoration: none;
+}
+.settings-sections a[aria-current] { font-weight: 650; }
+.settings-sections i { font-size: 1rem; }
+.account-panel, .space-context {
+  --section-ink: var(--app-primary);
+  --section-tint: var(--app-primary-soft);
+  box-shadow: var(--app-shadow-soft);
+}
+.team-workspace :is(.account-panel, .space-context) {
+  --section-ink: var(--team-ink);
+  --section-tint: var(--team-soft);
+}
+.account-panel h2 {
+  font-size: clamp(1.025rem, 1.27vw, 1.15rem);
+  gap: .62rem;
+  overflow-wrap: anywhere;
+}
+.account-panel h2 > i, .space-identity > i {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.125rem;
+  aspect-ratio: 1;
+  color: var(--section-ink);
+  background: color-mix(in srgb, var(--section-tint) 80%, var(--app-surface));
+  border-radius: var(--app-radius-md);
+  font-size: 1.15rem;
 }
 .settings-grid {
   grid-template-columns: minmax(0, 1.5fr) minmax(22rem, 1fr);
   align-items: start;
   font-variant-numeric: tabular-nums;
 }
-.settings-workspace { gap: 1rem; font-variant-numeric: tabular-nums; }
-.settings-workspace > .account-header a { flex: none; }
+.settings-workspace { font-variant-numeric: tabular-nums; }
+.settings-workspace > .account-header > a { flex: none; }
 @media (max-width: 991.98px) {
   .settings-grid, .settings-column { grid-template-columns: minmax(0, 1fr); gap: .85rem; }
   .settings-workspace { gap: .85rem; }
+  .app-main > .account-header, .settings-workspace > .account-header { padding-block: 0; }
+  .account-panel h2 { gap: .55rem; }
+  .account-panel h2 > i, .space-identity > i { width: 1.9rem; font-size: 1.05rem; }
+  .settings-sections { order: 1; flex-basis: 100%; }
+  .account-header h1 i { width: 2.2rem; font-size: 1.08rem; }
+}
+@media (max-width: 575.98px) {
+  .settings-sections a { padding-inline: .25rem; font-size: .88rem; }
+  .settings-sections i, .account-header h1 i { display: none; }
+}
+@media (max-width: 359.98px) {
+  .account-header:has(h1) > a { gap: .25rem; font-size: .83rem; }
+  .settings-sections a { font-size: .84rem; padding-inline: 0; }
 }
 .account-state {
   color: var(--app-muted-color);
   font-size: .81rem;
-  font-weight: 450;
+  font-weight: 500;
   line-height: 1.45;
   display: inline-flex;
   align-items: center;
@@ -43,16 +144,18 @@
 }
 .account-totals {
   margin: 0;
-  padding: .95rem 0;
-  background: var(--app-surface-alt);
+  padding: 1rem 0;
+  background: linear-gradient(115deg, var(--section-tint), var(--app-surface-alt));
+  border: 1px solid color-mix(in srgb, var(--section-ink) 12%, var(--app-surface));
   border-radius: var(--app-radius-lg);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   text-align: center;
 }
 .account-totals div + div { border-left: 1px solid var(--app-border-color); }
-.account-totals dt { color: var(--app-muted-color); font-size: .83rem; font-weight: 450; }
-.account-totals dd { margin: .15rem 0 0; font-size: 1.25rem; font-weight: 650; }
+.account-totals dt { color: var(--app-muted-color); font-size: .83rem; font-weight: 500; }
+.account-totals dd { margin: .28rem 0 0; font-size: 1.5rem; font-weight: 680; line-height: 1.2; }
+.account-totals div:first-child dd { color: var(--section-ink); }
 
 /* 账号设置共用的列表、状态和操作 */
 .settings-workspace .settings-grid .account-panel { gap: 1.1rem; }
@@ -64,12 +167,14 @@
 }
 .settings-workspace .settings-grid h2 { line-height: 1.4; }
 .account-count:not([hidden]) {
-  display: inline-block;
-  background: var(--app-primary-soft);
-  color: var(--app-primary-dark);
+  display: inline-flex;
+  justify-content: center;
+  min-width: 1.6rem;
+  background: var(--section-tint);
+  color: var(--section-ink);
   font-size: .8rem;
   font-weight: 600;
-  padding: .18rem .52rem;
+  padding: .2rem .5rem;
   border-radius: 2rem;
 }
 .settings-note, .settings-list small, .settings-empty, .settings-hints {
@@ -79,7 +184,7 @@
   font-size: .875rem;
   line-height: 1.6;
 }
-.settings-list { list-style: none; margin: 0; padding: 0; min-width: 0; }
+.settings-list { list-style: none; margin: 0; padding: 0; min-width: 0; overflow-wrap: anywhere; }
 .settings-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
@@ -105,13 +210,14 @@
 .settings-row strong, .settings-empty strong { font-size: .96rem; font-weight: 600; color: var(--app-text-color); }
 .settings-row small { margin-top: .18rem; }
 .settings-empty {
-  padding: 1.4rem 1rem;
-  background: var(--app-surface-alt);
+  padding: clamp(1.5rem, 2.6vw, 2.25rem) 1rem;
+  background: color-mix(in srgb, var(--app-surface-alt) 70%, var(--app-surface));
   border-radius: var(--app-radius-lg);
   text-align: center;
 }
-.settings-empty > i { margin: 0 auto .5rem; background: var(--app-surface); color: var(--app-primary); }
+.settings-empty > i { margin: 0 auto .75rem; background: var(--section-tint); color: var(--section-ink); }
 .settings-empty strong { display: block; margin-bottom: .25rem; }
+.settings-empty > a { display: inline-flex; align-items: center; min-height: 44px; }
 .settings-actions, .settings-inline {
   display: flex;
   flex-wrap: wrap;
@@ -120,6 +226,47 @@
 }
 .settings-actions { gap: .75rem; }
 .settings-actions > .btn { max-width: 100%; }
+.settings-workspace .audit-shortcuts .btn { font-size: .85rem; min-height: 44px; }
+.settings-workspace .audit-shortcuts .btn-outline-primary {
+  color: var(--app-muted-color);
+  border-color: var(--app-border-strong);
+}
+.settings-workspace .audit-shortcuts .btn-outline-primary:is(:hover, :focus-visible, :active) {
+  color: var(--section-ink);
+  background: var(--section-tint);
+  border-color: currentColor;
+}
+.account-panel :is(.asset-warning, .backup-reminder) {
+  padding: .7rem .9rem;
+  color: var(--app-warning);
+  background: color-mix(in srgb, currentColor 7%, var(--app-surface));
+  border-radius: var(--app-radius-md);
+}
+.settings-workspace :is(.share-audit-toolbar .btn, .revoke-link-btn, .trash-action-btn):disabled {
+  color: var(--app-muted-color-soft);
+  background: var(--app-surface-alt);
+  border-color: var(--app-border-color);
+  opacity: 1;
+}
+.settings-workspace .form-check-input:enabled { cursor: pointer; }
+.clear-selection {
+  display: inline-grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  background: none;
+  border: 0;
+  border-radius: var(--app-radius-md);
+  color: var(--app-muted-color);
+}
+.clear-selection:is(:hover, :focus-visible) {
+  color: var(--app-primary-dark);
+  background: var(--app-primary-soft);
+}
+.clear-selection:disabled { visibility: hidden; }
+.settings-workspace .form-check-input:not(:checked, :indeterminate) {
+  border-color: color-mix(in srgb, var(--app-muted-color) 70%, var(--app-surface));
+}
 .settings-hints { padding-left: 1.2rem; }
 .settings-hints li::marker { color: var(--app-primary); }
 .settings-hints li + li { margin-top: .5rem; }
@@ -131,7 +278,9 @@
   justify-self: end;
 }
 .settings-grid .alert { margin: 0; font-size: .9rem; }
-.settings-grid :is(.account-panel, input) { scroll-margin-top: 5rem; }
+.settings-workspace :is(.account-panel, input, select, textarea) {
+  scroll-margin-top: calc(var(--app-nav-height, 4.5rem) + 1rem);
+}
 .settings-more summary {
   color: var(--app-primary);
   font-size: .9rem;
@@ -147,6 +296,7 @@
   .settings-workspace .settings-grid .account-panel { gap: 1rem; }
 }
 @media (max-width: 575.98px) {
+  .account-panel { border-radius: var(--app-radius-lg); }
   .settings-workspace .settings-grid .btn { padding-inline: .75rem; }
   .settings-actions { gap: .5rem; }
   .settings-actions > .btn { flex: 1 0 auto; }
