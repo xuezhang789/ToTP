@@ -298,8 +298,8 @@ def signup_view(request):
         email = form.cleaned_data["email"]
         password = form.cleaned_data["password"]
         try:
-            with transaction.atomic():
-                user = User.objects.create_user(username=username, email=email, password=password)
+            # 内置 create_user 先计算密码哈希，再执行单条 INSERT，避免提前占用 SQLite 写锁。
+            user = User.objects.create_user(username=username, email=email, password=password)
         except IntegrityError:
             messages.error(request, SignupForm.conflict_message)
             return render(request, "accounts/signup.html", context, status=400)
