@@ -317,7 +317,7 @@
             document.getElementById('missingEmailAlert').hidden = Boolean(change.value);
             const empty = document.getElementById('noSecurityAlerts');
             if (empty) empty.hidden = !change.value;
-            window.appToast('info', '其他页面或设备已更新邮箱，请确认是本人操作。', { delay: 6000 });
+            window.appToast('warning', '其他页面或设备已更新邮箱，请确认是本人操作。', { delay: 6000 });
           }
           const updated = doc.getElementById('googleLogin');
           if (!settings) {
@@ -330,7 +330,7 @@
             // 换绑前后都显示“已绑定”，仅在版本变化时提醒其他密码会话。
             if (previous !== 'unbound' && updated.dataset.bindingVersion !== 'unbound'
                 && previous !== updated.dataset.bindingVersion) {
-              window.appToast('info', '其他页面或设备已更换 Google 绑定。请确认是本人操作。', { delay: 6000 });
+              window.appToast('warning', '其他页面或设备已更换 Google 绑定。请确认是本人操作。', { delay: 6000 });
             }
           } else settings.remove();
         }

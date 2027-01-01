@@ -146,14 +146,9 @@
         margin-bottom: var(--mobile-gap);
     }
     #appToastContainer {
-        inset-inline: max(0.85rem, env(safe-area-inset-left));
-        padding-right: max(0.85rem, env(safe-area-inset-right));
-        padding-bottom: max(0.85rem, env(safe-area-inset-bottom));
-        padding-left: max(0.85rem, env(safe-area-inset-left));
-    }
-    #appToastContainer .toast {
-        width: min(100%, 28rem);
-        margin-left: auto;
+        inset-inline: var(--mobile-gutter);
+        margin-inline: auto;
+        width: min(28rem, 100% - 2 * var(--mobile-gutter));
     }
     .input-group .btn { min-width: 44px; }
     .app-modal-header .btn-close { padding: 14px; }

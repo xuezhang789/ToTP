@@ -3,7 +3,7 @@
   const csrf = document.querySelector('#navbarLogoutButton')?.form.elements.csrfmiddlewaretoken.value;
   const bus = 'BroadcastChannel' in window ? new BroadcastChannel('workspace-' + viewer) : null;
   const post = (url, check = false) => fetch(url, {
-    method: 'POST', cache: 'no-store', redirect: 'manual', signal: AbortSignal.timeout?.(10000),
+    method: 'POST', cache: 'no-store', redirect: 'manual', signal: window.appTimeoutSignal(10000),
     body: new URLSearchParams({ viewer, csrfmiddlewaretoken: csrf, check: check ? '1' : '0' }),
   });
   let timer, pending, locked = false, checking = false, activityWaiting = false, lastSent = 0;

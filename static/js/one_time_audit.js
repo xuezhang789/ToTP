@@ -115,7 +115,7 @@
       },
       body: JSON.stringify({ ids: payloadIds }),
       credentials: 'same-origin',
-      signal: AbortSignal.timeout?.(15000),
+      signal: window.appTimeoutSignal(15000),
     })
       .then(async (resp) => {
         const data = await resp.json().catch(() => ({}));

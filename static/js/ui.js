@@ -1,45 +1,14 @@
 (() => {
-  // 首页不加载 Bootstrap。无脚本时保持所有访客入口可见。
-  const guestToggle = document.querySelector('.guest-toggle');
-  if (guestToggle) {
-    const nav = guestToggle.closest('nav');
-    const menu = document.getElementById('guestLinks');
-    const expanded = () => guestToggle.getAttribute('aria-expanded') === 'true';
-    const close = () => guestToggle.setAttribute('aria-expanded', 'false');
-    guestToggle.hidden = false;
-    guestToggle.addEventListener('click', () => {
-      guestToggle.setAttribute('aria-expanded', String(!expanded()));
-    });
-    document.addEventListener('click', event => {
-      if (expanded() && (!nav.contains(event.target) || event.target.closest('a'))) close();
-    });
-    nav.addEventListener('focusout', event => {
-      if (event.relatedTarget && !nav.contains(event.relatedTarget)) close();
-    });
-    // 触摸点击在 WebKit 中不一定聚焦按钮，Escape 仍应能收起菜单。
-    document.addEventListener('keydown', event => {
-      if (event.defaultPrevented || event.isComposing) return;
-      if (event.key === 'Escape' && expanded()) {
-        close();
-        guestToggle.focus();
-      }
-      if (event.key === 'ArrowDown' && event.target === guestToggle) {
-        event.preventDefault();
-        guestToggle.setAttribute('aria-expanded', 'true');
-        menu.querySelector('a').focus();
-      }
-    });
-    window.matchMedia('(max-width: 768px)').addEventListener?.('change', close);
-    window.addEventListener('pageshow', close);
-    if ('IntersectionObserver' in window) {
-      const marker = document.createElement('div');
-      marker.className = 'nav-marker';
-      nav.before(marker);
-      new IntersectionObserver(([entry]) => {
-        nav.classList.toggle('is-scrolled', entry.boundingClientRect.top < 0);
-      }).observe(marker);
-    }
-  }
+  const { isOptedOutOfNavFeedback, hasNonSelfTarget, markNavBusy } = window.appNavigation;
+
+  // 旧版 WebKit 没有 AbortSignal.timeout，仍需让慢请求退出加载状态。
+  window.appTimeoutSignal = (ms) => {
+    if (typeof window.AbortSignal?.timeout === 'function') return AbortSignal.timeout(ms);
+    if (typeof AbortController !== 'function') return undefined;
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(new DOMException('请求超时', 'TimeoutError')), ms);
+    return controller.signal;
+  };
 
   const navMenu = document.querySelector('.app-navbar-collapse');
   if (navMenu && window.bootstrap?.Collapse) {
@@ -176,47 +145,6 @@
     resume(false);
   }
 
-  // 用服务端给出的剩余时长定位截止点。后台挂起或系统时钟回拨均不会延长有效期。
-  function appCodeDeadline(ms) {
-    const wallEnd = Date.now() + ms;
-    const clockEnd = performance.now() + ms;
-    return (wall = Date.now(), clock = performance.now()) => Math.min(wallEnd - wall, clockEnd - clock);
-  }
-
-  function appCodeTimer(render, expire) {
-    let timer, remaining;
-    let previous = null;
-
-    function stop() {
-      clearTimeout(timer);
-      previous = null;
-    }
-
-    function sync() {
-      if (previous === null) return false;
-      clearTimeout(timer);
-      const ms = remaining();
-      if (!(ms > 0)) {
-        stop();
-        expire();
-        return false;
-      }
-      const seconds = Math.ceil(ms / 1000);
-      if (previous !== seconds) render(seconds);
-      previous = seconds;
-      timer = setTimeout(sync, Math.max(1, Math.ceil(ms - (seconds - 1) * 1000)));
-      return true;
-    }
-
-    function start(ms) {
-      remaining = appCodeDeadline(ms);
-      previous = 0;
-      return sync();
-    }
-
-    return { start, sync, stop };
-  }
-
   const copyStates = new WeakMap();
 
   function appResetCopyFeedback(button) {
@@ -280,8 +208,12 @@
     if (!form) {
       return null;
     }
-    const invalid = form.querySelector(':invalid');
-    appFocusElement(invalid);
+    const invalid = Array.from(form.elements).find(field =>
+      field.willValidate && !field.validity.valid && field.getClientRects().length
+    );
+    if (appFocusElement(invalid)) {
+      invalid.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    }
     if (toastMessage && window.appToast) {
       window.appToast('warning', toastMessage);
     }
@@ -294,9 +226,12 @@
       if (!modal) {
         return;
       }
-      const target = modal.querySelector('[data-autofocus]') ||
-        modal.querySelector('.modal-body input:not([type=hidden]), .modal-body select, .modal-body textarea') ||
-        modal.querySelector('.btn-close');
+      const visible = selector => Array.from(modal.querySelectorAll(selector)).find(el =>
+        !el.matches(':disabled') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible'
+      );
+      const target = visible('[data-autofocus]') ||
+        visible('.modal-body input:not([type=hidden]), .modal-body select, .modal-body textarea') ||
+        visible('.btn-close');
       appFocusElement(target, { select: true });
     });
   }
@@ -321,17 +256,24 @@
     const variant = type === 'success' || type === 'danger' || type === 'warning' || type === 'info'
       ? type
       : 'info';
+    const last = container.lastElementChild;
+    if (last?.classList.contains('show') && last.classList.contains('text-bg-' + variant)
+        && last.querySelector('.toast-body')?.textContent === String(message)) return;
     const toastEl = document.createElement('div');
     toastEl.className = `toast align-items-center text-bg-${variant} border-0`;
-    toastEl.setAttribute('role', 'alert');
-    toastEl.setAttribute('aria-live', variant === 'danger' ? 'assertive' : 'polite');
+    const urgent = variant === 'danger' || variant === 'warning';
+    toastEl.setAttribute('role', urgent ? 'alert' : 'status');
+    toastEl.setAttribute('aria-live', urgent ? 'assertive' : 'polite');
     toastEl.setAttribute('aria-atomic', 'true');
     toastEl.innerHTML = `
       <div class="d-flex">
         <div class="toast-body"></div>
-        <button type="button" class="btn-close btn-close-white me-2 m-auto" data-bs-dismiss="toast" aria-label="关闭"></button>
+        <button type="button" class="btn-close me-2 m-auto" data-bs-dismiss="toast" aria-label="关闭"></button>
       </div>
     `;
+    if (variant === 'success' || variant === 'danger') {
+      toastEl.querySelector('.btn-close').classList.add('btn-close-white');
+    }
     const body = toastEl.querySelector('.toast-body');
     setText(body, message);
     container.appendChild(toastEl);
@@ -400,25 +342,6 @@
       focused?.focus?.({ preventScroll: true });
     }
     return Promise.resolve();
-  }
-
-  function isOptedOutOfNavFeedback(el) {
-    return Boolean(
-      el
-      && el instanceof Element
-      && (
-        el.hasAttribute('data-app-no-nav')
-        || el.closest('[data-app-no-nav]')
-      )
-    );
-  }
-
-  function hasNonSelfTarget(el) {
-    if (!el || !(el instanceof Element)) {
-      return false;
-    }
-    const target = (el.getAttribute('target') || '').trim();
-    return Boolean(target && target !== '_self');
   }
 
   function getConfirmElements() {
@@ -616,94 +539,11 @@
     });
   }
 
-  function resetNavBusyState() {
-    const body = document.body;
-    const main = document.querySelector('main.app-main');
-    const progress = document.getElementById('appNavProgress');
-    body?.classList.remove('app-nav-busy');
-    main?.removeAttribute('aria-busy');
-    progress?.classList.remove('is-active');
-    document.querySelectorAll('.app-nav-pending').forEach((el) => {
-      el.classList.remove('app-nav-pending');
-      el.removeAttribute('aria-disabled');
-    });
-  }
-
-  function isPlainPrimaryActivation(event) {
-    return !!event && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
-  }
-
-  function isHandledByBootstrap(link) {
-    return Boolean(
-      link.hasAttribute('data-bs-toggle')
-      || link.hasAttribute('data-bs-dismiss')
-      || link.getAttribute('role') === 'tab'
-    );
-  }
-
-  function isEligibleNavigationLink(link, event) {
-    if (!link || !isPlainPrimaryActivation(event)) {
-      return false;
-    }
-    if (event.defaultPrevented || isOptedOutOfNavFeedback(link)) {
-      return false;
-    }
-    if (link.hasAttribute('download') || link.hasAttribute('data-confirm') || isHandledByBootstrap(link)) {
-      return false;
-    }
-    const rawHref = link.getAttribute('href') || '';
-    if (!rawHref || rawHref.startsWith('#') || rawHref.startsWith('javascript:')) {
-      return false;
-    }
-    if (hasNonSelfTarget(link) || /\bexternal\b/i.test(link.getAttribute('rel') || '')) {
-      return false;
-    }
-    let url;
-    try {
-      url = new URL(link.href, window.location.href);
-    } catch (e) {
-      return false;
-    }
-    if (!/^https?:$/.test(url.protocol) || url.origin !== window.location.origin) {
-      return false;
-    }
-    if (url.pathname === window.location.pathname && url.search === window.location.search) {
-      return false;
-    }
-    return true;
-  }
-
-  function markNavBusy(trigger) {
-    const body = document.body;
-    const main = document.querySelector('main.app-main');
-    const progress = document.getElementById('appNavProgress');
-    body?.classList.add('app-nav-busy');
-    main?.setAttribute('aria-busy', 'true');
-    progress?.classList.add('is-active');
-    if (trigger instanceof HTMLElement) {
-      trigger.classList.add('app-nav-pending');
-      trigger.setAttribute('aria-disabled', 'true');
-    }
-  }
-
   function appInitNavigationFeedback() {
     // 只有从往返缓存恢复时才保留了旧 DOM。首次加载结束时用户可能已在提交。
     window.addEventListener('pageshow', event => {
       if (!event.persisted) return;
-      resetNavBusyState();
       resetSubmittingForms();
-    });
-
-    document.addEventListener('click', (event) => {
-      if (event.defaultPrevented) {
-        return;
-      }
-      const target = event.target instanceof Element ? event.target : null;
-      const link = target ? target.closest('a[href]') : null;
-      if (!isEligibleNavigationLink(link, event)) {
-        return;
-      }
-      markNavBusy(link);
     });
 
     document.addEventListener('submit', (event) => {
@@ -784,13 +624,12 @@
   });
   window.addEventListener('pageshow', () => {
     const select = document.getElementById('entryPage');
-    if (select) select.value = select.querySelector('[selected]').value;
+    const current = select?.querySelector('[selected]');
+    if (current) select.value = current.value;
   });
 
   window.appSetButtonLoading = appSetButtonLoading;
   window.appPollVisible = appPollVisible;
-  window.appCodeDeadline = appCodeDeadline;
-  window.appCodeTimer = appCodeTimer;
   window.appCopyWithFeedback = appCopyWithFeedback;
   window.appResetCopyFeedback = appResetCopyFeedback;
   window.appFocusFirstInvalid = appFocusFirstInvalid;

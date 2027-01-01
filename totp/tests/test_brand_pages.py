@@ -16,6 +16,8 @@ class BrandPageTests(SimpleTestCase):
         self.assertContains(response, "一处管理，随时取用")
         self.assertContains(response, 'fetchpriority="high"', count=1)
         self.assertNotContains(response, "bootstrap.min.css")
+        self.assertContains(response, static("js/shell.js"), count=1)
+        self.assertNotContains(response, static("js/ui.js"))
         self.assertNotContains(response, "authenticator.svg")
         self.assertContains(response, 'rel="apple-touch-icon"', count=1)
         self.assertContains(response, 'rel="manifest"', count=1)
@@ -95,6 +97,24 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         self.assertNotEqual(page.inner_text(".guide-code"), code)
         self.assertEqual(page.inner_text(".guide-code"), page.inner_text(".welcome-demo strong"))
         self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def test_shared_ui_timeout_and_visible_focus_fallback(self):
+        page = self.page
+        page.add_init_script("Object.defineProperty(AbortSignal, 'timeout', { value: undefined })")
+        page.goto(self._absolute_url(reverse("accounts:login")))
+        self.assertTrue(page.evaluate("""async () => {
+            const signal = window.appTimeoutSignal(5);
+            await new Promise(resolve => signal.addEventListener("abort", resolve, { once: true }));
+            return signal.aborted;
+        }"""))
+        page.evaluate("""() => {
+            const modal = document.createElement('div');
+            modal.innerHTML = '<input data-autofocus disabled><div class="modal-body">' +
+                '<input hidden required><input id="visible-field" required></div>';
+            document.body.appendChild(modal);
+            modal.dispatchEvent(new Event('shown.bs.modal', { bubbles: true }));
+        }""")
+        self.assertTrue(page.is_visible('#visible-field:focus'))
 
     def test_guest_menu_keyboard_escape_and_guide(self):
         page = self.page

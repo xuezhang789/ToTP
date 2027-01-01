@@ -1,13 +1,21 @@
 #appToastContainer {
   z-index: 1085;
   pointer-events: none;
-  padding-right: max(1rem, var(--app-safe-right));
-  padding-bottom: max(1rem, var(--app-safe-bottom));
+  right: max(1rem, var(--app-safe-right));
+  bottom: max(1rem, var(--app-safe-bottom));
+  width: min(22rem, 100% - 2rem - var(--app-safe-left) - var(--app-safe-right));
 }
 
 #appToastContainer .toast {
   pointer-events: auto;
+  width: 100%;
+  overflow-wrap: anywhere;
+  border-radius: var(--app-radius-lg);
+  box-shadow: var(--app-shadow-soft);
 }
+#appToastContainer .toast-body { align-self: center; min-width: 0; flex: 1; }
+#appToastContainer .btn-close { box-sizing: border-box; width: 44px; height: 44px; flex: none; }
+#appToastContainer :is(.text-bg-info, .text-bg-warning) .btn-close { filter: none; }
 
 .app-section-title {
   min-width: 0;
