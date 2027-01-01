@@ -7,6 +7,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from totp.backup import encrypt_backup
+from totp.backup_center import _revision, backup_status, record_package
 from totp.models import BackupReceipt, Group, Team, TOTPEntry
 from totp.utils import encrypt_str
 
@@ -42,6 +43,29 @@ class BackupCenterTests(TestCase):
         self.assertEqual((ctx["new_count"], ctx["changed_count"], ctx["total"]), (1, 1, 2))
         self.entry.delete()
         self.assertEqual(self.client.get(self.url).context["removed_count"], 1)
+
+    def test_status_reads_only_previous_entries_in_batches_and_keeps_legacy_digests(self):
+        items = TOTPEntry.objects.bulk_create([
+            TOTPEntry(user=self.user, name=f"item-{i}", group=self.group) for i in range(507)
+        ])
+        record_package(self.user, [(e, "") for e in items], b"example", 2, 0)
+        receipt = self.user.backup_receipts.get()
+        receipt.snapshot[str(items[-1].pk)] = _revision(items[-1], legacy=True)
+        receipt.save(update_fields=["snapshot"])
+        TOTPEntry.objects.filter(pk=items[2].pk).update(notes="更新")
+        TOTPEntry.objects.filter(pk=items[500].pk).update(is_deleted=True)
+        TOTPEntry.objects.filter(pk=items[501].pk).update(user=get_user_model().objects.create_user("other"))
+        TOTPEntry.objects.bulk_create([TOTPEntry(user=self.user, name=f"new-{i}") for i in range(40)])
+
+        # 最新记录、总数、两批快照，无逐条查询分组或读取新账号的密文。
+        with self.assertNumQueries(4) as queries:
+            result = backup_status(self.user)
+        for query in queries.captured_queries[2:]:
+            self.assertIn(" IN (", query["sql"])
+        self.assertEqual(result["total"], 546)
+        self.assertEqual(result["new_count"], 41)
+        self.assertEqual(result["changed_count"], 1)
+        self.assertEqual(result["removed_count"], 2)
 
     def test_verify_does_not_restore(self):
         body = self.export()

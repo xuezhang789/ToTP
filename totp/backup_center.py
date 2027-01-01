@@ -42,25 +42,31 @@ def backup_status(user):
     latest = user.backup_receipts.first()
     previous = latest.snapshot if latest else {}
     entries = TOTPEntry.objects.filter(user=user, team=None).order_by()
+    total = entries.count()
     if not latest:
-        total = entries.count()
         return {"latest": None, "total": total, "new_count": total, "changed_count": 0,
                 "removed_count": 0, "due": bool(total)}
-    current = set()
-    changed = 0
-    for entry in entries.select_related("group").iterator(chunk_size=200):
-        pk = str(entry.pk)
-        current.add(pk)
-        if pk in previous:
-            old = previous[pk]
+    # 新增项只需要总数。只读取上次备份包含的条目，避免全量载入密文与备注。
+    # 按主键分批，兼容 SQLite 参数数量上限和旧版时间戳摘要。
+    matched = changed = 0
+    keys = list(previous)
+    rows = entries.select_related("group").only(
+        "name", "updated_at", "group__name", "secret_encrypted", *DETAIL_FIELDS,
+    ).order_by("pk")
+    for start in range(0, len(keys), 500):
+        for entry in rows.filter(pk__in=keys[start:start + 500]).iterator(chunk_size=200):
+            matched += 1
+            old = previous[str(entry.pk)]
             changed += old != _revision(entry, legacy=not old.startswith("v2:"))
+    # 两次读取之间可能有条目被恢复，避免在只读状态页持有 SQLite 写锁。
+    total = max(total, matched)
     return {
         "latest": latest,
-        "total": len(current),
-        "new_count": len(current - previous.keys()),
+        "total": total,
+        "new_count": total - matched,
         "changed_count": changed,
-        "removed_count": len(previous.keys() - current),
-        "due": bool(current and latest.generated_at < timezone.now() - timedelta(days=30)),
+        "removed_count": len(previous) - matched,
+        "due": bool(total and latest.generated_at < timezone.now() - timedelta(days=30)),
     }
 
 

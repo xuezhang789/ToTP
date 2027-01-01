@@ -39,6 +39,16 @@ from .views import (
 )
 
 
+def _personal_export_entries(user, *, include_details=False):
+    # 文本与离线包不使用账号详情，尤其避免批量读取长备注。
+    details = DETAIL_FIELDS if include_details else ()
+    return TOTPEntry.objects.filter(
+        user=user, team__isnull=True, is_deleted=False,
+    ).select_related("group").only(
+        "id", "name", "secret_encrypted", "updated_at", "group_id", "group__name", *details,
+    ).order_by("name")
+
+
 @sensitive_variables()
 def _collect_exportable_entries(queryset, *, validate_secrets=False):
     exportable_entries = []
@@ -512,24 +522,12 @@ def export_entries(request):
         messages.info(request, "请先验证身份，再导出密钥。")
         return _reauth_redirect(request)
 
-    queryset = TOTPEntry.objects.filter(
-        user=request.user,
-        team__isnull=True,
-        is_deleted=False,
-    ).select_related("group").only(
-        "id",
-        "name",
-        "secret_encrypted",
-        "updated_at",
-        "group_id",
-        "group__name",
-    ).order_by("name")
-
-    if not queryset.exists():
+    queryset = _personal_export_entries(request.user)
+    exportable_entries, skipped_count = _collect_exportable_entries(queryset)
+    if not exportable_entries and not skipped_count:
         messages.info(request, "暂无可导出的个人密钥。")
         return redirect("totp:list")
 
-    exportable_entries, skipped_count = _collect_exportable_entries(queryset)
     if not exportable_entries:
         messages.error(request, "当前密钥均无法解密，无法导出。请先修复异常数据后再试。")
         return redirect("totp:list")
@@ -575,11 +573,7 @@ def export_encrypted_package(request):
         messages.error(request, "两次输入的口令不一致")
         return redirect(f"{reverse('totp:list')}?modal=export_encrypted")
 
-    queryset = TOTPEntry.objects.filter(
-        user=request.user,
-        team__isnull=True,
-        is_deleted=False,
-    ).select_related("group").order_by("name")
+    queryset = _personal_export_entries(request.user, include_details=True)
     total = queryset.count()
     if not total:
         messages.info(request, "暂无可导出的个人密钥。")
@@ -696,22 +690,13 @@ def export_offline_package(request):
             messages.error(request, "两次输入的离线包口令不一致。")
             return redirect("totp:backup_center")
 
-    queryset = (
-        TOTPEntry.objects.filter(
-            user=request.user,
-            team__isnull=True,
-            is_deleted=False,
-        )
-        .select_related("group")
-        .order_by("name")
-    )
-
-    if not queryset.exists():
+    queryset = _personal_export_entries(request.user)
+    total = queryset.count()
+    if not total:
         messages.info(request, "当前没有可用的密钥，无法生成离线包")
         return redirect("totp:list")
 
     limit = int(getattr(settings, "EXPORT_OFFLINE_MAX_ENTRIES", 1000) or 1000)
-    total = queryset.count()
     if total > limit:
         messages.error(
             request,
