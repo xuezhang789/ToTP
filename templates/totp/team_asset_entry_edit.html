@@ -6,7 +6,7 @@
 {% include 'totp/_team_header.html' with title='编辑账号资料' active='assets' %}
 <form id="assetEntryDetails" method="post" class="account-panel asset-editor">
     {% csrf_token %}
-    <input type="hidden" name="version" value="{{ entry.updated_at.isoformat }}">
+    <input type="hidden" name="version" value="{{ version }}">
     <div class="team-panel-heading">
         <h2><i class="bi bi-person-vcard" aria-hidden="true"></i>{{ entry.name }}</h2>
         <a href="{% url 'totp:team_asset_detail' team.id asset.id %}">返回资产详情</a>

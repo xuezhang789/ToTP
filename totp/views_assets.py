@@ -343,19 +343,22 @@ def team_asset_entry_edit(request, team_id, asset_id, entry_id):
             raise Http404
         return HttpResponse(status=204)
     status = 200
+    version = entry.updated_at.isoformat()
     details = {key: getattr(entry, key) for key in DETAIL_FIELDS}
     if writing:
         submitted = {key: request.POST.get(key, details[key]) for key in DETAIL_FIELDS}
-        try:
-            cleaned = clean_details(submitted)
-        except ValueError as error:
-            messages.error(request, str(error))
-            status = 400
+        # 旧表单即使还有字段错误，也不能在修正后带着别人的新版本号再次提交。
+        version = request.POST.get("version", "")
+        if version != entry.updated_at.isoformat():
+            status = 409
         else:
-            changed = [key for key in DETAIL_FIELDS if cleaned[key] != details[key]]
-            if request.POST.get("version") != entry.updated_at.isoformat():
-                status = 409
+            try:
+                cleaned = clean_details(submitted)
+            except ValueError as error:
+                messages.error(request, str(error))
+                status = 400
             else:
+                changed = [key for key in DETAIL_FIELDS if cleaned[key] != details[key]]
                 if changed:
                     entries.filter(pk=entry.pk).update(**cleaned, updated_at=timezone.now())
                     meta = {"asset_id": asset.pk, "entry_id": entry.pk, "fields": changed}
@@ -367,7 +370,7 @@ def team_asset_entry_edit(request, team_id, asset_id, entry_id):
         details = submitted
     return render(request, "totp/team_asset_entry_edit.html", {
         "team": membership.team, "membership": membership, "asset": asset, "entry": entry,
-        "details": details, "conflict": status == 409,
+        "details": details, "version": version, "conflict": status == 409,
     }, status=status)
 
 

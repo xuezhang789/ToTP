@@ -89,6 +89,28 @@ class AssetAccessTests(TestCase):
         self.assertEqual(self.client.get(self.edit_entry).status_code, 404)
         self.assertFalse(self.entry.user_can_view(self.other))
 
+    def test_invalid_draft_cannot_take_the_newer_edit_version(self):
+        self.client.force_login(self.owner)
+        original = self.entry.updated_at.isoformat()
+        self.entry.notes = "另一位管理员已保存的资料"
+        self.entry.save()
+        draft = {"version": original, "notes": "未提交的草稿", "website": "ftp://example.org"}
+        response = self.client.post(self.edit_entry, draft)
+        self.assertEqual(response.status_code, 409)
+        self.assertTrue(response.context["conflict"])
+        self.assertEqual(response.context["details"]["notes"], draft["notes"])
+        self.assertContains(response, f'name="version" value="{original}"', status_code=409)
+        self.assertContains(response, "重新加载", status_code=409)
+        draft["website"] = "https://example.org"
+        self.assertEqual(self.client.post(self.edit_entry, draft).status_code, 409)
+        self.entry.refresh_from_db()
+        self.assertEqual(self.entry.notes, "另一位管理员已保存的资料")
+        draft["version"] = self.entry.updated_at.isoformat()
+        draft["website"] = "ftp://example.org"
+        invalid = self.client.post(self.edit_entry, draft)
+        self.assertEqual(invalid.status_code, 400)
+        self.assertFalse(invalid.context["conflict"])
+
     def test_policy_changes_revoke_links_and_preserve_existing_editor_on_old_forms(self):
         self.client.force_login(self.owner)
         link = OneTimeLink.objects.create(
