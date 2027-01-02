@@ -69,6 +69,8 @@
   // 静态页恢复前台时立即核对。已有账号、团队、回收站或列表同步的页面由原流程处理恢复，
   // 避免重复跳转丢失登录后的返回路径。定时只读核对可发现另一页新启用的空闲锁定。
   window.appPollVisible(() => {
+    // 后台到期时核对会被推迟。遗漏可见性事件时，列表也必须先核对空闲锁。
+    if (document.body.hidden || (timeout && Date.now() >= deadline)) return schedule();
     if (!document.querySelector('[data-account-sync], [data-tokens-url], #trashForm, script[data-home][data-role]')) sync(true);
   }, () => sync(true), 30000);
   document.addEventListener('visibilitychange', schedule);

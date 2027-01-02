@@ -147,7 +147,8 @@
     let shown = transition || doc.readyState === 'complete';
     let requestedVersion = version, lastActivity = -Infinity;
     const visible = () => inApp() && !doc.hidden && !doc.fullscreenElement;
-    const ready = () => visible() && !doc.body?.hidden && doc.hasFocus() && app.navigator.onLine;
+    const foreground = () => visible() && doc.hasFocus() && app.navigator.onLine;
+    const ready = () => foreground() && !doc.body?.hidden;
     const available = () => !paused && ready();
     const report = createReporter(available, interval);
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
@@ -167,15 +168,19 @@
     // 以顶层窗口的实时状态为准。可见性先恢复时只在本地等焦点，后台不发请求。
     function waitForWindow() {
       suspend();
-      if (visible() && !doc.body?.hidden) timer = setTimeout(wake, 15000);
+      // 即使隐藏后遗漏了恢复事件，也只在本地复核。页面冻结和离开时照常取消。
+      if (inApp() && !doc.fullscreenElement) timer = setTimeout(wake, 15000);
     }
-    function wake() {
+    function wake(event) {
       if (lifetime.signal.aborted) return;
-      if (!ready()) return waitForWindow();
+      if (!foreground()) return waitForWindow();
       if (paused) {
         clearTimeout(timer);
         timer = null;
+        // online 自带同步。其余路径先恢复页面轮询，让空闲锁能重新核对会话。
+        if (!transition && event?.type !== 'online') doc.dispatchEvent(new app.Event('pwa:resumed'));
       }
+      if (doc.body?.hidden) return suspend(); // 等待 sessionverified，再检查版本和上报。
       paused = false;
       check();
     }

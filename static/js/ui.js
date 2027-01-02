@@ -140,20 +140,28 @@
       clearInterval(interval);
       interval = null;
     }
-    function resume(immediate = true) {
-      if (document.hidden || !navigator.onLine || interval) return;
-      interval = setInterval(poll, intervalMs);
+    const available = () => !document.hidden && navigator.onLine;
+    function start(immediate) {
+      if (!available() || interval) return;
+      interval = setInterval(() => { if (available()) poll(); }, intervalMs);
       if (immediate) sync();
     }
+    const resume = () => start(true);
     document.addEventListener('visibilitychange', () => document.hidden ? suspend() : resume());
+    // 切换 Mac 桌面或结束休眠后，可能只收到焦点、解冻或应用状态复核信号。
+    // 已有轮询时不重复同步，仍由各页面先检查权限，再恢复验证码等内容。
+    window.addEventListener('focus', resume);
+    document.addEventListener('resume', resume);
+    document.addEventListener('pwa:resumed', resume);
     window.addEventListener('pagehide', suspend);
     window.addEventListener('pageshow', event => { if (event.persisted) resume(); });
     window.addEventListener('offline', suspend);
     window.addEventListener('online', () => {
+      if (!available()) return;
       if (interval) sync();
       else resume();
     });
-    resume(false);
+    start(false);
   }
 
   const copyStates = new WeakMap();

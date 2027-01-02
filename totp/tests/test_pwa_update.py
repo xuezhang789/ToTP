@@ -3,6 +3,7 @@ from unittest.mock import patch
 from django.test import override_settings
 from django.urls import reverse
 
+from accounts.models import WorkspacePrivacy
 from totp.models import TOTPEntry
 from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
 from totp.utils import encrypt_str
@@ -25,12 +26,15 @@ class AppUpdateTests(BrowserLiveServerTestCase):
     def installed(self):
         self.page.add_init_script("Object.defineProperty(navigator, 'standalone', { value: true });")
 
-    def open_desktop_app(self):
+    def desktop_mode(self):
         # Mac 独立窗口通过 display-mode 识别，不依赖 iOS 的 navigator.standalone。
         self.page.add_init_script("""
             const match = window.matchMedia.bind(window);
             window.matchMedia = query => match(query.includes('(display-mode: standalone)') ? 'all' : query);
         """)
+
+    def open_desktop_app(self):
+        self.desktop_mode()
         self.page.goto("/help/")
         self.page.evaluate("""() => new Promise((resolve, reject) => {
             if (navigator.serviceWorker.controller) return resolve(true);
@@ -47,9 +51,12 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         }""")
 
     def set_paused(self, reason, paused):
-        # 合成事件不会改变浏览器状态。单独控制这两项，才能模拟恢复时事件缺失。
+        # 合成事件不会改变浏览器状态。单独控制各项状态，才能模拟恢复时事件缺失。
         self.page.evaluate("""([reason, paused]) => {
-            if (reason === 'blur') {
+            if (reason === 'visibilitychange') {
+                if (paused) Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+                else delete document.hidden;
+            } else if (reason === 'blur') {
                 if (paused) document.hasFocus = () => false;
                 else delete document.hasFocus;
             } else if (reason === 'offline') {
@@ -151,9 +158,67 @@ class AppUpdateTests(BrowserLiveServerTestCase):
                 page.clock.fast_forward(4000)
                 self.assertEqual(len(self.probes), before + 1)
 
+    def test_desktop_wake_restores_list_polling_and_code_countdown_once(self):
+        page = self.page
+        self.desktop_mode()
+        user = self.user_model.objects.create_user(username="pwa_poll", password="SampleTest123!")
+        entry = TOTPEntry.objects.create(user=user, name="Sample", secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXP"))
+        # 固定剩余时间，避免测试刚好跨过真实换码边界。
+        page.route("**/api/tokens/**", lambda route: route.fulfill(json={
+            "remaining_ms": 29000, "items": [{"id": entry.pk, "code": "123456"}],
+        }))
+        self._login_via_form(page, user.username, "SampleTest123!")
+        page.wait_for_load_state()
+        page.wait_for_selector(".copy-btn:enabled")
+        requests = []
+
+        def track(request):
+            if "x-list-revision" in request.headers:
+                requests.append("list")
+            elif "/api/tokens/" in request.url:
+                requests.append("tokens")
+
+        page.on("request", track)
+        for pause, wake in (
+            ("visibilitychange", "focus"), ("offline", "resume"), ("offline", "online"),
+            ("visibilitychange", None), ("offline", None),
+        ):
+            with self.subTest(pause=pause, wake=wake):
+                requests.clear()
+                before = len(self.probes)
+                self.set_paused(pause, True)
+                self.resume(pause)
+                self.resume("focus")
+                self.resume("resume")
+                page.clock.fast_forward(61000)
+                self.assertTrue(page.is_disabled(".copy-btn"))
+                self.assertEqual(page.text_content(".token-life span"), "--")
+                self.assertEqual(requests, [])
+                self.assertEqual(len(self.probes), before)
+
+                # 恢复真实状态，分别模拟正常、缺失部分和缺失所有唤醒信号。
+                self.set_paused(pause, False)
+                if wake:
+                    self.probe(wake)
+                else:
+                    self.probe(after_ms=16000)
+                page.wait_for_selector('.copy-btn:enabled[data-code="123456"]')
+                seconds = int(page.text_content(".token-life span"))
+                self.assertEqual(requests, ["list", "tokens"])
+                self.resume("focus")
+                self.resume("resume")
+                page.clock.fast_forward(2000)
+                self.assertLess(int(page.text_content(".token-life span")), seconds)
+                self.assertEqual(requests, ["list", "tokens"])
+                with page.expect_response(lambda r: "x-list-revision" in r.request.headers) as poll:
+                    page.clock.fast_forward(14000)
+                self.assertEqual(poll.value.status, 204)
+                self.assertEqual(requests, ["list", "tokens", "list"])
+                self.assertEqual(len(self.probes), before + 1)
+
     def test_desktop_app_recovers_even_without_any_wake_event(self):
         self.open_desktop_app()
-        for count, reason in enumerate(("blur", "offline"), 1):
+        for count, reason in enumerate(("blur", "offline", "visibilitychange"), 1):
             with self.subTest(reason=reason):
                 self.set_paused(reason, True)
                 self.resume(reason)
@@ -163,6 +228,37 @@ class AppUpdateTests(BrowserLiveServerTestCase):
                 self.probe(after_ms=16000)
                 self.page.clock.fast_forward(16000)
                 self.assertEqual(len(self.probes), count)
+
+    def test_missed_wake_checks_idle_lock_before_restarting_version_and_list(self):
+        page = self.page
+        self.desktop_mode()
+        user = self.user_model.objects.create_user(username="pwa_idle", password="SampleTest123!")
+        WorkspacePrivacy.objects.update_or_create(user=user, defaults={"idle_minutes": 1})
+        self._login_via_form(page, user.username, "SampleTest123!")
+        page.wait_for_load_state()
+        self.set_paused("visibilitychange", True)
+        self.resume()
+        page.clock.fast_forward(61000)
+        self.assertTrue(page.evaluate("document.body.hidden"))
+        # 浏览器时钟向前走，测试服务器上的会话仍有效。暂扣核验响应，观察请求顺序。
+        pending = []
+        lists = []
+        page.route("**" + reverse("accounts:touch"), lambda route: pending.append(route))
+        page.on("request", lambda request: lists.append(request) if "x-list-revision" in request.headers else None)
+        self.set_paused("visibilitychange", False)
+        with page.expect_request("**" + reverse("accounts:touch")):
+            page.clock.fast_forward(16000)
+        page.wait_for_timeout(100)
+        self.assertEqual(len(pending), 1)
+        self.assertFalse(self.probes or lists)
+        self.assertTrue(page.evaluate("document.body.hidden"))
+        with page.expect_response(lambda r: self.is_probe(r.request)), page.expect_response(
+            lambda r: "x-list-revision" in r.request.headers
+        ):
+            pending[0].continue_()
+        self.assertFalse(page.evaluate("document.body.hidden"))
+        self.assertEqual(len(self.probes), 1)
+        self.assertEqual(len(lists), 1)
 
     def test_desktop_wake_retries_a_temporary_network_failure_only_once(self):
         self.open_desktop_app()
