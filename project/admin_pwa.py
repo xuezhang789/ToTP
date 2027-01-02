@@ -3,7 +3,8 @@
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
 from django.core.paginator import Paginator
-from django.db.models import Count, F, Q
+from django.db.models import Count, F, Q, Value
+from django.db.models.functions import Coalesce, NullIf
 from django.shortcuts import render
 from django.utils import timezone
 from django.views.decorators.http import require_GET
@@ -15,6 +16,8 @@ from . import pwa
 
 PAGE_SIZE = 25
 RELOAD_ERRORS = (PWADevice.Reason.RELOAD, PWADevice.Reason.STALE)
+KIND_LABELS = {**dict(PWADevice.Kind.choices), None: "待识别"}
+MODE_LABELS = dict(PWADevice.DisplayMode.choices)
 
 
 def _percentage(count, total):
@@ -72,6 +75,7 @@ def pwa_overview(request, site):
     search = request.GET.get("q", "").strip()[:150]
     version = request.GET.get("version", "") if tab == "devices" else ""
     status = request.GET.get("status", "")
+    kind = request.GET.get("kind", "")
     choices = list(PWADevice.Status.choices)
     device = None
     # 仅投影展示所需的账号名和设备标签，避免加载用户档案、IP 或会话内容。
@@ -79,7 +83,8 @@ def pwa_overview(request, site):
         choices = [(value, text) for value, text in choices if value != PWADevice.Status.CURRENT]
         choices.append(("reload_failed", "重载失败"))
         rows = events.annotate(
-            username=F("pwa__device__user__username"), device_label=F("pwa__device__name"),
+            runtime_name=F("pwa__runtime_name"), device_kind=F("pwa__device_kind"),
+            display_mode=F("pwa__display_mode"),
         ).order_by("-created_at", "-pk")
         key = request.GET.get("device", "")
         if key:
@@ -99,13 +104,26 @@ def pwa_overview(request, site):
                 rows = rows.exclude(version=current)
             if version:
                 rows = rows.filter(version=version) if VERSION.fullmatch(version) else rows.none()
-            rows = rows.annotate(
-                username=F("device__user__username"), device_label=F("device__name"),
-            ).order_by("-last_seen_at", "-pk")
+            rows = rows.order_by("-last_seen_at", "-pk")
 
     if tab != "versions":
+        # 升级记录与明细共用最近一次设备识别结果。历史数据只在缺少运行环境时回退到登录名称。
+        prefix = "pwa__device__" if tab == "events" else "device__"
+        rows = rows.annotate(
+            username=F(prefix + "user__username"),
+            device_label=Coalesce(NullIf("runtime_name", Value("")), F(prefix + "name")),
+        )
+        if kind == "unknown":
+            rows = rows.filter(device_kind__isnull=True)
+        elif kind and kind in KIND_LABELS:
+            rows = rows.filter(device_kind=kind)
+        else:
+            kind = ""
         if search:
             matches = Q(username__icontains=search) | Q(device_label__icontains=search) | Q(version__istartswith=search)
+            for value, label in KIND_LABELS.items():
+                if search in label:
+                    matches |= Q(device_kind=value)
             if tab == "events":
                 matches |= Q(target_version__istartswith=search)
             rows = rows.filter(matches)
@@ -121,10 +139,15 @@ def pwa_overview(request, site):
     if tab == "versions":
         for row in page:
             row["share"] = _percentage(row["devices"], summary["active"])
+    else:
+        for row in page:
+            row.kind_label = KIND_LABELS.get(row.device_kind)
+            row.mode_label = MODE_LABELS.get(row.display_mode)
     return render(request, "admin/pwa.html", {
         **site.each_context(request),
         "title": "PWA 版本管理", "current": current, "summary": summary, "tab": tab,
         "reporting": settings.PWA_REPORTING_ENABLED, "event_limit": EVENT_LIMIT, "version": version[:20],
         "scope": scope, "status": status, "choices": choices, "search": search, "device": device,
+        "kind": kind, "kinds": [(k or "unknown", label) for k, label in KIND_LABELS.items()],
         "page": page, "pages": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
     })

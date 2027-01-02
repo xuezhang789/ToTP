@@ -73,6 +73,7 @@
   color: var(--body-fg);
 }
 .pwa-filters input::placeholder { color: var(--body-quiet-color); opacity: 1; }
+.pwa-filter-actions { display: flex; gap: 10px; align-items: center; }
 .pwa-filters a { padding: 8px 4px; }
 .pwa-hint { margin: 0; padding: 12px 16px; background: var(--darkened-bg); }
 .pwa-empty { margin: 0; padding: 36px 20px; text-align: center; line-height: 1.7; }
@@ -92,6 +93,8 @@
 .pwa-pages strong { color: var(--button-fg); background: var(--button-bg); }
 .pwa-pages a { background: var(--darkened-bg); }
 @container (max-width: 820px) {
+  .pwa-filters input[type="search"] { flex-basis: 100%; }
+  .pwa-filters select { flex: 1 1 auto; }
   .pwa-stats { grid-template-columns: 1.4fr repeat(3, 1fr); }
   .pwa-stats .pwa-coverage { grid-row: span 2; }
   .pwa-stats > * { padding: 12px 4px; }
@@ -109,10 +112,10 @@
 }
 @container (max-width: 620px) {
   .pwa-filters { padding: 12px; gap: 8px; }
-  .pwa-filters input[type="search"] { flex-basis: 100%; }
+  .pwa-filters [name="scope"], .pwa-filter-actions { flex-basis: 100%; }
   .pwa-filters :is(input[type="search"], select, button.button) { min-height: 44px; font-size: 16px; }
-  .pwa-filters select { flex: 1 1 40%; min-width: 0; }
-  .pwa-filters button { flex: 1 0 55%; }
+  .pwa-filters select { flex-basis: 40%; min-width: 0; padding-inline: 6px; }
+  .pwa-filter-actions button { flex: 1; }
   .pwa-tabs a { flex: 1; text-align: center; padding: 13px 3px; }
   .pwa-notes { gap: 10px 14px; padding: 12px; }
   .pwa-notes details { margin-inline-start: 0; }

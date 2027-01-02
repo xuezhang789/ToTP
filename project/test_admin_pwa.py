@@ -118,6 +118,34 @@ class PWAAdminTests(AdminLoginBase):
         self.assertNotContains(result, "Mobile")
         self.assertContains(self.client.get(self.url, {"tab": "events", "device": "x"}), "暂无符合条件")
 
+    def test_runtime_details_take_precedence_in_device_and_event_searches(self):
+        self.submit()
+        first_seen = timezone.now() - timedelta(days=2)
+        tablet = _report(
+            self.member, "macOS · Safari", version=self.current, runtime_name="iPadOS · WebKit",
+            device_kind="tablet", display_mode="standalone", first_seen_at=first_seen,
+        )
+        legacy = _report(self.member, "Android · Chrome", version=PREVIOUS)
+        for device in (tablet, legacy):
+            device.events.create(version=PREVIOUS, target_version=self.current, status="detected")
+        for tab in ("devices", "events"):
+            with self.subTest(tab=tab):
+                response = self.client.get(self.url, {"tab": tab, "kind": "tablet", "q": "webkit"})
+                self.assertContains(response, "iPadOS · WebKit")
+                self.assertContains(response, "平板 · 独立窗口")
+                self.assertNotContains(response, "macOS")
+                self.assertNotContains(response, "Android")
+                self.assertContains(response, 'value="tablet" selected')
+                self.assertEqual(response.context["summary"]["active"], 2)
+                self.assertContains(self.client.get(self.url, {"tab": tab, "q": "macOS"}), "暂无符合条件")
+                self.assertEqual(self.client.get(self.url, {"tab": tab, "q": "平板"}).context["page"].paginator.count, 1)
+                fallback = self.client.get(self.url, {"tab": tab, "kind": "unknown"})
+                self.assertContains(fallback, "Android · Chrome（登录时）")
+                self.assertNotContains(fallback, "iPadOS")
+                if tab == "devices":
+                    self.assertContains(response, timezone.localtime(first_seen).strftime("首次 %Y-%m-%d %H:%M"))
+                    self.assertContains(fallback, "首次 —")
+
     def test_small_nonzero_proportions_are_not_rounded_to_zero_or_full_coverage(self):
         self.assertEqual(_percentage(1, 10000), "<0.1%")
         self.assertEqual(_percentage(9999, 10000), ">99.9%")
@@ -126,17 +154,17 @@ class PWAAdminTests(AdminLoginBase):
     def test_bounded_queries_and_pagination(self):
         self.submit()
         for i in range(PAGE_SIZE + 1):
-            item = _report(self.member, f"Mobile-{i}", version=PREVIOUS)
+            item = _report(self.member, f"Mobile-{i}", version=PREVIOUS, device_kind="phone")
             PWAEvent.objects.create(pwa=item, version=PREVIOUS, target_version=self.current, status="waiting")
         for tab in ("devices", "events", "versions"):
             with self.subTest(tab=tab), CaptureQueriesContext(connection) as sql:
-                response = self.client.get(self.url, {"tab": tab, "q": "member"})
+                response = self.client.get(self.url, {"tab": tab, "kind": "phone", "q": "member"})
                 self.assertEqual(response.status_code, 200)
                 self.assertLessEqual(len([q for q in sql if "accounts_pwa" in q["sql"]]), 4)
                 self.assertLessEqual(len(sql), 12)
                 if tab != "versions":
                     self.assertEqual(len(response.context["page"]), PAGE_SIZE)
-                    self.assertContains(response, "q=member&amp;page=2")
+                    self.assertContains(response, "kind=phone&amp;q=member&amp;page=2")
         self.assertEqual(len(self.client.get(self.url, {"page": 2}).context["page"]), 1)
 
 
@@ -147,7 +175,11 @@ class PWAAdminBrowserTests(BrowserLiveServerTestCase):
         self.user_model.objects.create_superuser("pwa_manager", password="Test-login-409!")
         member = self.user_model.objects.create_user("example_" + "x" * 140)
         _report(member, "Android · Chrome", version=pwa.version())
-        waiting = _report(member, "macOS · Safari", version=PREVIOUS, status="waiting", reason="busy")
+        waiting = _report(
+            member, "macOS · Chrome", version=PREVIOUS, status="waiting", reason="busy",
+            runtime_name="iPadOS · Safari", device_kind="tablet", display_mode="standalone",
+            first_seen_at=timezone.now(),
+        )
         PWAEvent.objects.create(
             pwa=waiting, version=PREVIOUS, target_version=pwa.version(), status="waiting", reason="busy",
         )
@@ -166,11 +198,14 @@ class PWAAdminBrowserTests(BrowserLiveServerTestCase):
             self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, mode))
             self.assertTrue(page.locator("#records").evaluate("e => e.scrollWidth <= e.clientWidth"), (width, mode))
         page.fill('.pwa-filters [name="q"]', "Safari")
+        page.get_by_label("设备类型").select_option("tablet")
         page.click(".pwa-filters button")
         self.assertEqual(page.locator(".pwa-data tbody tr").count(), 1)
+        self.assertIn("平板 · 独立窗口", page.locator(".pwa-data tbody").inner_text())
         page.click(".pwa-data tbody a")
         page.get_by_text("仅查看此设备的升级记录", exact=False).wait_for()
         self.assertIn("等待操作结束", page.locator(".pwa-data tbody").inner_text())
+        self.assertIn("iPadOS · Safari", page.locator(".pwa-data tbody").inner_text())
         page.get_by_role("link", name="版本分布").click()
         self.assertEqual(page.locator(".pwa-data tbody tr").count(), 2)
         page.locator(".pwa-data tbody a").first.click()
