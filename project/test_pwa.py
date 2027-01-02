@@ -27,7 +27,7 @@ class WorkerTests(SimpleTestCase):
                 source = self.client.get(reverse("pwa_worker")).content.decode()
                 self.assertEqual(reverse("totp:external_totp_tool") in source, enabled)
                 for name in (
-                    "dashboard", "accounts:login", "accounts:profile", "accounts:password_reset_done",
+                    "dashboard", "help", "accounts:login", "accounts:profile", "accounts:password_reset_done",
                     "accounts:recovery_login", "totp:list", "totp:teams", "totp:trash",
                 ):
                     self.assertIn(f"'{reverse(name)}'", source)

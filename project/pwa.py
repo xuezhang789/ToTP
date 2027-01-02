@@ -12,6 +12,7 @@ WORKER_PATH = "/sw.js"
 # 下载、一次性链接、局部视图和敏感操作交给浏览器处理。
 NAVIGATION_VIEWS = (
     "dashboard",
+    "help",
     "totp:list",
     "totp:saved_views",
     "totp:teams",
