@@ -2,10 +2,12 @@
     <div class="space-identity team-identity">
         <i class="bi bi-people-fill" aria-hidden="true"></i>
         <strong>{{ team.name }}</strong>
-        <span class="account-state role-{{ membership.role }}"><span class="visually-hidden">我的角色</span>{{ membership.get_role_display }}</span>
-        {% if active == 'members' and membership.can_manage_entries %}
-        <button class="team-rename" type="button" data-bs-toggle="modal" data-bs-target="#renameTeamModal" aria-label="修改团队名称" title="修改团队名称"><i class="bi bi-pencil" aria-hidden="true"></i></button>
-        {% endif %}
+        <div class="team-role">
+            <span class="account-state role-{{ membership.role }}"><span class="visually-hidden">我的角色</span>{{ membership.get_role_display }}</span>
+            {% if active == 'members' and membership.can_manage_entries %}
+            <button class="team-rename" type="button" data-bs-toggle="modal" data-bs-target="#renameTeamModal" aria-label="修改团队名称" title="修改团队名称"><i class="bi bi-pencil" aria-hidden="true"></i></button>
+            {% endif %}
+        </div>
     </div>
     <nav class="space-nav team-nav" aria-label="团队导航">
         <a href="{% url 'totp:list' %}?space=team:{{ team.id }}"{% if active == 'codes' %} aria-current="page"{% endif %}>

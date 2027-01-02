@@ -14,6 +14,7 @@
 }
 .team-panel-heading { flex-wrap: wrap; justify-content: space-between; }
 .space-context {
+  flex-wrap: wrap;
   background: var(--app-surface);
   border: 1px solid var(--app-border-color);
   border-radius: var(--app-radius-lg);
@@ -22,6 +23,7 @@
 }
 .space-identity { min-width: 0; gap: .65rem; }
 .space-identity strong { font-size: 1.05rem; font-weight: 650; overflow-wrap: anywhere; }
+.team-role { display: flex; align-items: center; flex: none; gap: inherit; }
 .space-identity .team-rename, .space-nav :is(a, button), .team-entry-links a:not(.btn), .invite-jump {
   display: inline-flex;
   align-items: center;
@@ -38,7 +40,7 @@
   padding-inline: .8rem;
 }
 .space-identity .team-rename { width: 44px; flex: none; margin-left: -.45rem; padding-inline: 0; }
-.space-nav { flex: none; gap: .25rem; }
+.space-nav { flex: 1 1 auto; flex-wrap: wrap; justify-content: flex-end; gap: .25rem; }
 .space-nav :is(a, button) { white-space: nowrap; }
 .space-nav a[aria-current], .space-nav :is(a, button):is(:hover, :focus-visible),
 .space-identity .team-rename:is(:hover, :focus-visible), .team-entry-links a:not(.btn):is(:hover, :focus-visible) {
@@ -180,6 +182,17 @@
 .team-danger[open] summary::after { transform: rotate(225deg); }
 .team-danger p { font-size: .9rem; color: var(--app-muted-color); }
 .team-controls > .settings-actions .btn { flex: 1 1 auto; white-space: nowrap; }
+.team-help {
+  display: inline-flex;
+  align-items: center;
+  gap: .45rem;
+  min-height: 44px;
+  margin-block: -.5rem;
+  color: var(--app-primary);
+  font-size: .92rem;
+  text-decoration: none;
+}
+.team-help:is(:hover, :focus-visible) { text-decoration: underline; }
 
 /* 分享与安全侧栏 */
 #teamActionsOffcanvas {
@@ -233,6 +246,9 @@
   .space-context { padding-inline: .65rem; }
   .space-identity { gap: .5rem; }
   .space-identity strong { font-size: .95rem; }
+  /* 长名称与图标同排，角色和修改按钮一起换行。 */
+  .team-identity { flex-wrap: wrap; row-gap: .15rem; }
+  .team-identity strong { max-width: calc(100% - 2.4rem); }
   .space-identity .team-rename { margin-left: 0; }
   .space-nav { gap: .15rem; }
   .space-nav i, .space-nav .space-nav-extra { display: none; }

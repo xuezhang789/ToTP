@@ -398,6 +398,10 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
     color: var(--app-primary-dark);
     background: var(--app-primary-soft);
   }
+  @container (max-width: 40rem) {
+    .token-panel .token-identity .entry-category-filter:not(:has(.token-category:empty)) { display: none; }
+    .token-identity .entry-category-filter + .entry-pref { margin-left: auto; }
+  }
 }
 tr:not(.is-open):has(.token-toggle) .entry-name {
   white-space: nowrap;
@@ -708,7 +712,9 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   border-radius: var(--app-radius-md);
 }
 .workspace-tools .entry-filter-select {
-  width: min(14rem, 30%);
+  width: 9rem;
+  flex-grow: 1;
+  max-width: min(14rem, 30%);
   min-width: 0;
   padding-right: 2rem;
   background-image: var(--bs-form-select-bg-img);
@@ -760,12 +766,15 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .preference-options input { margin: 0 0 0 auto; cursor: pointer; }
 #preferenceDialog::backdrop, #expiryDialog::backdrop { background: rgb(15 23 42 / 45%); }
 .reveal-code:not([hidden]) { grid-area: 1 / 1; z-index: 1; align-self: center; justify-self: start; }
+@media (max-width: 991.98px) {
+  .workspace-tools { gap: .2rem; }
+  .workspace-tools :is(a, button, select) { padding-inline: .25rem; font-size: .8rem; gap: .2rem; }
+}
 @media (max-width: 719.98px) {
   .code-nav { margin-block: .5rem; }
-  .workspace-tools { margin-block: .5rem; gap: .2rem; justify-content: space-between; }
-  .workspace-tools :is(a, button, select) { padding-inline: .25rem; font-size: .8rem; gap: .2rem; }
+  .workspace-tools { margin-block: .5rem; justify-content: space-between; }
   .workspace-tools select { padding-left: .35rem; }
-  .workspace-tools .entry-filter-select { width: 100%; font-size: .9rem; }
+  .workspace-tools .entry-filter-select { width: 100%; max-width: none; font-size: .9rem; }
   #maskCodes { margin-left: 0; }
   #lockNow { min-width: 44px; }
   .token-identity > div:has(.entry-name > b):has(.token-source, .shared-by) .entry-pref { grid-area: 1 / 3; }
@@ -861,11 +870,20 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   .workspace-tools :is(#maskCodes, #lockNow) span { display: none; }
   .workspace-tools :is(#maskCodes, #lockNow) i { display: inline-block; font-size: 1.05rem; }
   .workspace-tools:has(.entry-filter-select:not([hidden])) {
-    grid-template-columns: 1fr minmax(6.4rem, 1.3fr) 44px 44px;
+    grid-template-columns: auto minmax(0, 1fr) 44px 44px;
     gap: .25rem;
   }
   .workspace-tools .entry-filter-select { grid-column: 1 / 3; }
   .workspace-tools:has(.entry-filter-select:not([hidden])) #openViews { grid-column: 3 / 5; }
   .workspace-tools:has(.entry-filter-select:not([hidden])) #openViews i { display: inline-block; }
   .workspace-tools:has(.entry-filter-select:not([hidden])) #favoritesFilter { justify-content: flex-start; }
+}
+@media (max-width: 359.98px) {
+  /* 没有分组或资产时，也给排序选项留出完整宽度。 */
+  .workspace-tools:not(:has(.entry-filter-select:not([hidden]))) {
+    grid-template-columns: 1fr 44px 44px;
+    gap: .25rem;
+  }
+  .workspace-tools:not(:has(.entry-filter-select:not([hidden]))) #favoritesFilter { grid-column: span 2; }
+  .workspace-tools:not(:has(.entry-filter-select:not([hidden]))) :is(#openViews, #favoritesFilter) i { display: inline-block; }
 }
