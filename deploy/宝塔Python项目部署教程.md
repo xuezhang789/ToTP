@@ -380,6 +380,14 @@ location ^~ /static/ {
     if ($uri ~* "\.[0-9a-f]{12}\.[a-z0-9]+$") {
         expires 30d;
     }
+    # 只在清单路径设置类型，保留其余静态资源的 MIME 映射。
+    location ~ "^/static/brand/app(?:[.][0-9a-f]{12})?[.]webmanifest$" {
+        root /www/wwwroot/totp-pro/public;
+        types { application/manifest+json webmanifest; }
+        if ($uri ~ "[.][0-9a-f]{12}[.]webmanifest$") {
+            expires 30d;
+        }
+    }
 }
 
 location / {
@@ -405,6 +413,15 @@ location / {
 ```
 
 若安装路径不同，在宝塔里检查并重载。Nginx 以站点为单位统一输出 HSTS 和 nosniff，过滤 Django 的同名头。Django 保留原有 HTTPS 检查、CSP nonce、Google 弹窗策略及安全 Cookie，新增 Permissions-Policy，允许本站摄像头，保留剪贴板操作。请勿在此片段下面的 location 中随意新增 add_header，默认继承会变化。参考 [Nginx 响应头继承](https://nginx.org/en/docs/http/ngx_http_headers_module.html)。
+
+在项目根目录检查普通清单和本次构建的带哈希清单。两者都应返回 200 和 `Content-Type: application/manifest+json`。若仍显示 `application/octet-stream`，确认清单规则位于 `location ^~ /static/` 内，并检查 CDN 是否返回旧响应。
+
+```bash
+manifest=$(python -c 'import json; print(json.load(open("public/static/staticfiles.json"))["paths"]["brand/app.webmanifest"])')
+for path in brand/app.webmanifest "$manifest"; do
+    curl -fsSI "https://totp.pro/static/$path" | grep -iE '^(HTTP/|content-type:|cache-control:|x-content-type-options:)'
+done
+```
 
 ### 7.4 Cloudflare DNS、TLS 与真实 IP
 
