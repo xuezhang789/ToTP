@@ -39,9 +39,9 @@ class CSPNonceMiddleware:
         request.public_page = public_metadata(request)
 
     def __call__(self, request):
-        # 浏览器会在没有页面交互时检查脚本更新。只对该公开资源按匿名请求处理，
-        # 在 SessionMiddleware 之前忽略本次请求的会话 Cookie，不改动浏览器已有会话。
-        if request.path_info == WORKER_PATH and request.method in {"GET", "HEAD"}:
+        # 图标和脚本的后台请求不应触发空闲退出或覆盖前台检查的退出原因。
+        # 在 SessionMiddleware 前仅对这些公开资源忽略本次请求的会话 Cookie。
+        if request.path_info in {WORKER_PATH, "/favicon.svg", "/favicon.ico"} and request.method in {"GET", "HEAD"}:
             request.COOKIES.pop(settings.SESSION_COOKIE_NAME, None)
         if getattr(settings, "CSP_ENABLED", False):
             request.csp_nonce = secrets.token_urlsafe(16)

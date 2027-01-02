@@ -77,6 +77,11 @@ class OfflineNavigationTests(BrowserLiveServerTestCase):
         with self.offline():
             for path in (
                 reverse("totp:team_home", args=[123]),
+                reverse("totp:team_policy", args=[123]),
+                reverse("totp:member_access", args=[123, 77]),
+                reverse("totp:team_groups", args=[123]),
+                reverse("totp:team_requests", args=[123]),
+                reverse("totp:saved_views"),
                 reverse("totp:team_assets", args=[123]),
                 reverse("totp:team_audit", args=[123]),
                 reverse("totp:one_time_team_audit", args=[123]),

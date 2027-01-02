@@ -25,8 +25,9 @@ self.addEventListener('fetch', event => {
   if (request.method !== 'GET' || request.mode !== 'navigate' || request.destination !== 'document') return;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
-  // 仅归一化末段的团队编号或「团队编号-资产编号」，不匹配 -export、-panel 等后缀。
-  const path = url.pathname.replace(/\/\d+(-\d+)?\/$/, (_, asset) => asset ? '/0-0/' : '/0/');
+  // 仅归一化导航页编号，保留下载、面板及操作接口的原始行为。
+  const path = url.pathname.replace(/\/\d+(-\d+)?\/$/, (_, asset) => asset ? '/0-0/' : '/0/')
+    .replace(/\/\d+-(groups|requests|policy)\/$/, '/0-$1/');
   if (!pages.has(path)) return;
 
   // 保留请求本身和服务端的响应，包括登录跳转、权限提示和错误页面。

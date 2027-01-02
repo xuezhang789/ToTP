@@ -13,6 +13,7 @@ WORKER_PATH = "/sw.js"
 NAVIGATION_VIEWS = (
     "dashboard",
     "totp:list",
+    "totp:saved_views",
     "totp:teams",
     "totp:trash",
     "totp:one_time_audit",
@@ -30,6 +31,10 @@ NAVIGATION_VIEWS = (
 # 与 Worker 的路径归一化对应，用 0 代表团队和资产编号，不读取真实数据。
 TEAM_NAVIGATION_VIEWS = (
     ("totp:team_home", (0,)),
+    ("totp:team_policy", (0,)),
+    ("totp:member_access", (0, 0)),
+    ("totp:team_groups", (0,)),
+    ("totp:team_requests", (0,)),
     ("totp:team_assets", (0,)),
     ("totp:team_asset_detail", (0, 0)),
     ("totp:team_audit", (0,)),

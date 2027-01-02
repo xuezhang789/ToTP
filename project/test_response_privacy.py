@@ -1,6 +1,10 @@
+from datetime import timedelta
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.urls import reverse
+from django.utils import timezone
 
 
 class ResponsePrivacyTests(TestCase):
@@ -38,3 +42,18 @@ class ResponsePrivacyTests(TestCase):
         icon = self.client.get(reverse("favicon"))
         self.assertIn("public", icon["Cache-Control"])
         self.assertIn("max-age=86400", icon["Cache-Control"])
+
+    def test_background_icon_requests_leave_idle_expiry_to_foreground(self):
+        user = get_user_model().objects.create_user(username="icon-idle")
+        self.client.force_login(user)
+        self.client.post(reverse("accounts:privacy"), {"minutes": "1"})
+        with patch("accounts.privacy.timezone.now", return_value=timezone.now() + timedelta(seconds=65)):
+            with self.assertNumQueries(0):
+                for path in ("/favicon.ico", reverse("favicon")):
+                    for request in (self.client.get, self.client.head):
+                        response = request(path)
+                        self.assertIn(response.status_code, (200, 301))
+                        self.assertFalse(response.cookies)
+            response = self.client.post(reverse("accounts:touch"), {"check": "1", "viewer": user.pk})
+            self.assertEqual(response.status_code, 302)
+            self.assertEqual(self.client.session["login_ended"], "idle")
