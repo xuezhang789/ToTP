@@ -156,6 +156,7 @@ TEMPLATES = [
                 "django.contrib.messages.context_processors.messages",
                 "accounts.context_processors.google_client_id",
                 "project.context_processors.csp_nonce",
+                "project.pwa.page_context",
             ],
         },
     },

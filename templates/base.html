@@ -22,7 +22,8 @@
     <link rel="icon" type="image/svg+xml" sizes="any" href="{% url 'favicon' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'brand/apple-touch-icon.png' %}">
     <link rel="manifest" href="{% static 'brand/app.webmanifest' %}">
-    <script defer src="{% static 'js/pwa.js' %}" data-worker="{% url 'pwa_worker' %}"></script>
+    <script defer src="{% static 'js/pwa.js' %}" data-worker="{% url 'pwa_worker' %}"
+            data-version="{{ pwa_version }}"{% if pwa_auto_refresh %} data-auto-refresh{% endif %}></script>
     {% if not welcome or messages %}
     <!-- Bootstrap CSS -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>

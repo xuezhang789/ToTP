@@ -15,7 +15,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
-from django.views.decorators.cache import never_cache
+from django.views.decorators.cache import cache_control, never_cache
 from django.views.decorators.debug import sensitive_post_parameters, sensitive_variables
 from django.views.decorators.http import require_POST, require_safe
 
@@ -222,6 +222,7 @@ def _active_one_time_links_queryset(queryset, *, now=None):
 
 
 @require_safe
+@cache_control(no_cache=True)
 def dashboard(request):
     if request.user.is_authenticated:
         return list_view(request)

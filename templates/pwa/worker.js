@@ -1,4 +1,5 @@
 'use strict';
+// TOTP.PRO {{ version }}
 
 const pages = new Set([
 {% for path in paths %}  '{{ path|escapejs }}',
