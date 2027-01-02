@@ -23,6 +23,8 @@ class AccessDialogBrowserTests(BrowserLiveServerTestCase):
         self.assertIn("超时", page.inner_text("[data-passkey-error]"))
         self.assertTrue(button.is_enabled())
         self.assertIsNone(button.get_attribute("aria-busy"))
+        # 客户端已超时，显式结束被测试夹具挂起的请求，避免关闭浏览器时残留路由任务。
+        pending.pop().abort()
         page.route(start, lambda route: route.abort(), times=1)
         button.click()
         page.locator("[data-passkey-error]").filter(has_text="网络").wait_for(timeout=2000)
