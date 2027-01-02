@@ -346,6 +346,13 @@
     else refreshTokens();
   });
   tbody.addEventListener('accesslost', pauseAutoRefresh);
+  tbody.addEventListener('tokenparameterschanged', event => {
+    const row = state.get(event.detail);
+    if (!row) return;
+    cancelRequest();
+    displayCode(row, '');
+    refreshTokens();
+  });
   tbody.addEventListener('refreshcodes', event => state.size ? refreshTokens(!event.detail?.missingOnly) : loadRows());
   function syncFailed() {
     pauseAutoRefresh();

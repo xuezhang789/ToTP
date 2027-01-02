@@ -5,12 +5,14 @@ import csv
 import io
 import json
 import os
+from urllib.parse import quote, urlencode
 
 from cryptography.fernet import Fernet, InvalidToken
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 from .details import DETAIL_FIELDS
+from .utils import TOKEN_DEFAULTS, entry_parameters
 
 ITERATIONS = 200_000
 
@@ -19,8 +21,17 @@ class BackupPassphraseRequired(ValueError):
     """已识别本站备份，导入界面应提示用户填写口令。"""
 
 
+def _export_secret(secret, entry):
+    # TXT 和加密备份的密钥字段均兼容标准设置链接，普通账号保持原格式。
+    options = entry_parameters(entry)
+    if options == TOKEN_DEFAULTS:
+        return secret
+    query = urlencode({"secret": secret, **options})
+    return f"otpauth://totp/{quote(entry.name, safe='')}?{query}"
+
+
 def export_row(secret, entry):
-    fields = [secret, entry.name]
+    fields = [_export_secret(secret, entry), entry.name]
     if entry.group_id:
         fields.append(entry.group.name)
     buffer = io.StringIO(newline="")
@@ -34,7 +45,7 @@ def serialize_backup(entries):
         return 1, "".join(export_row(secret, entry) for entry, secret in entries).encode()
     rows = [
         {
-            "name": entry.name, "secret": secret, "group": entry.group.name if entry.group_id else "",
+            "name": entry.name, "secret": _export_secret(secret, entry), "group": entry.group.name if entry.group_id else "",
             "details": {key: getattr(entry, key) for key in DETAIL_FIELDS if getattr(entry, key)},
         }
         for entry, secret in entries

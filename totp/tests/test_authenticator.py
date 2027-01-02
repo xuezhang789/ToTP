@@ -56,7 +56,7 @@ class AuthenticatorFormatTests(SimpleTestCase):
 
     def test_unsupported_uris_are_skipped_in_mixed_batch(self):
         uri = f"otpauth://totp/B?secret={SECRET}"
-        lines = [uri + suffix for suffix in ("&algorithm=SHA256", "&digits=8", "&period=60", "&secret=bad")]
+        lines = [uri + suffix for suffix in ("&algorithm=MD5", "&digits=9", "&period=0", "&secret=bad")]
         lines += [uri + "&Digits=8", uri + "&ALGORITHM=SHA256", uri + "&Period=60"]
         lines += [uri.replace("totp/", "hotp/"), SECRET + "!|Bad", SECRET + "|Good"]
         result = parse_import_payload(manual_text="\n".join(lines))
@@ -178,7 +178,7 @@ class AuthenticatorWorkflowTests(TestCase):
         self.assertEqual(self.client.get(url, {"group": "invalid"}).status_code, 404)
 
     def test_add_rejects_unsupported_parameters(self):
-        self.client.post(reverse("totp:add"), {"secret": f"otpauth://totp/Cloud?secret={SECRET}&digits=8"})
+        self.client.post(reverse("totp:add"), {"secret": f"otpauth://totp/Cloud?secret={SECRET}&digits=7"})
         self.assertFalse(TOTPEntry.objects.exists())
 
     @override_settings(EXTERNAL_TOOL_ENABLED=True)

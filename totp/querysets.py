@@ -109,7 +109,7 @@ def entries_queryset_for_list(
 ):
     groups = []
     # 无管理面板时仍可按标签检索，但列表无需读取标签、网址与备注。
-    details = DETAIL_FIELDS if can_manage else ("service", "account")
+    details = (*DETAIL_FIELDS, "algorithm", "digits", "period") if can_manage else ("service", "account")
     if space == "teams":
         entry_qs = team_entries(user, ids=ids).select_related("team").only(
             *details, "name", "updated_at", "asset_id", "team__name",

@@ -10,6 +10,7 @@ from django.db.models.expressions import RawSQL
 from django.db.models.functions import Coalesce
 
 from .models import Group, TeamAsset, TOTPEntry
+from .utils import TOKEN_FIELDS
 
 # 列表每页十条。大批量请求仍交给 ORM 迭代，避免缓存任意长度的 IN 语句。
 _PAGE_SIZE = 10
@@ -99,7 +100,7 @@ def _entry_sql(space, count, tokens):
         entries = entries.filter(pk__in=[_param(i + 2) for i in range(count)])
     if tokens:
         # 保留按主键读取的顺序，避免从个人时间索引遍历整个账号。
-        return entries.order_by("pk").values_list("pk", "secret_encrypted").query.sql_with_params()
+        return entries.order_by("pk").values_list("pk", "secret_encrypted", *TOKEN_FIELDS).query.sql_with_params()
     return entries.order_by().values("pk").query.sql_with_params()
 
 
@@ -115,7 +116,7 @@ def token_rows(user, space, team_id, ids):
     entries = _scope(space, user, team_id, by_id=ids is not None)
     if ids is not None:
         entries = entries.filter(pk__in=ids).order_by("pk")
-    return entries.values_list("pk", "secret_encrypted").iterator(chunk_size=200)
+    return entries.values_list("pk", "secret_encrypted", *TOKEN_FIELDS).iterator(chunk_size=200)
 
 
 def team_entries(user, team_id=None, ids=None):

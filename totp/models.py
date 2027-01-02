@@ -411,6 +411,9 @@ class TOTPEntry(models.Model):
     # 只授权使用验证码。原始密钥、分组及管理权限仍属于个人。
     shared_teams = models.ManyToManyField(Team, related_name="shared_entries", blank=True, editable=False)
     secret_encrypted = models.TextField()
+    algorithm = models.CharField(max_length=6, default="SHA1", editable=False)
+    digits = models.PositiveSmallIntegerField(default=6, editable=False)
+    period = models.PositiveSmallIntegerField(default=30, editable=False)
     created_at = models.DateTimeField(default=timezone.now, db_index=True)
     updated_at = models.DateTimeField(auto_now=True)
     # 回收站相关字段：软删除标记与删除时间

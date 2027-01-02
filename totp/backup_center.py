@@ -15,6 +15,7 @@ from django.views.decorators.http import require_http_methods
 from .details import DETAIL_FIELDS
 from .importers import validate_backup
 from .models import BackupReceipt, TOTPEntry
+from .utils import TOKEN_DEFAULTS, TOKEN_FIELDS, entry_parameters
 from .views import _has_recent_reauth, _reauth_redirect
 
 
@@ -25,6 +26,9 @@ def _revision(entry, *, legacy=False):
         return sha256(f"{entry.updated_at.isoformat()}:{entry.group_id}:{group}".encode()).hexdigest()
     # 共享关系也会更新时间戳，但不进入备份。只比较备份字段，不为查看状态解密。
     fields = [entry.name, group, entry.secret_encrypted, *(getattr(entry, key) for key in DETAIL_FIELDS)]
+    options = entry_parameters(entry)
+    if options != TOKEN_DEFAULTS:
+        fields.extend(options.values())
     return "v2:" + sha256(json.dumps(fields, ensure_ascii=False, separators=(",", ":")).encode()).hexdigest()
 
 
@@ -51,7 +55,7 @@ def backup_status(user):
     matched = changed = 0
     keys = list(previous)
     rows = entries.select_related("group").only(
-        "name", "updated_at", "group__name", "secret_encrypted", *DETAIL_FIELDS,
+        "name", "updated_at", "group__name", "secret_encrypted", *TOKEN_FIELDS, *DETAIL_FIELDS,
     ).order_by("pk")
     for start in range(0, len(keys), 500):
         for entry in rows.filter(pk__in=keys[start:start + 500]).iterator(chunk_size=200):

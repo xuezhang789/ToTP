@@ -44,14 +44,14 @@ class EntryReadTests(TestCase):
                 team_id = team.pk if space == "team" else None
                 if by_id:
                     entries = entries.filter(pk__in=ids)
-                expected = list(entries.order_by("pk").values_list("pk", "secret_encrypted"))
+                expected = list(entries.order_by("pk").values_list("pk", "secret_encrypted", "algorithm", "digits", "period"))
                 with self.assertNumQueries(0 if by_id and not ids else 1):
                     rows = list(token_rows(user, space, team_id, ids))
                 self.assertEqual(rows if by_id else sorted(rows), expected)
                 if space in ("team", "teams"):
                     with self.assertNumQueries(0 if by_id and not ids else 1):
                         keys = list(team_entries(user, team_id, ids).order_by("pk").values_list("pk", flat=True))
-                    self.assertEqual(keys, [pk for pk, _ in expected])
+                    self.assertEqual(keys, [row[0] for row in expected])
         assets = TeamAsset.objects.visible_to(user).filter(team=team).order_by("name")
         with self.assertNumQueries(1):
             options = [(pk, name, access) for pk, name, access, _ in asset_rows(user, team.pk)]
@@ -63,7 +63,7 @@ class EntryReadTests(TestCase):
             self.check_scopes(user, team, self.ids[-3:])
         self.assertEqual(
             list(token_rows(self.member, "personal", None, set(self.ids))),
-            [(self.mine.pk, self.mine.secret_encrypted)],
+            [(self.mine.pk, self.mine.secret_encrypted, "SHA1", 6, 30)],
         )
 
     def test_empty_page_full_page_larger_request_and_unfiltered_reads(self):

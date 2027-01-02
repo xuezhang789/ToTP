@@ -14,7 +14,7 @@ from django.views.decorators.debug import sensitive_variables
 
 from .backup import BackupPassphraseRequired, decrypt_backup
 from .details import DETAIL_FIELDS, clean_details
-from .utils import normalize_google_secret, parse_otpauth
+from .utils import TOKEN_DEFAULTS, normalize_google_secret, parse_otpauth, token_parameters
 
 
 @dataclass(slots=True)
@@ -26,6 +26,7 @@ class ParsedEntry:
     group: str
     source: str
     details: dict[str, str] = field(default_factory=dict)
+    options: dict = field(default_factory=TOKEN_DEFAULTS.copy)
 
 
 @dataclass(slots=True)
@@ -275,15 +276,14 @@ def parse_authy_json(data: str, *, passphrase="") -> ParseResult:
         secret = item.get("secret") or item.get("secretSeed") or item.get("secret_seed") or ""
         name = item.get("name") or item.get("label") or item.get("accountName") or ""
         group = item.get("issuer") or item.get("organization") or ""
-        if (
-            str(item.get("digits", 6)) != "6"
-            or str(item.get("period", 30)) != "30"
-            or str(item.get("algorithm", "SHA1")).upper() != "SHA1"
-            or str(item.get("type", "")).lower() == "hotp"
-        ):
-            warnings.append(f"第 {idx} 项参数不受支持，仅支持 SHA1、6 位、30 秒")
+        try:
+            if str(item.get("type", "")).lower() == "hotp":
+                raise ValueError
+            options = token_parameters(item)
+        except ValueError:
+            warnings.append(f"第 {idx} 项验证码参数不受支持，已跳过。")
             continue
-        _append_entry(entries, warnings, name, secret, group, "Authy JSON", seen, idx)
+        _append_entry(entries, warnings, name, secret, group, "Authy JSON", seen, idx, options=options)
 
     if not entries and not errors:
         warnings.append("在 Authy JSON 中未发现可用的 TOTP 数据")
@@ -300,15 +300,18 @@ def _append_entry(
     source: str,
     seen_names: set[str],
     position: int,
+    *,
+    options=None,
 ) -> None:
     if not all(isinstance(field, str) for field in (name, secret, group)):
         warnings.append(f"第 {position} 项字段格式无效，已忽略")
         return
     name, group, secret = name.strip(), group.strip(), secret.strip()
     if secret.lower().startswith("otpauth://"):
-        label, secret = parse_otpauth(secret)
-        if not secret:
-            warnings.append(f"第 {position} 项链接无效，仅支持 SHA1、6 位、30 秒的 TOTP")
+        try:
+            label, secret, options = parse_otpauth(secret, defaults=options)
+        except ValueError:
+            warnings.append(f"第 {position} 项链接或验证码参数无效，已跳过")
             return
         name = (name or label).strip()
 
@@ -339,4 +342,6 @@ def _append_entry(
         return
 
     seen_names.add(name)
-    entries.append(ParsedEntry(name=name, secret=normalized, group=group, source=source))
+    entries.append(ParsedEntry(
+        name=name, secret=normalized, group=group, source=source, options=options or TOKEN_DEFAULTS.copy(),
+    ))

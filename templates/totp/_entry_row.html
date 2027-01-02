@@ -80,7 +80,7 @@
             </select>
             {% endif %}
         </label>
-        <button class="rename-btn" type="button" aria-haspopup="dialog" data-website="{{ e.website }}" data-tags="{{ e.tags }}" data-notes="{{ e.notes }}" data-entry-name="{{ e.name }}" aria-label="重命名 {{ e.name }}" title="重命名与编辑详情">
+        <button class="rename-btn" type="button" data-algorithm="{{ e.algorithm }}" data-digits="{{ e.digits }}" data-period="{{ e.period }}" aria-haspopup="dialog" data-website="{{ e.website }}" data-tags="{{ e.tags }}" data-notes="{{ e.notes }}" data-entry-name="{{ e.name }}" aria-label="重命名 {{ e.name }}" title="重命名与编辑详情">
             <i class="bi bi-pencil" aria-hidden="true"></i>重命名
         </button>
         {% if not e.team_id and writable_teams %}

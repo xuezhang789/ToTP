@@ -46,9 +46,11 @@ from .querysets import (
     team_page,
 )
 from .utils import (
+    TOKEN_FIELDS,
     encrypt_str,
     normalize_google_secret,
     parse_otpauth,
+    token_parameters,
 )
 
 EXPORT_REAUTH_MAX_AGE_SECONDS = 5 * 60
@@ -525,13 +527,16 @@ def add_entry(request):
         if not name:
             name = " ".join(filter(None, (details["service"], details["account"])))
         if secret.lower().startswith("otpauth://"):
-            # 兼容扫描二维码导出的 otpauth URL，自动解析名称与密钥
-            label, s = parse_otpauth(secret)
-            if not s:
-                return invalid("设置链接无效。仅支持 SHA1、6 位、30 秒的 TOTP。", "secret")
-            if not name and label:
-                name = label
-            secret = s
+            try:
+                label, secret, options = parse_otpauth(secret)
+            except ValueError:
+                return invalid("设置链接无效。请核对算法、位数和周期，或使用基于时间的二维码。", "secret")
+            name = name or label
+        else:
+            try:
+                options = token_parameters(request.POST)
+            except ValueError as exc:
+                return invalid(str(exc), "period")
         secret = normalize_google_secret(secret)
         if not name or "\x00" in name:
             return invalid("请输入有效的名称。", "name")
@@ -585,6 +590,7 @@ def add_entry(request):
                     group=group,
                     asset=asset,
                     secret_encrypted=enc,
+                    **options,
                     **details,
                 )
         except IntegrityError:
@@ -1312,6 +1318,11 @@ def rename_entry(request, pk: int):
         details = clean_details({k: request.POST.get(k, getattr(entry, k)) for k in DETAIL_FIELDS})
     except DetailError as exc:
         return JsonResponse({"ok": False, "message": str(exc), "field": exc.field}, status=400)
+    if any(key in request.POST for key in TOKEN_FIELDS):
+        try:
+            details.update(token_parameters({k: request.POST.get(k, getattr(entry, k)) for k in TOKEN_FIELDS}))
+        except ValueError as exc:
+            return JsonResponse({"ok": False, "message": str(exc), "field": "period"}, status=400)
     if len(new_name) > ENTRY_NAME_MAX_LENGTH or "\x00" in new_name:
         return JsonResponse(
             {

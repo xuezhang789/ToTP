@@ -70,13 +70,14 @@ def api_tokens(request):
                     ids.add(value)
 
     # 每次重新核对可见范围，移入回收站或撤销成员权限后立即生效。
-    for entry_id, encrypted in token_rows(request.user, space, team_id, ids):
+    for entry_id, encrypted, algorithm, digits, item_period in token_rows(request.user, space, team_id, ids):
         try:
             secret = decrypt_str(encrypted)
             code, item_remaining = totp_code_base32(
                 secret,
-                digits=6,
-                period=period,
+                digits=digits,
+                period=item_period,
+                algorithm=algorithm,
                 timestamp=timestamp,
             )
         except Exception as exc:
@@ -92,7 +93,7 @@ def api_tokens(request):
             {
                 "id": entry_id,
                 "code": code,
-                "period": period,
+                "period": item_period,
                 "remaining": item_remaining,
             }
         )

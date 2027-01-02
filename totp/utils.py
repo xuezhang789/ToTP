@@ -132,27 +132,43 @@ def rewrap_encrypted_str(token: str) -> tuple[str, bool]:
     return encrypt_str(plaintext), True
 
 
-def parse_otpauth(uri: str):
-    """解析 ``otpauth://`` 格式的 URI，返回标签和密钥。"""
+TOKEN_DEFAULTS = {"algorithm": "SHA1", "digits": 6, "period": 30}
+TOKEN_FIELDS = tuple(TOKEN_DEFAULTS)
+_TOTP_HASHES = {"SHA1": hashlib.sha1, "SHA256": hashlib.sha256, "SHA512": hashlib.sha512}
+
+
+def token_parameters(data):
+    """统一校验表单、设置链接和导入参数，不支持的参数不能静默回退。"""
+    algorithm = str(data.get("algorithm", "SHA1")).upper()
+    digits = str(data.get("digits", 6))
+    period = str(data.get("period", 30))
+    if algorithm not in _TOTP_HASHES or digits not in ("6", "8"):
+        raise ValueError("请选择 SHA1、SHA256 或 SHA512，以及 6 位或 8 位验证码。")
+    if not period.isascii() or not period.isdecimal() or not 2 <= len(period) <= 3 or not 15 <= int(period) <= 120:
+        raise ValueError("刷新周期须为 15 至 120 之间的整数秒。")
+    return {"algorithm": algorithm, "digits": int(digits), "period": int(period)}
+
+
+def entry_parameters(entry):
+    return {field: getattr(entry, field) for field in TOKEN_FIELDS}
+
+
+def parse_otpauth(uri: str, *, defaults=None):
+    """读取基于时间的设置链接，以服务提供方的参数为准。"""
     if not uri.lower().startswith("otpauth://totp/"):
-        return "", ""
+        raise ValueError
     u = urlparse(uri)
     label = unquote((u.path or "").lstrip("/"))
-    params = parse_qs(u.query, keep_blank_values=True)
-    # 避免大小写混用时忽略自定义参数或接受重复的密钥。
-    if any(key != key.lower() and key.lower() in {"secret", "algorithm", "digits", "period", "counter"} for key in params):
-        return "", ""
-    secrets = params.get("secret", [])
-    # 工作区尚未存储非默认参数，不能静默生成不同的验证码。
-    if (
-        len(secrets) != 1
-        or [a.upper() for a in params.get("algorithm", ["SHA1"])] != ["SHA1"]
-        or params.get("digits", ["6"]) != ["6"]
-        or params.get("period", ["30"]) != ["30"]
-        or "counter" in params
-    ):
-        return "", ""
-    return label or params.get("issuer", [""])[0], secrets[0]
+    params = parse_qs(u.query, keep_blank_values=True, max_num_fields=64)
+    for key, values in params.items():
+        if key.lower() in {"secret", *TOKEN_FIELDS, "counter"} and (key != key.lower() or len(values) != 1):
+            raise ValueError
+    if not params.get("secret", [""])[0] or "counter" in params:
+        raise ValueError
+    # Authy 等文件可能将位数和周期放在链接之外。仅对链接未声明的字段使用文件参数。
+    supplied = {key: values[0] for key, values in params.items()}
+    options = token_parameters({**(defaults or {}), **supplied})
+    return label or params.get("issuer", [""])[0], params["secret"][0], options
 
 
 def _b32_clean(s: str) -> str:
@@ -186,6 +202,8 @@ def totp_code_base32(
     digits: int = 6,
     period: int = 30,
     timestamp: int | float | None = None,
+    *,
+    algorithm: str = "SHA1",
 ):
     """根据 Base32 密钥计算当前 TOTP 码及剩余时间。
 
@@ -200,7 +218,7 @@ def totp_code_base32(
         t = int(timestamp)
     counter = t // period
     msg = struct.pack(">Q", counter)
-    h = hmac.new(key, msg, hashlib.sha1).digest()
+    h = hmac.new(key, msg, _TOTP_HASHES[algorithm]).digest()
     o = h[-1] & 0x0F
     code_int = (struct.unpack(">I", h[o:o + 4])[0] & 0x7fffffff) % (10 ** digits)
     code = str(code_int).zfill(digits)

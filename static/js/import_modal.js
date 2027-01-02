@@ -318,6 +318,13 @@
 
         const sourceTd = document.createElement('td');
         sourceTd.textContent = entry.source || '—';
+        if (entry.options) {
+          const options = document.createElement('small');
+          options.className = 'd-block';
+          const {algorithm, digits, period} = entry.options;
+          options.textContent = algorithm + ' · ' + digits + ' 位 · ' + period + ' 秒';
+          sourceTd.append(options);
+        }
 
         const statusTd = document.createElement('td');
         statusTd.className = 'text-nowrap';

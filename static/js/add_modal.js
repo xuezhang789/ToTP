@@ -118,7 +118,7 @@
       return;
     }
     if (addForm.querySelector('.entry-details :invalid')) {
-      addForm.querySelector('.entry-details').open = true;
+      addForm.querySelector('.entry-details :invalid').closest('details').open = true;
       addForm.reportValidity();
       return;
     }
@@ -182,42 +182,29 @@
     }
   });
 
-  const ZXING_SRC = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.20.0/umd/index.min.js';
-  const ZXING_INTEGRITY = 'sha384-DOP3OlIzNeWpufSZMxZihUYSqCAZFirsVmSAVg8ItvU9ac1FcQF6ZHjQ9CbCznNS';
-  let readerPromise = null;
-
-  function ensureCodeReader() {
-    if (window.ZXing?.BrowserQRCodeReader) return Promise.resolve(window.ZXing);
-    if (!readerPromise) {
-      readerPromise = new Promise((resolve, reject) => {
-        const script = document.createElement('script');
-        script.id = 'zxing-script';
-        script.src = ZXING_SRC;
-        script.integrity = ZXING_INTEGRITY;
-        script.crossOrigin = 'anonymous';
-        const timeout = setTimeout(fail, 10000);
-        function fail() {
-          clearTimeout(timeout);
-          script.onload = script.onerror = null;
-          script.remove();
-          readerPromise = null;
-          reject(new Error('ZXing 加载失败'));
-        }
-        script.onload = () => {
-          if (!window.ZXing?.BrowserQRCodeReader) return fail();
-          clearTimeout(timeout);
-          resolve(window.ZXing);
-        };
-        script.onerror = fail;
-        document.head.appendChild(script);
-      });
-    }
-    return readerPromise;
-  }
-
   let activeScan;
   let autoName = '';
   let scanned = false;
+  const settings = addForm.querySelector('.token-settings');
+  const defaults = {algorithm: 'SHA1', digits: '6', period: '30'};
+  let manual = null;
+  function applySettings(options) {
+    // 扫码、粘贴设置链接只是暂时接管输入，切回 Base32 后恢复之前填写的参数。
+    if (options && !manual) {
+      manual = {open: settings.open};
+      for (const key of Object.keys(defaults)) manual[key] = addForm.elements[key].value;
+    }
+    for (const key of Object.keys(defaults)) {
+      const field = addForm.elements[key];
+      field.disabled = !!options;
+      field.value = (options || manual || defaults)[key];
+    }
+    settings.querySelector('p').textContent = options
+      ? '参数由设置链接提供。如需调整，请在保存后编辑账号。'
+      : '请按服务提供的设置填写，周期支持 15 至 120 秒。参数不一致会导致验证失败。';
+    settings.open = options ? Object.keys(defaults).some(key => options[key] !== defaults[key]) : !!manual?.open;
+    if (!options) manual = null;
+  }
 
   function fillLabel(text) {
     try {
@@ -225,11 +212,17 @@
       const url = new URL(text);
       const params = url.searchParams;
       if ([...params.keys()].some(key => key !== key.toLowerCase() && /^(secret|algorithm|digits|period|counter)$/i.test(key))) return false;
+      const options = {
+        algorithm: (params.get('algorithm') ?? 'SHA1').toUpperCase(),
+        digits: params.get('digits') ?? '6',
+        period: params.get('period') ?? '30',
+      };
       if (!params.get('secret') || params.has('counter') ||
           ['secret', 'algorithm', 'digits', 'period'].some(key => params.getAll(key).length > 1) ||
-          (params.get('algorithm') ?? 'SHA1').toUpperCase() !== 'SHA1' ||
-          (params.get('digits') ?? '6') !== '6' || (params.get('period') ?? '30') !== '30') return false;
+          !['SHA1', 'SHA256', 'SHA512'].includes(options.algorithm) || !['6', '8'].includes(options.digits) ||
+          !/^[0-9]{2,3}$/.test(options.period) || +options.period < 15 || +options.period > 120) return false;
       const label = decodeURIComponent(url.pathname.slice(1)).trim() || params.get('issuer') || '';
+      applySettings(options);
       if (!nameField.value || nameField.value === autoName) {
         autoName = Array.from(label).slice(0, 64).join('');
         nameField.value = autoName;
@@ -240,7 +233,7 @@
     }
   }
 
-  const unsupported = '需要标准 TOTP 设置链接（SHA1、6 位、30 秒）。';
+  const unsupported = '需要有效的 TOTP 设置链接。';
   function cancelScan() {
     if (!activeScan) return;
     if (activeScan.url) URL.revokeObjectURL(activeScan.url);
@@ -253,8 +246,9 @@
     cancelScan();
     scanned = false;
     const text = secretField.value.trim();
-    const isLink = /^otpauth:/i.test(text);
+    const isLink = /^otpauth(-migration)?:/i.test(text);
     const invalid = isLink && !fillLabel(text);
+    if ((!isLink || invalid) && addForm.elements.algorithm.disabled) applySettings();
     if ((!isLink || invalid) && nameField.value === autoName) nameField.value = autoName = '';
     secretField.setCustomValidity(invalid ? unsupported : '');
     window.appInlineAlert(addAlert, 'danger', invalid ? unsupported : '');
@@ -267,6 +261,7 @@
     // 更换图片后不能误存上一张图片解出的密钥。
     if (scanned) {
       secretField.value = '';
+      applySettings();
       if (nameField.value === autoName) nameField.value = autoName = '';
       scanned = false;
     }
@@ -280,7 +275,7 @@
     qrInput.disabled = addSubmitBtn.disabled = true;
     window.appSetButtonLoading(pickFromGallery, true, { label: '识别中' });
     try {
-      const ZXing = await ensureCodeReader();
+      const ZXing = await window.TotpQrReader.load();
       if (scan !== activeScan) return;
       const image = new Image();
       scan.url = image.src = URL.createObjectURL(file);
@@ -290,29 +285,11 @@
         window.appInlineAlert(addAlert, 'danger', '图片分辨率过高，请裁剪至二维码区域。');
         return;
       }
-      // 截图与相机照片的像素密度不同，先原尺寸读取，失败后换一个尺寸重试。
-      const canvas = document.createElement('canvas');
-      const ctx = canvas.getContext('2d', { willReadFrequently: true });
-      const longest = Math.max(image.naturalWidth, image.naturalHeight);
-      let result;
-      for (const size of [Math.min(longest, 2048), 512, 384]) {
-        canvas.width = Math.round(image.naturalWidth * size / longest);
-        canvas.height = Math.round(image.naturalHeight * size / longest);
-        ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-        const pixels = new ZXing.HTMLCanvasElementLuminanceSource(canvas);
-        const bitmap = new ZXing.BinaryBitmap(new ZXing.HybridBinarizer(pixels));
-        try {
-          result = new ZXing.QRCodeReader().decode(bitmap, new Map([[ZXing.DecodeHintType.TRY_HARDER, true]]));
-          break;
-        } catch {
-          // 识别失败后尝试下一种尺寸。
-        }
-      }
-      if (!result) {
+      const text = window.TotpQrReader.readImage(ZXing, image);
+      if (!text) {
         window.appInlineAlert(addAlert, 'danger', '未识别到二维码，请裁剪图片或粘贴设置链接。');
         return;
       }
-      const text = (result?.getText?.() || result?.text || '').trim();
       if (!fillLabel(text)) {
         window.appInlineAlert(addAlert, 'danger', unsupported);
         return;
@@ -354,6 +331,8 @@
     autoName = '';
     scanned = false;
     addForm.reset();
+    manual = null;
+    applySettings();
     nameField.required = true;
     addForm.querySelector('.entry-details').open = false;
     secretField.setCustomValidity('');

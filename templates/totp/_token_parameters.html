@@ -1,0 +1,22 @@
+<details class="entry-details token-settings">
+    <summary>验证码参数<i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+    <div class="detail-fields">
+        <label>算法
+            <select class="form-select mt-1" name="algorithm">
+                <option value="SHA1">SHA1</option>
+                <option value="SHA256">SHA256</option>
+                <option value="SHA512">SHA512</option>
+            </select>
+        </label>
+        <label>位数
+            <select class="form-select mt-1" name="digits">
+                <option value="6">6 位</option>
+                <option value="8">8 位</option>
+            </select>
+        </label>
+        <label>周期（秒）
+            <input class="form-control" type="number" inputmode="numeric" min="15" max="120" step="1" name="period" required value="30">
+        </label>
+        <p class="form-text">请按服务提供的设置填写，周期支持 15 至 120 秒。参数不一致会导致验证失败。</p>
+    </div>
+</details>

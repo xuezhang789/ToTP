@@ -752,6 +752,10 @@
       renameForm.elements[field].value = label.dataset[field] || trigger.dataset[field] || '';
     }
     renameForm.querySelector('details').open = !!(label.dataset.service || label.dataset.account || trigger.dataset.website || trigger.dataset.tags || trigger.dataset.notes);
+    const options = ['algorithm', 'digits', 'period'];
+    for (const key of options) renameForm.elements[key].value = trigger.dataset[key];
+    renameForm.querySelector('.token-settings').open = options.some(key =>
+      trigger.dataset[key] !== {algorithm: 'SHA1', digits: '6', period: '30'}[key]);
     renameTargetRow = tr;
     renameSubmitUrl = url;
     if (renameEntryIdInput) {
@@ -783,7 +787,8 @@
       return;
     }
     if (renameForm && typeof renameForm.checkValidity === 'function' && !renameForm.checkValidity()) {
-      if (renameForm.querySelector('.entry-details :invalid')) renameForm.querySelector('.entry-details').open = true;
+      const invalidPanel = renameForm.querySelector('.entry-details :invalid')?.closest('details');
+      if (invalidPanel) invalidPanel.open = true;
       renameForm.classList.add('was-validated');
       if (window.appFocusFirstInvalid) {
         window.appFocusFirstInvalid(renameForm);
@@ -840,6 +845,10 @@
         if (nameEl) {
           nameEl.textContent = newName;
           const trigger = renameTargetRow.querySelector('.rename-btn');
+          if (['algorithm', 'digits', 'period'].some(key =>
+              data.details?.[key] != null && String(data.details[key]) !== trigger.dataset[key])) {
+            tbody.dispatchEvent(new CustomEvent('tokenparameterschanged', {detail: Number(renameTargetRow.dataset.id)}));
+          }
           for (const [key, text] of Object.entries(data.details || {})) {
             const target = ['service', 'account'].includes(key) ? nameEl : trigger;
             target.dataset[key] = text;

@@ -30,7 +30,15 @@ from .import_preview_service import (
     store_import_preview,
 )
 from .models import Group, TeamAsset, TOTPEntry, TOTPEntryAudit
-from .utils import decrypt_str, encrypt_str, normalize_google_secret
+from .utils import (
+    TOKEN_DEFAULTS,
+    TOKEN_FIELDS,
+    decrypt_str,
+    encrypt_str,
+    entry_parameters,
+    normalize_google_secret,
+    token_parameters,
+)
 from .views import (
     _has_recent_reauth,
     _reauth_json,
@@ -45,7 +53,7 @@ def _personal_export_entries(user, *, include_details=False):
     return TOTPEntry.objects.filter(
         user=user, team__isnull=True, is_deleted=False,
     ).select_related("group").only(
-        "id", "name", "secret_encrypted", "updated_at", "group_id", "group__name", *details,
+        "id", "name", "secret_encrypted", "updated_at", "group_id", "group__name", *TOKEN_FIELDS, *details,
     ).order_by("name")
 
 
@@ -77,7 +85,7 @@ def _export_batches(entries, size=500):
 @sensitive_variables()
 def _record_export(request, entries, action, *, package=None):
     """在发送文件前完成复核与审计，避免下载过程中写入已删除条目的外键。"""
-    extra = ("secret_encrypted",)
+    extra = ("secret_encrypted", *TOKEN_FIELDS)
     if action == TOTPEntryAudit.Action.ENCRYPTED_EXPORTED:
         extra += DETAIL_FIELDS
     # 按主键复核，避免 SQLite 每批都通过个人列表的时间索引扫描整个账号。
@@ -196,6 +204,7 @@ def batch_import_preview(request):
                 "group": group_value,
                 "source": entry.source,
                 "exists": exists,
+                **({"options": entry.options} if entry.options != TOKEN_DEFAULTS else {}),
             }
         )
         # 确认时只写入预览中标为“新建”的账号，不复活期间已被删除的重复项。
@@ -207,6 +216,7 @@ def batch_import_preview(request):
                 "name": entry.name,
                 "group": group_value,
                 "secret": entry.secret,
+                "options": entry.options,
                 "source": entry.source,
                 # 私人资料只保留在个人空间的加密预览中，不返回浏览器或复制到团队。
                 "details": entry.details if target_team is None else {},
@@ -258,6 +268,7 @@ class _PreparedEntry:
     group: str
     secret_encrypted: str
     details: dict
+    options: dict
 
 
 @login_required
@@ -288,19 +299,28 @@ def batch_import_apply(request):
     raw_entries = preview.get("entries") or []
     if not isinstance(raw_entries, list) or not raw_entries:
         return JsonResponse({"ok": False, "error": "缺少有效的导入数据"}, status=400)
-    if not isinstance(raw_entries[0], dict):
+    if not all(isinstance(item, dict) for item in raw_entries):
         return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
     limit_error = importers.entry_limit_error(raw_entries[0].get("source"), len(raw_entries))
     if limit_error:
         return JsonResponse({"ok": False, "error": limit_error}, status=400)
+
+    if "selected" in payload:
+        selected = payload["selected"]
+        if (
+            not isinstance(selected, list) or not selected or len(selected) > len(raw_entries)
+            or not all(type(i) is int and 0 <= i < len(raw_entries) for i in selected)
+            or len(set(selected)) != len(selected) or any(raw_entries[i].get("skip") for i in selected)
+        ):
+            return JsonResponse({"ok": False, "error": "请重新选择要导入的账号。"}, status=400)
+        selected = set(selected)
+        raw_entries = [item for i, item in enumerate(raw_entries) if i in selected or item.get("skip")]
 
     entries: list[_PreparedEntry] = []
     errors: list[str] = []
     seen: set[str] = set()
     duplicates = 0
     for idx, item in enumerate(raw_entries, 1):
-        if not isinstance(item, dict):
-            continue
         if item.get("skip"):
             duplicates += 1
             continue
@@ -316,10 +336,11 @@ def batch_import_apply(request):
             errors.append(f"第 {idx} 条数据无效，已跳过")
             continue
         details = item.get("details", {}) if preview.get("space") == "personal" else {}
-        if not isinstance(details, dict):
+        if not isinstance(details, dict) or not isinstance(item.get("options", {}), dict):
             return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
         try:
             details = clean_details(details) if details else {}
+            options = token_parameters(item.get("options", {}))
         except ValueError:
             return JsonResponse({"ok": False, "error": "preview_invalid"}, status=400)
         # 加密不依赖数据库状态，避免批量处理占用 SQLite 的唯一写锁。
@@ -329,6 +350,7 @@ def batch_import_apply(request):
                 secret_encrypted=encrypt_str(normalized),
                 group=group[:importers.MAX_GROUP_LEN],
                 details=details,
+                options=options,
             )
         )
         seen.add(name)
@@ -455,6 +477,7 @@ def _apply_import_entries(user, entries, *, team=None, asset=None):
             name=entry.name,
             group=groups.get(entry.group),
             secret_encrypted=entry.secret_encrypted,
+            **entry.options,
             **(entry.details if team is None else {}),
         )
         for entry in pending
@@ -604,7 +627,7 @@ def export_encrypted_package(request):
         # 即使条数一致，也不能把还原后字段丢失或名称改变的文件登记为有效备份。
         for (entry, secret), row in zip(exportable_entries, restored, strict=True):
             if (
-                row.name != entry.name or row.secret != secret
+                row.name != entry.name or row.secret != secret or row.options != entry_parameters(entry)
                 or row.group != (entry.group.name if entry.group_id else "")
                 or any(row.details.get(key, "") != getattr(entry, key) for key in DETAIL_FIELDS)
             ):
@@ -722,8 +745,7 @@ def export_offline_package(request):
                 "name": entry.name,
                 "secret": secret,
                 "group": entry.group.name if entry.group else "",
-                "period": 30,
-                "digits": 6,
+                **entry_parameters(entry),
                 "issuer": issuer,
             }
         )

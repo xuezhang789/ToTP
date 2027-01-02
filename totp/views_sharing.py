@@ -42,7 +42,7 @@ from .models import (
 )
 from .querysets import creator_links
 from .recipients import check_recipient, recipient_fields
-from .utils import decrypt_str, normalize_google_secret, totp_code_base32
+from .utils import decrypt_str, entry_parameters, normalize_google_secret, totp_code_base32
 from .views import (
     _active_one_time_links_queryset,
     _get_entry_for_user,
@@ -1054,7 +1054,7 @@ def one_time_view(request, token: str):
             try:
                 secret = decrypt_str(link.entry.secret_encrypted)
                 timestamp_ms = int(timezone.now().timestamp() * 1000)
-                code, remaining = totp_code_base32(secret, timestamp=timestamp_ms // 1000)
+                code, remaining = totp_code_base32(secret, timestamp=timestamp_ms // 1000, **entry_parameters(link.entry))
             except Exception as exc:
                 _log_one_time_secret_failure_once(link.id, exc)
                 return _render_one_time_invalid(request, reason="unavailable")

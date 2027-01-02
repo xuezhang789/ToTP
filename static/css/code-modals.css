@@ -311,3 +311,10 @@
   .modal .app-modal-footer { padding-block: .45rem max(.45rem, var(--app-safe-bottom)); }
   .modal .app-modal-body { padding-block: .7rem; }
 }
+
+.entry-details + .token-settings { border-top: 0; margin-top: calc(-1 * var(--dialog-gap)); }
+.token-settings .detail-fields { grid-template-columns: minmax(0, 1.25fr) 1fr 1fr; }
+@media (max-width: 420px) {
+  .token-settings .detail-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .token-settings label:first-child { grid-column: 1 / -1; }
+}
