@@ -58,14 +58,6 @@
 {% block scripts %}
 <script nonce="{{ csp_nonce }}">
 (() => {
-    const guideLink = document.querySelector('.guest-nav [href="#guide"]');
-    if (guideLink && 'IntersectionObserver' in window) {
-        new IntersectionObserver(([heading]) => {
-            if (heading.isIntersecting) guideLink.setAttribute('aria-current', 'location');
-            else guideLink.removeAttribute('aria-current');
-        }, { rootMargin: '-60px 0px -96px 0px' }).observe(document.getElementById('guide-title'));
-    }
-
     // 只轮换示例数字，不读取密钥或请求验证码接口。
     const examples = ['482 716', '369 152', '824 603'];
     const demo = document.querySelector('.welcome-demo');

@@ -4,8 +4,6 @@
 .landing :is(h1, h2, p, ul, ol) { margin: 0; padding: 0; }
 .landing a { text-decoration: none; }
 .landing .container { margin-inline: auto; }
-.landing .app-navbar-shell { display: flex; flex-wrap: wrap; }
-.landing .guest-nav { display: flex; list-style: none; }
 .landing .btn {
   padding-block: .65rem;
   color: var(--app-text-color);
@@ -14,9 +12,6 @@
 }
 
 .landing .welcome-actions .btn { padding-inline: 1.2rem; }
-@media (min-width: 1101px) {
-  .landing .guest-actions .btn { padding-inline: 1.2rem; }
-}
 .landing .btn-primary {
   color: #fff;
   background-color: var(--bs-btn-bg);
@@ -49,6 +44,7 @@
   transform: translate(-50%, -50%);
 }
 .welcome-copy {
+  container: intro / inline-size;
   width: var(--inner);
   margin-inline: auto;
   position: relative;
@@ -123,6 +119,22 @@
 @media (max-width: 1179px) {
   .welcome-actions { grid-template-columns: auto auto; }
   .welcome-install { grid-column: 1 / -1; justify-self: center; }
+}
+/* 放大文字或横屏有安全区时，操作按钮应在示例卡左侧自行换行。 */
+@media (min-width: 761px) {
+  @container intro (max-width: 66rem) {
+    .welcome-actions { grid-template-columns: auto auto; }
+    .welcome-install { grid-column: 1 / -1; justify-self: center; }
+  }
+  @container intro (max-width: 49rem) {
+    .welcome-actions { gap: .55rem; }
+    .landing .welcome-actions .btn {
+      padding-inline: .4em;
+      min-width: 6.65em;
+      gap: .4em;
+      font-size: min(1rem, 2.55cqw);
+    }
+  }
 }
 
 /* 让示例卡贴在计时环左下方，留出盾牌和下方入口的位置。 */
@@ -417,12 +429,7 @@
   box-shadow: 0 .5em 3em rgb(0 0 0 / 35%);
 }
 @media (min-width: 769px) {
-  .landing .app-navbar-shell { display: grid; }
   .landing :is(.app-navbar-shell, .app-footer-shell).container { width: var(--inner); }
-}
-@media (min-width: 1061px) {
-  .landing .guest-nav .nav-link { padding-inline: clamp(.6rem, 1vw, 1rem); font-size: 1rem; }
-  .landing .app-navbar .guest-nav { gap: clamp(.45rem, 1.1vw, 1.35rem); }
 }
 @media (max-width: 1100px) {
   .welcome-kicker { font-size: .85rem; }
@@ -438,17 +445,14 @@
   .welcome h1, .welcome .welcome-tagline { font-size: 4.35vw; }
   .welcome .welcome-intro { font-size: max(.845rem, 1.64vw); }
   .welcome .welcome-actions .btn { min-width: 7.35em; }
-  .welcome-demo { left: 56%; top: 75%; }
+  .welcome-demo { left: 56%; top: 75%; font-size: min(.69rem, 1.5vw); }
   .welcome-link { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; }
   .welcome-link > div { display: contents; }
-  .welcome-link h2 { font-size: 1.04rem; }
+  .welcome-link h2 { font-size: min(1.04rem, 2.18vw); }
   .welcome-link i:first-child { font-size: 1rem; }
   .welcome-link i:last-child { grid-area: 1 / 3; }
   .welcome-link small { grid-column: 1 / -1; margin: 0; }
   .welcome-guide label { gap: .7rem; font-size: .9rem; padding: .9rem .75rem; }
-}
-@media (min-width: 769px) and (max-width: 1100px) {
-  .landing .guest-actions .btn { padding-inline: .65rem; min-width: 44px; }
 }
 @media (max-width: 760px) {
   .welcome { --inner: min(100% - 2 * var(--mobile-gutter), 33rem); --art: min(100vw, 500px); }
@@ -463,7 +467,7 @@
   .welcome-kicker { font-size: .8rem; }
   .welcome h1, .welcome .welcome-tagline { font-size: min(9.35vw, 3rem); }
   .welcome h1 { margin-block: .43em .04em; }
-  .welcome .welcome-intro { font-size: clamp(.9rem, 4.05vw, 1.08rem); line-height: 1.75; margin-top: .95em; }
+  .welcome .welcome-intro { font-size: min(4.6vw, clamp(.9rem, 4.05vw, 1.08rem)); line-height: 1.75; margin-top: .95em; }
   .welcome-actions { gap: .65rem; margin-top: 1.35rem; }
   .landing .welcome-actions .btn { min-width: min(38vw, 10rem); padding-inline: .5rem; min-height: 46px; }
   .welcome-hero .brand-dial {

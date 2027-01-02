@@ -28,20 +28,13 @@
         </a>
     </li>
     {% endif %}
-    {% if welcome %}
-    <li class="nav-item">
-        <a class="nav-link" href="#guide">
-            <svg aria-hidden="true"><use href="{{ icons }}#book"/></svg>使用指南
-        </a>
-    </li>
-    {% elif guest %}
+    {% if guest %}
     <li class="nav-item">
         <a class="nav-link" href="{% url 'help' %}"{% if current == 'help' %} aria-current="page"{% endif %}>
-            <svg aria-hidden="true"><use href="{{ icons }}#book"/></svg>使用帮助
+            <svg aria-hidden="true"><use href="{{ icons }}#book"/></svg>帮助
         </a>
     </li>
-    {% endif %}
-    {% if not guest %}
+    {% else %}
     <li class="nav-item">
         <a class="nav-link" {% if current == 'trash' %}aria-current="page"{% endif %} href="{% trash_url %}">
             <i class="bi bi-archive" aria-hidden="true"></i>回收站

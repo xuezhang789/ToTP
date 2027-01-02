@@ -45,6 +45,9 @@ class BrandPageTests(SimpleTestCase):
         for enabled in (False, True):
             with self.subTest(enabled=enabled), override_settings(EXTERNAL_TOOL_ENABLED=enabled):
                 response = self.client.get(reverse("dashboard"))
+                navigation = response.content.decode().partition('id="guestLinks"')[2].partition("</ul>")[0]
+                self.assertIn(f'href="{reverse("help")}"', navigation)
+                self.assertNotIn('href="#guide"', navigation)
                 shortcuts = response.content.decode().partition('class="welcome-links"')[2].partition("</nav>")[0]
                 self.assertEqual(shortcuts.count('class="welcome-link"'), 3 if enabled else 2)
                 for target in ("totp:list", "totp:teams"):
@@ -87,6 +90,28 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
                 self.assertTrue(page.locator(".app-navbar-shell").evaluate(
                     "el => el.scrollWidth <= el.clientWidth && document.documentElement.scrollWidth <= innerWidth"
                 ))
+
+    @override_settings(EXTERNAL_TOOL_ENABLED=True)
+    def test_homepage_controls_fit_with_larger_text_and_landscape_insets(self):
+        page = self.page
+        page.goto(self._absolute_url(reverse("dashboard")))
+        page.evaluate("document.documentElement.style.fontSize = '20px'")
+        for width, height, inset in ((320, 640, 0), (390, 844, 0), (768, 1024, 0),
+                                     (844, 390, 58), (992, 768, 0), (1180, 820, 0)):
+            with self.subTest(width=width):
+                page.set_viewport_size({"width": width, "height": height})
+                page.evaluate("x => document.documentElement.style.setProperty('--app-safe-inline', x + 'px')", inset)
+                self.assertTrue(page.evaluate("""() => {
+                    const box = el => el.getBoundingClientRect();
+                    const bar = document.querySelector('.app-navbar-shell');
+                    const demo = box(document.querySelector('.welcome-demo'));
+                    return bar.scrollWidth <= bar.clientWidth &&
+                        bar.offsetHeight <= parseFloat(getComputedStyle(bar).minHeight) + 1 &&
+                        [...document.querySelectorAll('.welcome-actions > *')].every(el => {
+                            const r = box(el);
+                            return !r.width || r.right <= demo.left || r.bottom <= demo.top || r.top >= demo.bottom;
+                        });
+                }"""))
 
     def test_mobile_guide_keyboard_and_demo_refresh(self):
         page = self.page
@@ -181,14 +206,20 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         }""")
         self.assertTrue(page.is_visible('#visible-field:focus'))
 
-    def test_guest_menu_keyboard_escape_and_guide(self):
+    def test_guest_menu_keyboard_escape_and_help(self):
         page = self.page
         page.set_viewport_size({"width": 320, "height": 740})
         page.goto(self._absolute_url(reverse("dashboard")))
         toggle = page.locator(".guest-toggle")
         self.assertTrue(page.is_hidden("#guestLinks"))
+        self.assertTrue(toggle.locator(".menu-close").is_hidden())
+        title = page.locator("#welcome-title")
+        title_top = title.bounding_box()["y"]
         toggle.press("ArrowDown")
         self.assertTrue(page.is_visible("#guestLinks a:focus"))
+        self.assertTrue(toggle.locator(".menu-close").is_visible())
+        self.assertTrue(toggle.locator(".menu-open").is_hidden())
+        self.assertEqual(title.bounding_box()["y"], title_top)
         page.keyboard.press("Escape")
         self.assertTrue(page.is_hidden("#guestLinks"))
         self.assertTrue(toggle.evaluate("el => document.activeElement === el"))
@@ -197,11 +228,12 @@ class BrandNavigationTests(BrowserLiveServerTestCase):
         page.keyboard.press("Escape")
         self.assertTrue(page.is_hidden("#guestLinks"))
         toggle.click()
-        page.click('#guestLinks a[href="#guide"]')
+        help_link = page.locator("#guestLinks").get_by_role("link", name="帮助", exact=True)
+        help_link.click()
+        page.wait_for_url(self._absolute_url(reverse("help")))
+        self.assertEqual(page.locator("main h1").inner_text(), "使用帮助")
         self.assertTrue(page.is_hidden("#guestLinks"))
-        self.assertTrue(page.url.endswith("#guide"))
-        page.wait_for_function("document.activeElement.id === 'guide'")
-        page.wait_for_selector('#guestLinks [aria-current="location"]', state="attached")
         page.set_viewport_size({"width": 1200, "height": 840})
         self.assertTrue(page.is_visible("#guestLinks"))
         self.assertTrue(toggle.is_hidden())
+        self.assertEqual(help_link.get_attribute("aria-current"), "page")

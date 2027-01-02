@@ -192,6 +192,10 @@ a:where(:hover, :focus) {
   min-width: 0;
 }
 .app-navbar-shell {
+  position: relative;
+  container: app-nav / inline-size;
+  display: flex;
+  flex-wrap: wrap;
   padding-inline: 0;
   min-height: calc(var(--app-nav-height) - var(--app-safe-top) - 1px);
 }
@@ -288,11 +292,28 @@ a:where(:hover, :focus) {
   .app-navbar-shell:has(.guest-nav) {
     display: grid;
     grid-template-columns: 1fr auto 1fr;
+    gap: min(1vw, 1rem);
   }
-  .app-navbar-shell:has(.guest-nav) .app-navbar-brand { justify-self: start; margin-right: 0; }
+  .app-navbar-shell:has(.guest-nav) .app-navbar-brand {
+    justify-self: start;
+    margin-right: 0;
+    font-size: min(1.45rem, 2.8cqw);
+  }
+  /* 以扣除横屏安全区的实宽为准，保持首页和其他访客页的导航位置一致。 */
+  .app-navbar .guest-nav { gap: clamp(.35rem, 1.1cqw, 1.35rem); }
+  .app-navbar .guest-nav .nav-link {
+    padding-inline: clamp(.3rem, 3.6cqw - 1.25rem, 1rem);
+    gap: min(.45rem, .75cqw);
+    font-size: min(1rem, 2.08cqw);
+  }
+  .guest-actions { gap: clamp(.2rem, 2cqw - .8rem, .65rem); }
+  .app-navbar .guest-actions .btn {
+    min-width: clamp(44px, 7.6cqw, 5rem);
+    padding-inline: min(.7rem, .8cqw);
+    font-size: min(.94rem, 2.14cqw);
+  }
 }
 @media (min-width: 992px) {
-  .app-navbar .guest-nav { gap: clamp(.75rem, 2vw, 2rem); }
   .app-navbar-actions .app-navbar-action { min-height: 44px; padding-inline: .82rem; }
   .app-navbar-actions #navbarLogoutButton {
     border-color: transparent;
@@ -309,8 +330,8 @@ a:where(:hover, :focus) {
 .app-navbar-toggler {
   min-width: 44px;
   min-height: 44px;
-  padding: .45rem;
-  font-size: 1rem;
+  padding: 0;
+  font-size: 16px;
   border: 0;
 }
 
@@ -325,14 +346,6 @@ a:where(:hover, :focus) {
   .app-navbar-collapse.collapse:not(.show) { display: none; }
   .app-navbar-shell > .theme-toggle { margin-left: auto; }
   .app-navbar-toggler { order: 1; }
-  .app-navbar-collapse {
-    order: 2;
-    max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
-    max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    padding-bottom: var(--app-safe-bottom);
-  }
   .app-navbar-nav .nav-link { min-height: 44px; padding-inline: 1rem; }
   .app-team-shortcut {
     display: inline-flex;
@@ -347,6 +360,27 @@ a:where(:hover, :focus) {
   .app-team-shortcut:is(:hover, [aria-current]) {
     background: var(--app-primary-soft);
   }
+
+  /* 展开时不推移正文或切换按钮。无脚本时访客导航仍随页面排版。 */
+  .app-navbar-collapse,
+  .app-navbar .guest-toggle[aria-expanded="true"] + .guest-nav {
+    position: absolute;
+    box-sizing: border-box;
+    inset-inline: 0;
+    top: calc(100% + .45rem);
+    padding: .55rem;
+    max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
+    max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom) - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    background: var(--app-surface);
+    border: 1px solid var(--app-border-color);
+    border-radius: var(--app-radius-lg);
+    box-shadow: var(--app-shadow-float);
+  }
+  .app-navbar .app-navbar-collapse.collapsing { overflow: hidden; }
+  .app-navbar-collapse .app-navbar-nav { justify-content: space-around; border-radius: var(--app-radius-md); }
+  .app-navbar-collapse .app-navbar-actions { justify-content: end; }
 }
 
 .navbar-nav.app-navbar-nav {
@@ -380,6 +414,7 @@ a:where(:hover, :focus) {
   background: var(--app-primary-soft);
 }
 
+.guest-nav { display: flex; list-style: none; margin: 0; padding: 0; }
 .guest-nav .nav-link {
   min-height: 44px;
   padding-inline: .5rem;
@@ -615,24 +650,6 @@ main.app-main {
 .nav-marker { position: absolute; top: 0; width: 1px; height: 1px; pointer-events: none; }
 .app-navbar.is-scrolled { box-shadow: var(--app-shadow-soft); }
 .guest-toggle { display: none; }
-@media (min-width: 769px) and (max-width: 1060px) {
-  .app-navbar-shell:has(.guest-nav) { gap: .45rem; grid-template-columns: auto 1fr auto; }
-  .app-navbar .guest-nav { justify-self: center; gap: clamp(.1rem, 1vw, .6rem); }
-  .guest-nav .nav-link { gap: .35rem; padding-inline: .4rem; font-size: .9rem; }
-  .guest-actions { gap: .2rem; }
-}
-@media (min-width: 769px) and (max-width: 870px) {
-  .app-navbar-shell:has(.guest-nav) { container-type: inline-size; }
-  .app-navbar-shell:has(.guest-nav) .app-navbar-brand { font-size: 1.23rem; }
-  .app-navbar .guest-nav { gap: .45rem; }
-  .guest-nav .nav-link { gap: .25rem; padding-inline: .3rem; }
-  /* 横屏扣除两侧安全区后，按导航实际可用宽度收紧间距。 */
-  @container (max-width: 43.5rem) {
-    .app-navbar .guest-nav { gap: .25rem; }
-    .guest-nav .nav-link { padding-inline: .16rem; font-size: .86rem; }
-    .app-navbar .guest-actions .btn { padding-inline: .36rem; min-width: 44px; }
-  }
-}
 @media (max-width: 768px) {
   .guest-toggle:not([hidden]) {
     display: grid;
@@ -645,7 +662,8 @@ main.app-main {
     width: 44px;
     min-height: 44px;
   }
-  .guest-toggle[aria-expanded="true"] path { d: path("M5 5L19 19M19 5L5 19"); }
+  .guest-toggle[aria-expanded="true"] .menu-open,
+  .guest-toggle[aria-expanded="false"] .menu-close { display: none; }
   .guest-toggle[aria-expanded="true"] { color: var(--app-primary); background: var(--app-primary-soft); }
   .guest-toggle[aria-expanded="false"]:not([hidden]) + .guest-nav { display: none; }
   .app-navbar .app-navbar-nav.guest-nav {
@@ -653,15 +671,36 @@ main.app-main {
     order: 2;
     flex-wrap: wrap;
     padding-bottom: .35rem;
-    max-height: calc(100vh - var(--app-nav-height) - var(--app-safe-bottom));
-    max-height: calc(100dvh - var(--app-nav-height) - var(--app-safe-bottom));
-    overflow-y: auto;
-    overscroll-behavior: contain;
   }
   .guest-nav .nav-item { flex: 1 1 42%; }
   .guest-nav .nav-link { justify-content: center; font-size: .94rem; }
   .guest-actions { gap: .25rem; }
   .guest-actions .btn { min-width: 44px; padding-inline: .55rem; min-height: 44px; }
+  /* 放大字体时给切换按钮保留触控范围，极窄屏只展示盾牌。 */
+  @container app-nav (max-width: 21rem) {
+    .app-navbar-shell .guest-actions { gap: 2px; }
+    .app-navbar-shell .guest-actions .btn { padding-inline: .16rem; }
+    .app-navbar-shell .app-team-shortcut { padding-inline: 0; gap: .18rem; font-size: min(.9rem, 4.25vw); }
+    .app-navbar-shell .app-navbar-brand { font-size: min(1.2rem, 4.95vw); }
+  }
+  @container app-nav (max-width: 17rem) {
+    .app-navbar-shell .app-navbar-brand { min-width: 44px; font-size: 1.15rem; }
+    .app-navbar-brand .brand-name { display: none; }
+  }
+}
+@media (min-width: 992px) {
+  @container app-nav (max-width: 66rem) {
+    .app-navbar-collapse { gap: .45rem; }
+    .app-navbar-actions .app-navbar-user { display: none !important; }
+    .app-navbar-brand:has(+ .app-team-shortcut) { font-size: min(1.25rem, 2.6cqw); margin: 0; }
+    .app-navbar-collapse .app-navbar-action,
+    .app-navbar-collapse .app-navbar-nav .nav-link {
+      padding-inline: .35rem;
+      font-size: min(.9rem, 1.92cqw);
+      gap: .3rem;
+      white-space: nowrap;
+    }
+  }
 }
 @media (max-width: 379px) {
   .app-team-shortcut { gap: .2em; padding-inline: .25rem; font-size: min(.9rem, 4.4vw); }

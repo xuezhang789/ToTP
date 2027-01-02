@@ -1,9 +1,5 @@
 /* Mobile-specific styles */
 @media (max-width: 768px) {
-    .app-navbar-collapse {
-        padding-top: 0.85rem;
-        padding-bottom: max(.1rem, var(--app-safe-bottom));
-    }
     .app-navbar-nav {
         width: 100%;
         padding: 0.25rem;
