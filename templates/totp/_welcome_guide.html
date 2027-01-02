@@ -54,5 +54,8 @@
             </div>
         </div>
     </div>
-    <a href="{% url 'accounts:signup' %}">创建账号，开始使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
+    <div class="guide-actions">
+        <a href="{% url 'help' %}">{% include 'totp/_welcome_icon.html' with icon='book' %}使用帮助</a>
+        <a href="{% url 'accounts:signup' %}">创建账号，开始使用{% include 'totp/_welcome_icon.html' with icon='arrow-right' %}</a>
+    </div>
 </section>

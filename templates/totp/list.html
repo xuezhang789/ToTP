@@ -92,6 +92,7 @@
                 {% endif %}
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#createTeamModal"><i class="bi bi-people" aria-hidden="true"></i>创建团队</button></li>
                 <li><button type="button" class="dropdown-item" data-install-app hidden aria-haspopup="dialog" aria-controls="installApp"><i class="bi bi-download" aria-hidden="true"></i>安装应用</button></li>
+                <li><a class="dropdown-item" href="{% url 'help' %}#{% if selected_team %}teams{% else %}codes{% endif %}"><i class="bi bi-question-circle" aria-hidden="true"></i>使用帮助</a></li>
                 {% if selected_team %}
                 <li><hr class="dropdown-divider"></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#activityModal"><i class="bi bi-clock-history" aria-hidden="true"></i>最近操作</button></li>

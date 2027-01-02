@@ -507,9 +507,9 @@ main.app-main {
   border-top: 1px solid var(--app-border-color);
   color: var(--app-muted-color);
 }
-.footer-copy, .footer-home { font-size: clamp(.75rem, 3.2vw, .875rem); line-height: 1.4; }
+.footer-copy, .footer-home, .footer-help { font-size: clamp(.75rem, 3.2vw, .875rem); line-height: 1.4; }
 .footer-copy span { display: inline-block; }
-.footer-home {
+.footer-home, .footer-help {
   display: inline-flex;
   align-items: center;
   justify-self: end;
@@ -517,13 +517,19 @@ main.app-main {
   color: var(--app-primary);
   text-decoration: none;
 }
-.footer-home:hover { text-decoration: underline; }
+.footer-home:hover, .footer-help:hover { text-decoration: underline; }
+.footer-links { display: flex; justify-content: end; column-gap: 1.1rem; flex-wrap: wrap; }
+@media (max-width: 27rem) {
+  .app-footer-shell:has(.footer-links) { grid-template-columns: minmax(0, 1fr) auto; }
+  .app-footer-shell:has(.footer-links) .app-wordmark { display: none; }
+  .footer-links { column-gap: .85rem; }
+}
 @media (max-width: 30rem) {
   .app-footer-shell { padding-top: .4rem; }
 }
 @media (max-width: 26rem) {
   .footer-copy span { display: block; text-wrap: balance; }
-  .footer-copy, .footer-home { font-size: .75rem; }
+  .footer-copy, .footer-home, .footer-help { font-size: .75rem; }
   .app-footer-shell .app-wordmark { font-size: .94rem; gap: .3rem; }
 }
 @media (max-width: 22rem) {

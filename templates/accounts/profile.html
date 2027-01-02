@@ -186,6 +186,11 @@
                     <span>分享链接<small>{% if security_summary.active_links %}{{ security_summary.active_links }} 条链接仍有效{% else %}暂无有效分享链接{% endif %}</small></span>
                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                 </a>
+                <a class="profile-link" href="{% url 'help' %}#security">
+                    <i class="bi bi-question-circle" aria-hidden="true"></i>
+                    <span>使用帮助<small>登录方式、设备管理与账号安全</small></span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </a>
             </div>
         </section>
     </div>

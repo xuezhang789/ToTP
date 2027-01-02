@@ -222,9 +222,15 @@
   outline: none;
 }
 .welcome-guide h2 { align-self: center; font-size: clamp(1.55rem, 2.2vw, 2.5rem); letter-spacing: -.025em; line-height: 1.4; }
-.welcome-guide a {
+.guide-actions {
   grid-area: 1 / 2;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .25rem 1.5rem;
+}
+.welcome-guide a {
   display: inline-flex;
   align-items: center;
   gap: .65rem;
@@ -473,7 +479,7 @@
   .welcome-link h2 { font-size: 1.03rem; }
   .welcome-link small { margin-top: .16rem; }
   .welcome-guide { grid-template-columns: minmax(0, 1fr); padding-block: 2.2rem 1.6rem; gap: 1.15rem; }
-  .welcome-guide a { grid-area: auto; justify-self: center; }
+  .guide-actions { grid-area: auto; justify-self: center; justify-content: center; gap: .25rem 1rem; }
   .welcome-guide ol { gap: .35rem; }
   .welcome-guide label { font-size: .89rem; padding: .88rem .7rem; gap: .7rem; }
   .guide-stage { font-size: clamp(.78rem, 3.55vw, .94rem); padding-block: 2.9rem 1.85rem; }
@@ -492,7 +498,7 @@
 }
 @supports not selector(:has(*)) {
   .welcome-guide { grid-template-columns: 1fr; }
-  .welcome-guide a { grid-area: auto; justify-self: start; }
+  .guide-actions { grid-area: auto; justify-self: start; }
   .welcome-guide label { cursor: auto; grid-template-columns: auto 1fr; }
   .welcome-guide :is(input, i.bi-chevron-right, .guide-stage) { display: none; }
 }

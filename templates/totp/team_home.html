@@ -56,6 +56,7 @@
             <a class="btn btn-outline-primary" href="{% url 'totp:team_assets' team.id %}">查看团队资产</a>
             <a class="btn btn-outline-secondary" href="{% url 'totp:team_requests' team.id %}">申请临时授权</a>
             {% endif %}
+            <a href="{% url 'help' %}#teams"><i class="bi bi-question-circle" aria-hidden="true"></i> 团队使用帮助</a>
             <div class="settings-divider">
                 {% if membership.role == 'owner' %}
                 <details class="team-danger">

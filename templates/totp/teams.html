@@ -44,6 +44,7 @@
             <i class="bi bi-people" aria-hidden="true"></i>
             <strong>还没有加入团队</strong>
             {% if incoming_invitations %}确认收到的邀请后，即可使用团队分配的验证码。{% else %}创建团队，与成员共享验证码。也可以请管理员用你的用户名或邮箱邀请你加入。{% endif %}
+            <a href="{% url 'help' %}#team-create">了解如何创建和加入团队</a>
         </div>
         {% endif %}
     </section>

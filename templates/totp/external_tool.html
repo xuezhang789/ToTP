@@ -15,7 +15,7 @@
 <header class="account-header quick-header">
     <h1>临时验证码</h1>
     <a href="{% url 'dashboard' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>{% if user.is_authenticated %}返回验证码{% else %}返回首页{% endif %}</a>
-    <p>按目标网站的要求选择参数。本地计算使用设备时间，请确保系统时间准确。</p>
+    <p>按目标网站的要求选择参数。本地计算使用设备时间，请确保系统时间准确。<a href="{% url 'help' %}#temporary-code">使用说明</a></p>
     {% if 'secret' in request.GET %}
     <p class="text-warning-emphasis" role="alert">网址中的密钥参数已随页面请求发送至本站。下次请直接在下方输入密钥。</p>
     {% endif %}
