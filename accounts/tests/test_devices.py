@@ -110,9 +110,10 @@ class DeviceTests(TestCase):
         self.client.post(reverse("accounts:touch"), {"viewer": self.user.pk, "check": "1"})
         self.client.get(reverse("totp:api_tokens"), HTTP_X_REQUESTED_WITH="fetch")
         self.client.get(reverse("totp:list"), HTTP_X_REQUESTED_WITH="entry-search")
+        self.client.get(reverse("pwa_worker"), HTTP_SEC_FETCH_DEST="serviceworker")
         device.refresh_from_db()
         self.assertEqual(device.last_active_at, old)
-        self.client.get(self.devices)
+        self.client.get(self.devices, HTTP_SEC_FETCH_DEST="empty", HTTP_SEC_FETCH_MODE="navigate")
         device.refresh_from_db()
         self.assertGreater(device.last_active_at, old)
 

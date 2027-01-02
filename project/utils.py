@@ -4,6 +4,16 @@ from ipaddress import ip_address
 from django.conf import settings
 
 
+def is_document_navigation(request) -> bool:
+    """用于登录提示和设备活动记录。经 Worker 转发的页面仍为 navigate，但目标可能是 empty。"""
+    if request.headers.get("X-Requested-With"):
+        return False
+    destination = request.headers.get("Sec-Fetch-Dest", "document")
+    return destination == "document" or (
+        destination == "empty" and request.headers.get("Sec-Fetch-Mode") == "navigate"
+    )
+
+
 def redact_request_url(record):
     """保留请求方法、状态和路由，不在 Django 请求日志中写入查询串或一次性链接。"""
     message = record.getMessage()

@@ -19,7 +19,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_POST
 
 from project.mail import mail_available, send_message
-from project.utils import client_ip
+from project.utils import client_ip, is_document_navigation
 
 from .auth_service import audit_auth_event
 from .models import AuthAudit, LoginDevice, LoginNotice
@@ -108,11 +108,8 @@ def update_activity(request, previous_key, response):
         if method == AuthAudit.Method.GOOGLE and not request.session.get("google_sub"):
             method = AuthAudit.Method.PASSWORD
         _record(request, request.user, method)
-    elif (getattr(request, "idle_probe", False)
-          or request.method == "GET" and (
-              request.headers.get("Sec-Fetch-Dest") == "empty" or request.headers.get("X-Requested-With")
-          )):
-        # 状态核对和列表后台轮询不代表有人正在使用设备。
+    elif getattr(request, "idle_probe", False) or (request.method == "GET" and not is_document_navigation(request)):
+        # 状态核对、列表轮询和应用后台更新都不代表有人正在使用设备。
         return
     elif _activity.add(_activity_key(previous_key), True):
         LoginDevice.objects.filter(user=request.user, session_id=previous_key).update(last_active_at=timezone.now())

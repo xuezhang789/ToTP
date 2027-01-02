@@ -22,6 +22,16 @@ class IdleTests(TestCase):
             self.assertIn(result.status_code, (302, 401))
             self.assertNotIn("_auth_user_id", self.client.session)
 
+    def test_worker_navigation_displays_idle_notice_after_background_fetch(self):
+        login = reverse("accounts:login")
+        with patch("accounts.privacy.timezone.now", return_value=timezone.now() + timedelta(seconds=65)):
+            background = self.client.get(login, HTTP_SEC_FETCH_DEST="empty", HTTP_SEC_FETCH_MODE="cors")
+            page = self.client.get(login, HTTP_SEC_FETCH_DEST="empty", HTTP_SEC_FETCH_MODE="navigate")
+        self.assertNotContains(background, "长时间未操作")
+        self.assertContains(page, "长时间未操作，已自动锁定")
+        self.assertNotIn("_auth_user_id", self.client.session)
+        self.assertNotIn("login_ended", self.client.session)
+
     def test_activity_and_invalid_setting(self):
         self.assertEqual(self.client.post(reverse("accounts:privacy"), {"minutes": "-1"}).status_code, 400)
         now = timezone.now()

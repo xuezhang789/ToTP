@@ -32,7 +32,7 @@ from google.auth.transport import requests as grequests
 from google.oauth2 import id_token
 
 from project.mail import mail_available
-from project.utils import client_ip
+from project.utils import client_ip, is_document_navigation
 from totp.models import OneTimeLink, TOTPEntry
 from totp.querysets import creator_links
 
@@ -176,7 +176,7 @@ def login_view(request):
     ip = client_ip(request)
     ended = request.session.get("login_ended")
     # 列表轮询可能先跟随重定向获取登录页，不能让后台请求提前消费提示。
-    if ended and request.method == "GET" and request.headers.get("Sec-Fetch-Dest", "document") == "document":
+    if ended and request.method == "GET" and is_document_navigation(request):
         request.session.pop("login_ended", None)
         if ended == "idle":
             messages.info(request, "长时间未操作，已自动锁定。请重新登录。")
