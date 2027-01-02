@@ -61,6 +61,12 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         page = self.page
         self.installed()
         self.open_home()
+
+        # 初次定位和重载后的锚点滚动可能晚于 load，等滚动事件处理完再模拟空闲恢复。
+        def wait_for_anchor():
+            page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+
+        wait_for_anchor()
         original = page.url
         self.assertEqual(self.probes, [])
         with patch("project.pwa.version", new=lambda: self.new_version):
@@ -78,6 +84,7 @@ class AppUpdateTests(BrowserLiveServerTestCase):
             self.assertEqual(page.evaluate("caches.keys()"), [])
 
         # 模拟滚动发布时再次遇到旧进程，不能在短时间内来回重载。
+        wait_for_anchor()
         self.probe("pageshow")
         page.clock.fast_forward(3500)
         self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
