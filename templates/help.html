@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% load static %}
+{% block title %}使用帮助{% endblock %}
+{% block head %}
+<link rel="stylesheet" href="{% static 'css/help.css' %}">
+{% endblock %}
+{% block content %}
+<div class="help-center" id="helpCenter">
+    <header class="help-hero" id="helpTop" tabindex="-1">
+        {% include '_brand_dial.html' with sizes='(max-width: 700px) 160px, (max-width: 1000px) 320px, 480px' csp_nonce=csp_nonce only %}
+        <h1>使用帮助</h1>
+        <div class="help-search" role="search" aria-label="搜索帮助" hidden>
+            <i class="bi bi-search" aria-hidden="true"></i>
+            <input id="helpSearch" type="search" aria-label="搜索功能或问题" placeholder="搜索功能或问题" autocomplete="off" spellcheck="false"
+                   maxlength="90" enterkeyhint="search" aria-keyshortcuts="/" aria-controls="helpArticles">
+            <kbd aria-hidden="true">/</kbd>
+            <button type="button" id="helpClear" aria-label="清空搜索" hidden><i class="bi bi-x-lg" aria-hidden="true"></i></button>
+        </div>
+        <nav class="help-popular" aria-label="常用帮助">
+            <span>常用</span>
+            <a href="#add-account">添加账号</a>
+            <a href="#google-migration">Google 迁移</a>
+            <a href="#reset-password">找回密码</a>
+            <a href="#team-groups">成员授权</a>
+        </nav>
+    </header>
+    <div class="help-layout">
+        <nav class="help-catalog" aria-label="帮助目录">
+            <h2>功能目录</h2>
+            <div class="help-categories">
+                {% for group in sections %}
+                <a href="#{{ group.slug }}">
+                    <i class="bi bi-{{ group.icon }}" aria-hidden="true"></i>
+                    <span>{{ group.title }}</span><small>{{ group.articles|length }}</small>
+                </a>
+                {% endfor %}
+            </div>
+            <a class="help-top" href="#helpTop"><i class="bi bi-arrow-up" aria-hidden="true"></i>返回顶部</a>
+        </nav>
+        <div class="help-mobile" hidden>
+            <label for="helpJump"><i class="bi bi-list-ul" aria-hidden="true"></i>目录</label>
+            <select id="helpJump" class="form-select">
+                {% for group in sections %}<option value="{{ group.slug }}">{{ group.title }}</option>{% endfor %}
+            </select>
+            <a href="#helpTop" aria-label="返回顶部"><i class="bi bi-arrow-up" aria-hidden="true"></i></a>
+        </div>
+        <div id="helpArticles">
+            <p id="helpStatus" role="status" aria-atomic="true"></p>
+            <div class="help-empty" hidden>
+                <i class="bi bi-search" aria-hidden="true"></i>
+                <h2>没有找到相关帮助</h2>
+                <p>试试更短的关键词，例如「备份」或「授权」。</p>
+                <button class="btn btn-outline-primary" type="button" id="showAllHelp">查看全部帮助</button>
+            </div>
+            {% for group in sections %}
+            <section class="help-section" id="{{ group.slug }}" aria-labelledby="heading-{{ group.slug }}" tabindex="-1">
+                <h2 id="heading-{{ group.slug }}"><i class="bi bi-{{ group.icon }}" aria-hidden="true"></i>{{ group.title }}</h2>
+                {% for item in group.articles %}
+                <details class="help-article" id="{{ item.slug }}" data-keywords="{{ item.keywords }}"{% if forloop.first and forloop.parentloop.first %} open{% endif %}>
+                    <summary><h3>{{ item.title }}</h3><i class="bi bi-chevron-down" aria-hidden="true"></i></summary>
+                    <div class="help-body">
+                        <p>{{ item.summary }}</p>
+                        <ol>
+                            {% for step in item.steps %}<li>{{ step }}</li>{% endfor %}
+                        </ol>
+                        {% if item.tip %}<p class="help-tip"><i class="bi bi-info-circle" aria-hidden="true"></i>{{ item.tip }}</p>{% endif %}
+                        <div class="help-actions">
+                            {% if item.url %}<a href="{{ item.url }}">{{ item.label }}<i class="bi bi-arrow-right" aria-hidden="true"></i></a>{% endif %}
+                            <button type="button" data-copy-guide hidden><i class="bi bi-link-45deg" aria-hidden="true"></i>复制指南链接</button>
+                        </div>
+                    </div>
+                </details>
+                {% endfor %}
+            </section>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+{% endblock %}
+{% block scripts %}<script src="{% static 'js/help.js' %}"></script>{% endblock %}

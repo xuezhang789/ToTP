@@ -7,7 +7,7 @@ from django.utils.http import url_has_allowed_host_and_scheme
 
 # 只保留可以直接访问的页面，以及需要复验后继续的下载。分享和重置链接不参与回跳。
 RETURN_PAGES = {
-    "dashboard", "accounts:profile", "accounts:devices", "accounts:reauth",
+    "dashboard", "help", "accounts:profile", "accounts:devices", "accounts:reauth",
     "accounts:passkeys", "accounts:recovery",
     "totp:list", "totp:teams", "totp:team_home", "totp:team_audit", "totp:team_audit_export",
     "totp:team_policy", "totp:member_access", "totp:team_groups", "totp:team_requests",

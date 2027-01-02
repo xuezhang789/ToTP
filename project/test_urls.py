@@ -13,7 +13,7 @@ from totp import urls as totp
 
 class ShortRouteTests(SimpleTestCase):
     def test_admin_prefix_cannot_mask_public_routes(self):
-        for prefix in ("api", "Login", "teams", "s", "otp"):
+        for prefix in ("api", "Login", "teams", "s", "otp", "help"):
             with (
                 self.subTest(prefix=prefix),
                 self.settings(ADMIN_PATH=prefix),
