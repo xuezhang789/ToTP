@@ -1,4 +1,4 @@
-// 页面内容仍由服务器提供。安装和更新都不缓存用户数据。
+// 页面内容仍由服务器提供。版本统计只使用当前窗口的短期状态，不缓存页面或验证码。
 (() => {
   if (!window.isSecureContext) return;
 
@@ -12,6 +12,7 @@
   if (!script || (transition && (script.hasAttribute('data-periodic') ||
       !['/', '/codes/'].includes(app.location.pathname)))) return;
   const { worker, version } = script.dataset;
+  const isVersion = value => typeof value === 'string' && /^[a-f0-9]{20}$/.test(value);
   // 普通浏览器进入全屏并不代表已安装应用。
   const appModes = '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)';
   const appWindow = app.matchMedia(appModes);
@@ -56,6 +57,78 @@
     return doc.dispatchEvent(new app.Event('pwa:beforerefresh', { cancelable: true }));
   }
 
+  function createReporter(available, interval) {
+    const { report, viewer } = script.dataset;
+    if (transition || !report || !viewer || !isVersion(version)) return () => {};
+    const csrf = doc.getElementById('navbarLogoutButton')?.form?.elements.csrfmiddlewaretoken?.value;
+    if (!csrf) return () => {};
+
+    // 同一窗口只保留最近一次状态。登录会话切换后不沿用上个账号的记录。
+    const key = 'totp:pwa:report';
+    let started = false;
+    return async function send(status, target = '', reason = '') {
+      if (!available() || doc.body?.hidden || (!status && started)) return;
+      try {
+        const storage = app.sessionStorage;
+        let last;
+        try { last = JSON.parse(storage.getItem(key)); } catch { /* 旧格式可直接覆盖。 */ }
+        const now = Date.now();
+        const age = now - last?.at;
+        const unconfirmed = last?.pending && last.status === 'success';
+        const recent = last?.viewer === viewer && age >= 0 && age < (unconfirmed ? 2 * interval : interval);
+        const samePage = recent && last.version === version;
+        const retry = samePage && last.pending && age >= 60000;
+        let checked = Boolean(status);
+        if (!checked) {
+          started = true;
+          // 只有本窗口发起重载且新页面已运行时才确认成功。手动导航只记录实际版本。
+          const reloaded = recent && last.status === 'reloading' && age < 120000 &&
+            isVersion(last.version) && isVersion(last.target) && last.version !== last.target &&
+            (performance.getEntriesByType('navigation')[0]?.type === 'reload' || performance.navigation?.type === 1);
+          if (reloaded && last.target === version) {
+            status = 'success';
+            target = last.version;
+          } else if (reloaded && samePage) {
+            status = 'failed';
+            target = last.target;
+            reason = 'stale';
+          } else {
+            // 即便是同版本的普通导航，也要消耗未完成的重载标记。
+            if (samePage && !retry && last.status !== 'reloading') return;
+            status = 'current';
+          }
+        } else if (samePage && !retry && last.target === target && last.checked) {
+          // 空闲重试和前台切换共用节流窗口，避免在等待与发现新版之间反复切换。
+          if (last.status === status && last.reason === reason) return;
+          if (status === 'detected' && last.status === 'waiting') return;
+        }
+        // 首次确认遇到网络异常时，在下一次正常检查重试，不创建专用定时器。
+        if (status === 'current' && samePage && unconfirmed && isVersion(last.target) && last.target !== version) {
+          if (!retry) return;
+          status = 'success';
+          target = last.target;
+          checked = false;
+        }
+        const payload = { viewer, version, status, target, reason, checked };
+        const pending = JSON.stringify({ ...payload, at: now, pending: true });
+        storage.setItem(key, pending);
+        // 不等待上报结果，不额外轮询。保留原有版本检查的匿名请求。
+        const response = await fetch(report, {
+          method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
+          referrerPolicy: 'no-referrer', keepalive: true, signal: app.appTimeoutSignal?.(8000),
+          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+          body: JSON.stringify(payload),
+        });
+        // 迟到的响应不能覆盖之后的重载标志或新版的确认。
+        if (response.ok && storage.getItem(key) === pending) {
+          storage.setItem(key, JSON.stringify({ ...payload, at: now }));
+        }
+      } catch {
+        // 网络或存储不可用时跳过统计，后续正常检测仍会发送版本。
+      }
+    };
+  }
+
   function watchUpdates() {
     const interval = 30 * 60 * 1000;
     const retry = 30 * 1000;
@@ -64,6 +137,7 @@
     let requestedVersion = version, lastActivity = -Infinity;
     const available = () => inApp() && !doc.hidden && !doc.fullscreenElement &&
       !blurred && !offline && app.navigator.onLine;
+    const report = createReporter(available, interval);
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     const lifetime = new AbortController();
     const listen = (node, name, fn, capture = false) => {
@@ -94,6 +168,7 @@
 
     async function check(timed = false) {
       if (!available() || current) return;
+      report();
       if (Date.now() < nextCheck) {
         if (!timer) schedule();
         return;
@@ -105,13 +180,19 @@
       const { signal } = attempt;
       const timeout = setTimeout(() => attempt.abort(), 8000);
       const activity = lastActivity;
+      let latest;
       try {
         const response = await fetch(worker, {
           method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
         });
-        const latest = response.headers.get('X-PWA-Version');
-        if (signal.aborted || response.status !== 200 || !/^[a-f0-9]{20}$/.test(latest)) return;
+        latest = response.headers.get('X-PWA-Version');
+        if (signal.aborted) return;
+        if (response.status !== 200 || !isVersion(latest)) {
+          report('failed', '', 'response');
+          return;
+        }
         if (latest === version) {
+          report('current');
           nextCheck = Date.now() + 60000;
           return;
         }
@@ -119,7 +200,11 @@
           requestedVersion = latest;
           registration.update().catch(() => { requestedVersion = version; });
         }
-        if (!script.hasAttribute('data-auto-refresh') && !(transition && !version)) return;
+        if (!script.hasAttribute('data-auto-refresh') && !(transition && !version)) {
+          report('waiting', latest, 'navigation');
+          return;
+        }
+        report('detected', latest);
         // 发现新版后，先等本轮操作与验证码同步结束。忙碌时推迟，不能直接重放旧的探测结果。
         const quiet = timed || transition ? idleTime : 2000;
         const interrupted = () => activity !== lastActivity || performance.now() - lastActivity < quiet;
@@ -129,6 +214,7 @@
         )) await delay(250);
         if (current !== attempt || !available()) return;
         if (signal.aborted || interrupted() || !canRefresh()) {
+          report('waiting', latest, 'busy');
           schedule(retry);
           return;
         }
@@ -142,9 +228,14 @@
           storage.setItem('totp:pwa:list-transition', latest);
         }
         storage.setItem(key, String(Date.now()));
+        report('reloading', latest);
         app.location.reload();
       } catch {
         // 弱网、离线或禁用存储时保留当前页面，等待下次检查。
+        if (current === attempt) {
+          if (latest) report('failed', latest, 'reload');
+          else report('failed', '', signal.aborted ? 'timeout' : 'network');
+        }
       } finally {
         clearTimeout(timeout);
         attempt.abort();
@@ -174,7 +265,11 @@
       check();
     });
     listen(doc, 'fullscreenchange', () => doc.fullscreenElement ? suspend() : check());
-    if (appWindow.addEventListener) listen(appWindow, 'change', () => inApp() ? schedule() : suspend());
+    if (appWindow.addEventListener) listen(appWindow, 'change', () => {
+      if (!inApp()) return suspend();
+      report();
+      schedule();
+    });
     if (transition) {
       // 搜索、换页或重绘移除组件时，不在父窗口留下计时器或事件监听。
       window.addEventListener('pagehide', event => {
@@ -184,7 +279,10 @@
         }
       });
       check();
-    } else schedule();
+    } else {
+      report();
+      schedule();
+    }
   }
   if (transition) {
     if (inApp() && typeof AbortController === 'function') watchUpdates();
