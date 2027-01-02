@@ -88,8 +88,8 @@
         <button type="button" class="team-share-btn" data-shared="{{ e.shared_team_ids|join:',' }}"
                 title="管理团队共享" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-people" aria-hidden="true"></i><span>{% if e.shared_team_ids %}管理共享{% else %}团队共享{% endif %}</span></button>
         {% endif %}
-        <button class="share-link-btn" type="button" aria-haspopup="dialog" data-entry-id="{{ e.id }}" data-entry-name="{{ e.name }}"
-                title="生成限时分享链接" aria-label="生成限时分享链接" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-link-45deg" aria-hidden="true"></i>分享链接</button>
+        <button class="share-link-btn" type="button"{% if link_policy.sharing == 'off' %} disabled title="团队已禁止分享链接"{% endif %} aria-haspopup="dialog" data-entry-id="{{ e.id }}" data-entry-name="{{ e.name }}"
+                {% if link_policy.sharing != 'off' %}title="生成限时分享链接"{% endif %} aria-label="生成限时分享链接" aria-describedby="entry-name-{{ e.id }}"><i class="bi bi-link-45deg" aria-hidden="true"></i>分享链接</button>
         <form method="post" action="{% url 'totp:delete' e.id %}?{{ list_query }}">
             {% csrf_token %}
             <input type="hidden" name="previous" value="{{ e.name }}">

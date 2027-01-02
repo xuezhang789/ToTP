@@ -162,6 +162,8 @@ class TeamAudit(models.Model):
     """记录团队空间的关键操作，便于审计与追踪。"""
 
     class Action(models.TextChoices):
+        POLICY_CHANGED = "policy_changed", "修改安全策略"
+        REVIEWED = "access_reviewed", "完成权限复核"
         TEAM_CREATED = "team_created", "创建团队"
         TRANSFERRED = "transferred", "转让团队"
         DISSOLVED = "dissolved", "解散团队"
@@ -864,3 +866,25 @@ class SavedView(models.Model):
             models.UniqueConstraint(fields=["user", "name"], name="unique_saved_view_name"),
             models.UniqueConstraint(fields=["user"], condition=Q(is_default=True), name="unique_default_view"),
         ]
+
+
+class TeamPolicy(models.Model):
+    """未设置时沿用原有团队规则，由拥有者显式开启附加限制。"""
+
+    class Sharing(models.TextChoices):
+        ANY = "any", "允许全部接收方式"
+        VERIFIED = "verified", "必须指定本站用户或验证邮箱"
+        MEMBERS = "members", "仅限指定的本团队成员"
+        OFF = "off", "禁止生成分享链接"
+
+    team = models.OneToOneField(Team, on_delete=models.CASCADE, related_name="security_policy")
+    sharing = models.CharField(max_length=10, choices=Sharing.choices, default=Sharing.ANY)
+    duration = models.PositiveSmallIntegerField(default=720)
+    max_views = models.PositiveSmallIntegerField(default=10)
+    asset_default = models.CharField(max_length=10, choices=TeamAsset.Access.choices, default=TeamAsset.Access.ALL)
+    require_reauth = models.BooleanField(default=False)
+    idle_minutes = models.PositiveSmallIntegerField(default=0)
+    review_days = models.PositiveSmallIntegerField(default=0)
+    review_started_at = models.DateTimeField(null=True)
+    reviewed_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(auto_now=True)

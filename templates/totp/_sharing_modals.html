@@ -10,6 +10,11 @@
                 <div id="shareLinkAlert" class="alert alert-danger d-none" role="alert"></div>
                 <div class="code-fields" id="shareLinkOptions">
                     <input type="hidden" name="entry_id" id="shareLinkEntryId">
+                    {% if link_policy.pk %}
+                    <p class="form-text m-0" id="linkPolicy" data-minutes="{{ link_policy.duration }}" data-views="{{ link_policy.max_views }}" data-sharing="{{ link_policy.sharing }}" data-verify="{{ link_policy.require_reauth|yesno:'1,0' }}">
+                        团队策略 · {{ link_policy.get_sharing_display }} · 最长 {{ link_policy.duration }} 分钟 · 最多 {{ link_policy.max_views }} 次
+                    </p>
+                    {% endif %}
                     <div>
                         <label class="form-label" for="shareAudience">谁可以查看</label>
                         <select class="form-select" id="shareAudience" name="audience" data-autofocus aria-describedby="shareAudienceHint">

@@ -88,14 +88,17 @@
                 <div class="privacy-row">
                     <div>
                         <label for="idleMinutes">空闲自动锁定</label>
-                        <small id="idleHelp">超时后需重新登录。0 表示关闭，最长 1440 分钟。</small>
+                        <small id="idleHelp">超时后需重新登录。0 表示关闭{% if user.team_idle_minutes %}个人设置{% endif %}，最长 1440 分钟。</small>
                     </div>
                     <div class="privacy-time">
                         <input class="form-control" id="idleMinutes" name="minutes" type="number" inputmode="numeric"
-                               aria-describedby="idleUnit idleHelp" required min="0" max="1440" value="{{ user.privacy.idle_minutes|default:0 }}">
+                               aria-describedby="idleUnit idleHelp{% if user.team_idle_minutes %} teamIdleLimit{% endif %}" required min="0" max="1440" value="{{ user.privacy.idle_minutes|default:0 }}">
                         <span id="idleUnit">分钟</span>
                     </div>
                 </div>
+                {% if user.team_idle_minutes %}
+                <p class="settings-note mt-2 mb-0" id="teamIdleLimit"><i class="bi bi-shield-lock" aria-hidden="true"></i> 所属团队要求空闲不超过 {{ user.team_idle_minutes }} 分钟。个人与团队设置取较短时长，当前账号将在空闲 {{ request.idle_minutes }} 分钟后锁定。</p>
+                {% endif %}
             </div>
             <button class="btn btn-primary" type="submit" data-loading-label="保存中…">保存隐私设置</button>
         </form>

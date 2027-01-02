@@ -193,6 +193,7 @@
           window.appToast('warning', '资产或权限已变化，未更改密钥归属。');
         } else {
           const result = await response.json();
+          if (result.error === 'reauth_required' && result.redirect) return location.assign(result.redirect);
           if (!result.message) throw new Error();
           window.appToast(result.ok ? 'success' : 'warning', result.message);
         }

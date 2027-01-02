@@ -32,6 +32,7 @@ from accounts import auth_service
 from project.mail import mail_available, send_message
 from project.utils import client_ip, csv_text
 
+from . import team_policy
 from .models import (
     OneTimeLink,
     TeamAudit,
@@ -801,6 +802,22 @@ def create_one_time_link(request, pk: int):
         fields = recipient_fields(request.POST)
     except ValueError as exc:
         return JsonResponse({"ok": False, "error": "invalid_recipient", "message": str(exc)}, status=400)
+    if entry.team_id:
+        # 与拥有者修改策略共用团队行锁，避免按旧上限签发新链接。
+        team = _get_team_membership(request.user, entry.team_id, require_manage=True, for_update=True).team
+        policy = team_policy.for_team(team)
+        if challenge := team_policy.verify_change(request, team, ajax=True):
+            return challenge
+        recipient = fields.get("recipient_user")
+        if not team_policy.link_allowed(policy, fields["audience"], recipient.pk if recipient else None):
+            return JsonResponse({
+                "ok": False, "error": "sharing_policy", "message": "不符合团队要求，请核对分享范围和接收人。",
+            }, status=403)
+        if duration_minutes > policy.duration or max_views > policy.max_views:
+            return JsonResponse({
+                "ok": False, "error": "sharing_policy",
+                "message": f"团队分享上限为 {policy.duration} 分钟、{policy.max_views} 次，请调整后重试。",
+            }, status=400)
     expires_at = now + timedelta(minutes=duration_minutes)
 
     token = None
@@ -1035,7 +1052,7 @@ def one_time_view(request, token: str):
             return _render_one_time_invalid(request, reason="not_found")
         if not link.is_active:
             return _render_one_time_invalid(request, reason=_resolve_link_inactive_reason(link))
-        if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by):
+        if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by) or not team_policy.valid_existing_link(link):
             return _render_one_time_invalid(request, reason="revoked")
         return check_recipient(request, link)
     try:
@@ -1051,7 +1068,7 @@ def one_time_view(request, token: str):
                     reason=_resolve_link_inactive_reason(link),
                 )
             # 链接签发后账号或团队权限可能变化，读取前按当前授权复核。
-            if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by):
+            if not link.created_by.is_active or not link.entry.user_can_manage(link.created_by) or not team_policy.valid_existing_link(link):
                 return _render_one_time_invalid(request, reason="revoked")
             gate = check_recipient(request, link)
             if gate is not None:

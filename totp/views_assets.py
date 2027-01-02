@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
+from . import team_policy
 from .details import DETAIL_FIELDS, clean_details
 from .models import (
     OneTimeLink,
@@ -169,7 +170,7 @@ def _asset_form(request, team_id, asset_id=None):
             "description": asset.description if asset else "",
             "owners": [str(u.pk) for u in asset.owners.all()] if asset else [],
             "watchers": [str(u.pk) for u in asset.watchers.all()] if asset else [],
-            "access": asset.access if asset else TeamAsset.Access.ALL,
+            "access": asset.access if asset else team_policy.for_team(team).asset_default,
             "viewers": [str(pk) for pk in asset.viewers.values_list("pk", flat=True)] if asset else [],
             "editors": [str(pk) for pk in asset.editors.values_list("pk", flat=True)] if asset else [],
         }
@@ -186,7 +187,9 @@ def _asset_form(request, team_id, asset_id=None):
         revision = request.POST.get("revision")
         # 校验版本、保存人员和记录审计共用事务。冲突时保留草稿，禁止覆盖新版本。
         with transaction.atomic():
-            _get_team_membership(request.user, team_id, require_manage=True, for_update=True)
+            team = _get_team_membership(request.user, team_id, require_manage=True, for_update=True).team
+            if challenge := team_policy.verify_change(request, team, request.path):
+                return challenge
             asset = assets.select_for_update().filter(pk=asset_id).first() if asset_id is not None else None
             if asset_id is not None and not asset:
                 messages.info(request, "资产已被删除，未保存修改。")
@@ -194,7 +197,7 @@ def _asset_form(request, team_id, asset_id=None):
             status = 400
             if form["access"] is None:
                 # 旧版本表单没有权限字段，不能隐式向全队开放已有的受限资产。
-                form["access"] = asset.access if asset else TeamAsset.Access.ALL
+                form["access"] = asset.access if asset else team_policy.for_team(team).asset_default
                 if asset:
                     form["viewers"] = [str(pk) for pk in asset.viewers.values_list("pk", flat=True)]
                     form["editors"] = [str(pk) for pk in asset.editors.values_list("pk", flat=True)]
@@ -304,6 +307,8 @@ def _log_assignment(entries, actor, team, old_name, new_name):
 @transaction.atomic
 def team_asset_delete(request, team_id: int, asset_id: int):
     team = _get_team_membership(request.user, team_id, require_manage=True).team
+    if challenge := team_policy.verify_change(request, team):
+        return challenge
     asset = TeamAsset.objects.select_for_update().filter(team=team, pk=asset_id).first()
     if not asset:
         messages.info(request, "资产已删除，列表已更新。")
@@ -498,6 +503,8 @@ def _change_entries(request, team_id, asset_id, *, assign):
     if ajax and request.headers.get("X-Team-Viewer") != str(request.user.pk):
         raise Http404
     team = _get_team_membership(request.user, team_id, require_manage=True, for_update=True).team
+    if challenge := team_policy.verify_change(request, team, ajax=ajax):
+        return challenge
     asset = TeamAsset.objects.select_for_update().filter(team=team, pk=asset_id).first()
     if not asset:
         if ajax:

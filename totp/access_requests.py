@@ -12,6 +12,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from . import team_policy
 from .models import TeamAccessRequest, TeamAsset, TeamAudit, log_team_audit
 from .views import _get_team_membership, _page_revision
 
@@ -198,6 +199,8 @@ def team_requests(request, team_id):
                 return _requests_page(request, membership, form, status=400)
             messages.success(request, "申请已提交，等待管理员审批。")
         else:
+            if membership.can_manage_entries and (challenge := team_policy.verify_change(request, membership.team, request.path)):
+                return challenge
             _decision(request, membership)
             if request.GET:
                 return redirect(request.get_full_path())

@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, backup_center, bulk, preferences, saved_views, views
+from . import api, backup_center, bulk, preferences, saved_views, team_policy, views
 from .access_requests import team_requests
 from .group_access import team_groups
 from .member_access import member_access
@@ -15,6 +15,7 @@ urlpatterns = [
     # 团队与成员。
     path("teams/", views.teams_overview, name="teams"),
     path("teams/new/", views.team_create, name="team_create"),
+    path("teams/<int:team_id>-policy/", team_policy.manage, name="team_policy"),
     path("teams/<int:team_id>-owner/", views.team_ownership, name="team_ownership"),
     path("teams/share/", views.team_share, name="team_share"),
     path("teams/<int:team_id>-rename/", views.team_rename, name="team_rename"),

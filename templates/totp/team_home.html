@@ -47,6 +47,7 @@
                 <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;modal=add"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加账号</a>
                 <a class="btn btn-outline-secondary" href="{% url 'totp:team_requests' team.id %}"><i class="bi bi-clock-history" aria-hidden="true"></i>临时授权{% if pending_access %}<span class="account-count">{{ pending_access }} 待审批</span>{% endif %}</a>
                 <a class="btn btn-outline-secondary" href="{% url 'totp:team_groups' team.id %}"><i class="bi bi-people" aria-hidden="true"></i>成员组</a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_policy' team.pk %}"><i class="bi bi-shield-lock" aria-hidden="true"></i>安全策略{% if review_due %}<span class="account-count">待复核</span>{% endif %}</a>
                 <button class="btn btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check" aria-hidden="true"></i>分享与安全</button>
             </div>
             {% else %}

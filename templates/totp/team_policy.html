@@ -1,0 +1,79 @@
+{% extends 'totp/_team_page.html' %}
+{% block title %}团队安全策略{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='安全策略' active='access' %}
+<div class="settings-grid">
+    <section class="account-panel" aria-labelledby="policyTitle">
+        <h2 id="policyTitle"><i class="bi bi-shield-check" aria-hidden="true"></i>团队安全策略</h2>
+        <p class="settings-note">规则仅适用于当前团队。只有团队拥有者可以修改，管理员可以查看。</p>
+        {% if owner and not verified %}
+        <a class="btn btn-outline-primary mb-3" href="{% url 'accounts:reauth' %}?next={{ request.path|urlencode }}">确认身份后修改</a>
+        {% endif %}
+        <form method="post" id="policyForm">
+            {% csrf_token %}
+            <input type="hidden" name="version" value="{{ version }}">
+            <input type="hidden" name="action" value="save">
+            {% if preview %}
+            <div class="alert alert-warning" role="alert" tabindex="-1">
+                <strong>保存后将立即撤销 {{ revoked|length }} 条不符合新规则的分享链接。</strong>
+                <p class="mb-0 text-break">链接编号 {{ revoked|join:"、" }}。撤销后无法恢复，请核对下方设置。</p>
+                <input type="hidden" name="confirm" value="{{ preview }}">
+            </div>
+            {% endif %}
+            <fieldset {% if not owner or not verified %}disabled{% endif %} class="row g-3">
+                {% for field in form %}
+                {% if field.name != 'require_reauth' %}
+                <div class="{% if field.name == 'sharing' or field.name == 'asset_default' %}col-12{% else %}col-sm-6{% endif %}">
+                    <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                    {{ field }}
+                    {% for error in field.errors %}<div class="text-danger small" role="alert">{{ error }}</div>{% endfor %}
+                    {% if field.name == 'asset_default' %}
+                    <p class="form-text m-0">只改变新建资产的初始选项。已有授权和未归属资产的账号不变。</p>
+                    {% endif %}
+                </div>
+                {% endif %}
+                {% endfor %}
+                <div class="col-12">
+                    <label class="form-check form-switch">{{ form.require_reauth }}<span class="form-check-label">{{ form.require_reauth.label }}</span></label>
+                    <div class="form-text">邀请与移除成员、角色调整、成员组授权、审批、修改资产权限和创建分享链接时，须在 5 分钟内确认过身份。</div>
+                </div>
+            </fieldset>
+            {% if owner and verified %}
+            <div class="settings-actions mt-4">
+                <button class="btn {% if preview %}btn-danger{% else %}btn-primary{% endif %}" type="submit">{% if preview %}确认撤销并保存{% else %}保存策略{% endif %}</button>
+                {% if preview %}<a class="btn btn-outline-secondary" href="{{ request.path }}">放弃修改</a>{% endif %}
+            </div>
+            {% endif %}
+        </form>
+    </section>
+    <div class="settings-column">
+        <section class="account-panel">
+            <h2><i class="bi bi-calendar-check" aria-hidden="true"></i>权限复核</h2>
+            {% if due %}
+            <p class="settings-note">上次复核 {{ policy.reviewed_at|date:'Y-m-d H:i'|default:'尚无记录' }}</p>
+            <p class="{% if overdue %}text-warning-emphasis{% endif %}">{% if overdue %}已到期，请复核{% else %}下次复核{% endif %} · {{ due|date:'Y-m-d H:i' }}</p>
+            {% else %}<p class="settings-note">设置复核周期后，团队成员页会显示到期提醒。</p>{% endif %}
+            <p class="settings-note">请逐项核对成员身份、长期授权和临时访问范围。标记完成只会记录本次复核。</p>
+            <div class="settings-actions">
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_home' team.pk %}#members">成员权限</a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_groups' team.pk %}">成员组</a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_requests' team.pk %}">临时授权</a>
+            </div>
+            {% if owner and verified and due %}
+            <form method="post" class="mt-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="review">
+                <input type="hidden" name="version" value="{{ version }}">
+                <button class="btn btn-outline-primary" type="submit" data-confirm="已核对团队权限并处理需要调整的授权？" data-confirm-ok="记录复核">标记已复核</button>
+            </form>
+            {% endif %}
+        </section>
+        <section class="account-panel">
+            <h2><i class="bi bi-info-circle" aria-hidden="true"></i>生效范围</h2>
+            <p class="settings-note">分享限制针对团队账号生成的链接。保存前将列出需要撤销的有效链接。</p>
+            <p class="settings-note">空闲锁定适用于成员的整个登录会话。加入多个团队时，个人设置和各团队上限中最短的非零时长生效。</p>
+            <a href="{% url 'totp:team_audit' team.pk %}">查看团队审计</a>
+        </section>
+    </div>
+</div>
+{% endblock %}

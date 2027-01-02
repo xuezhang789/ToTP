@@ -1,9 +1,13 @@
+from datetime import datetime
+
 from django.contrib.auth import get_user_model
 from django.contrib.auth.backends import ModelBackend
 from django.db import connection
-from django.db.models import BooleanField, Func, Q, Value
+from django.db.models import Aggregate, BooleanField, Func, JSONField, OuterRef, Q, Subquery, Value
 from django.db.models.functions import Lower
 from django.db.models.lookups import Exact
+
+from totp.models import TeamPolicy
 
 
 def email_matches(value: str) -> Q:
@@ -30,6 +34,36 @@ def find_login_user(identifier):
             return None
 
 
+def _user_with_idle_limits(model, user_id):
+    """按团队保留锁定时长与加入时间的对应关系，同一时长只需最早的加入时间。"""
+    users = model._default_manager.select_related("google_identity", "privacy")
+    limits = TeamPolicy.objects.filter(team__dissolved_at=None, idle_minutes__gt=0).order_by()
+    joined = "team__memberships__joined_at"
+    if connection.vendor == "sqlite":
+        # 只聚合本人的有效策略。设备列表可用同一批数据核对各自的最后交互时间。
+        item = Func("idle_minutes", joined, function="JSON_ARRAY", output_field=JSONField())
+        policy_rows = (
+            limits.filter(team__memberships__user_id=OuterRef("pk"))
+            .values("team__memberships__user_id")
+            .annotate(items=Aggregate(item, function="JSON_GROUP_ARRAY"))
+            .values("items")
+        )
+        user = users.annotate(_idle_rows=Subquery(policy_rows)).get(pk=user_id)
+        rows = (
+            (minutes, datetime.fromisoformat(stamp).replace(tzinfo=connection.timezone))
+            for minutes, stamp in user._idle_rows or ()
+        )
+    else:
+        user = users.get(pk=user_id)
+        rows = limits.filter(team__memberships__user_id=user_id).values_list("idle_minutes", joined)
+    earliest = {}
+    for minutes, since in rows:
+        earliest[minutes] = min(since, earliest.get(minutes, since))
+    user.team_idle_limits = tuple(earliest.items())
+    user.team_idle_minutes = min(earliest, default=None)
+    return user
+
+
 class UsernameOrEmailBackend(ModelBackend):
     """先匹配完整用户名，找不到时才按邮箱匹配。每次请求只校验一次密码。"""
 
@@ -37,7 +71,7 @@ class UsernameOrEmailBackend(ModelBackend):
         # 会话校验与身份绑定一次读取，避免每次验证码刷新额外查询。
         model = get_user_model()
         try:
-            user = model._default_manager.select_related("google_identity", "privacy").get(pk=user_id)
+            user = _user_with_idle_limits(model, user_id)
         except model.DoesNotExist:
             return None
         return user if self.user_can_authenticate(user) else None

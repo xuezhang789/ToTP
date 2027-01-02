@@ -400,7 +400,7 @@
     }
     const url = new URL(location.href);
     url.searchParams.set('page', number);
-    for (const key of ['modal', 'share', 'remove', 'revoke']) url.searchParams.delete(key);
+    for (const key of ['modal', 'share', 'remove', 'revoke', 'link_entry']) url.searchParams.delete(key);
     if (url.href === pendingPage) return;
     cancelSearch();
     if (url.href !== location.href) searchEntries({ pageUrl: url });
@@ -1024,6 +1024,10 @@
     })
       .then(async resp => {
         const data = await resp.json().catch(() => ({}));
+        if (data.error === 'reauth_required' && data.redirect) {
+          location.assign(data.redirect);
+          throw new Error('请先确认身份。');
+        }
         if (resp.status === 409 || resp.status === 404) syncPending = true;
         if (!resp.ok || !data.success) throw new Error(data.message || '');
         tr.querySelector('[data-delete-entry]').form.elements.version.value = data.version;
@@ -1374,6 +1378,26 @@
   }
   shareAudience.addEventListener('change', updateShareAudience);
 
+  const linkRules = document.getElementById('linkPolicy')?.dataset;
+  if (linkRules) {
+    for (const [select, limit] of [[shareLinkDuration, linkRules.minutes], [shareLinkMaxViews, linkRules.views]]) {
+      for (const option of select.options) option.disabled = Number(option.value) > Number(limit);
+      if (select.selectedOptions[0]?.disabled) {
+        for (const option of select.options) option.defaultSelected = false;
+        const choice = Array.from(select.options).filter(option => !option.disabled).pop();
+        if (choice) choice.defaultSelected = choice.selected = true;
+      }
+    }
+    if (linkRules.sharing !== 'any') {
+      const anyone = shareAudience.querySelector('[value=anyone]');
+      anyone.disabled = true;
+      anyone.defaultSelected = false;
+      if (linkRules.sharing === 'members') shareAudience.querySelector('[value=email]').disabled = true;
+      const user = shareAudience.querySelector('[value=user]');
+      user.defaultSelected = user.selected = true;
+    }
+  }
+
   function resetShareModal() {
     shareLinkForm.reset();
     updateShareAudience();
@@ -1453,12 +1477,14 @@
     if (payload.note) detail('备注', payload.note);
   }
 
-  tbody.addEventListener('click', (event) => {
-    const trigger = event.target.closest('.share-link-btn');
-    if (!trigger || !shareModalEl || !shareLinkEntryId || !shareLinkEntryLabel) {
+  function openShareLink(trigger) {
+    if (!trigger || trigger.disabled) return;
+    const entryId = trigger.dataset.entryId;
+    // 先确认身份，避免用户填写完接收人、期限和备注后才发生跳转。
+    if (linkRules?.verify === '1' && config.reauthUrl) {
+      reauthForAction(config.reauthUrl, 'link_entry', entryId);
       return;
     }
-    const entryId = trigger.dataset.entryId;
     const entryName = trigger.dataset.entryName || `#${entryId}`;
     shareTrigger = trigger;
     resetShareModal();
@@ -1469,7 +1495,8 @@
       shareModalInstance = window.bootstrap.Modal.getOrCreateInstance(shareModalEl);
       shareModalInstance.show();
     }
-  });
+  }
+  tbody.addEventListener('click', event => openShareLink(event.target.closest('.share-link-btn')));
 
   shareModalEl?.addEventListener('hide.bs.modal', event => {
     if (shareLinkSubmitBtn.disabled || shareLinkInvalidateBtn.disabled) event.preventDefault();
@@ -1518,6 +1545,9 @@
       .then(async (resp) => {
         const data = await resp.json().catch(() => ({}));
         if (resp.redirected) return location.reload();
+        if (data.error === 'reauth_required' && data.redirect) {
+          return reauthForAction(data.redirect, 'link_entry', entryId);
+        }
         if (resp.status === 409 || resp.status === 404) {
           syncPending = true;
           setShareSubmitting(false);
@@ -1708,13 +1738,18 @@
   // 只恢复一次操作意图，URL 不包含密钥、分享地址或口令。
   const params = new URLSearchParams(window.location.search);
   const shareId = params.get('share');
+  const linkEntry = params.get('link_entry');
   const revoke = params.has('revoke');
   const modal = params.get('modal');
-  if (shareId || params.has('remove') || revoke || modal) {
-    for (const key of ['share', 'remove', 'revoke', 'modal']) params.delete(key);
+  if (shareId || linkEntry || params.has('remove') || revoke || modal) {
+    for (const key of ['share', 'remove', 'revoke', 'modal', 'link_entry']) params.delete(key);
     history.replaceState(history.state, '', location.pathname + (params.size ? '?' + params : ''));
   }
-  if (shareId && /^\d+$/.test(shareId) && !config.reauthUrl) {
+  if (linkEntry && /^\d+$/.test(linkEntry) && !config.reauthUrl) {
+    const trigger = tbody.querySelector(`tr[data-id="${linkEntry}"] .share-link-btn:enabled`);
+    if (trigger) openShareLink(trigger);
+    else window.appToast('info', '此账号已不在当前列表中或分享规则已变化，请重新核对。');
+  } else if (shareId && /^\d+$/.test(shareId) && !config.reauthUrl) {
     openTeamShare(tbody.querySelector(`tr[data-id="${shareId}"] .team-share-btn`));
   } else if (revoke) {
     if (config.pendingRevoke) revokeLink(config.pendingRevoke.id, config.pendingRevoke.name);

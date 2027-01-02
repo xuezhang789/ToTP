@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods
 
+from . import team_policy
 from .models import OneTimeLink, TeamAsset, TeamAudit, TeamMemberGroup, log_team_audit
 from .views import _get_team_membership, _page_revision
 
@@ -91,6 +92,8 @@ def _editor(request, team_id):
     post = request.method == "POST"
     membership = _get_team_membership(request.user, team_id, require_manage=True, for_update=post)
     team = membership.team
+    if post and (challenge := team_policy.verify_change(request, team, request.get_full_path())):
+        return challenge
     groups = team.member_groups.all()
     pk = request.GET.get("group")
     if pk:

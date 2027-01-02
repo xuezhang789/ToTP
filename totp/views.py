@@ -23,7 +23,7 @@ from accounts import auth_service
 from accounts.models import AuthAudit
 from project.mail import mail_available
 
-from . import saved_views
+from . import saved_views, team_policy
 from .details import DETAIL_FIELDS, DetailError, clean_details
 from .models import (
     Group,
@@ -166,6 +166,8 @@ def _get_team_membership(user, team_id, *, require_manage=False, for_update=Fals
     )
     if for_update:
         queryset = queryset.select_for_update()
+    else:
+        queryset = queryset.select_related("team__security_policy")
     membership = queryset.first()
     if membership is None:
         raise Http404("Team not found")
@@ -367,8 +369,9 @@ def list_view(request):
         "role", "created_at", "team__name", "inviter__username",
     )
     privacy = getattr(request.user, "privacy", None)
+    policy = team_policy.for_team(selected_team) if selected_team and can_manage else None
     options = _page_revision(
-        request.user.username, request.user.has_usable_password(),
+        policy.updated_at if policy else None, request.user.username, request.user.has_usable_password(),
         sort_mode, (privacy.configured_at, privacy.mask_codes, privacy.idle_minutes) if privacy else None,
         _membership_options(memberships, invitations),
         [tuple(c) for c in available_team_assets] if selected_team else [(g.pk, g.name) for g in groups],
@@ -437,6 +440,7 @@ def list_view(request):
             "needs_reauth": not _has_recent_reauth(request),
             "selected_team": selected_team,
             "selected_membership": selected_membership,
+            "link_policy": policy,
             "has_password": request.user.has_usable_password(),
         },
     )
@@ -469,6 +473,8 @@ def _cleanup_team_asset_user_roles(*, team: Team, user_id: int):
 
 
 def _team_audit_ui_meta(action: str):
+    if action in (TeamAudit.Action.POLICY_CHANGED, TeamAudit.Action.REVIEWED):
+        return {"group": "安全", "variant": "warning" if action == TeamAudit.Action.POLICY_CHANGED else "info", "icon": "bi-shield-check"}
     if action == TeamAudit.Action.ASSET_ACCESS:
         return {"group": "资产", "variant": "warning", "icon": "bi-shield-lock"}
     if action in {
@@ -1269,6 +1275,8 @@ def update_entry_asset(request, pk: int):
             {"error": "personal_entry_not_supported", "message": "个人条目不支持资产归属"},
             status=400,
         )
+    if challenge := team_policy.verify_change(request, entry.team, ajax=True):
+        return challenge
     asset_id = (request.POST.get("asset_id") or "").strip()
     asset = None
     if asset_id:

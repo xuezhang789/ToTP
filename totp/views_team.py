@@ -18,6 +18,7 @@ from django.views.decorators.http import require_GET, require_POST
 
 from project.utils import csv_text
 
+from . import team_policy
 from .models import (
     OneTimeLink,
     Team,
@@ -45,6 +46,7 @@ from .views import (
 
 UserModel = get_user_model()
 HIGH_RISK_ACTIONS = [
+    TeamAudit.Action.POLICY_CHANGED,
     TeamAudit.Action.ASSET_ACCESS,
     TeamAudit.Action.ASSET_DELETED,
     TeamAudit.Action.LINK_CREATED,
@@ -128,8 +130,11 @@ def team_home(request, team_id: int):
     pending_access = TeamAccessRequest.objects.filter(
         member__team=team, state=TeamAccessRequest.State.PENDING, ends_at__gt=timezone.now(),
     ).count() if membership.can_manage_entries else 0
+    policy = team_policy.for_team(team) if membership.can_manage_entries else None
+    due = team_policy.review_deadline(policy) if policy else None
+    overdue = bool(due and due <= timezone.now())
     revision = _page_revision(
-        membership.pk, membership.role, team.name, team.updated_at, paginator.count, page.number, pending_access,
+        overdue, membership.pk, membership.role, team.name, team.updated_at, paginator.count, page.number, pending_access,
         [(m.pk, m.role, m.user.username, m.user.email if membership.can_manage_entries else "") for m in page],
         [(i.pk, i.role, i.invitee.username) for i in pending],
     )
@@ -139,6 +144,7 @@ def team_home(request, team_id: int):
         "revision": revision,
         "team": team,
         "membership": membership,
+        "review_due": overdue,
         "needs_reauth": not _has_recent_reauth(request),
         "can_manage": membership.can_manage_entries,
         "q": q,
@@ -290,6 +296,8 @@ def team_add_member(request, team_id: int):
     if not membership.can_manage_entries:
         messages.error(request, "你已无邀请权限，未发送邀请。")
         return _return_to_members(request, team_id)
+    if challenge := team_policy.verify_change(request, membership.team):
+        return challenge
     identifier = (request.POST.get("identifier") or "").strip()
     if not identifier:
         messages.error(request, "请输入要邀请的用户名或邮箱")
@@ -383,6 +391,8 @@ def team_update_member_role(request, team_id: int, member_id: int):
     if membership.role != TeamMembership.Role.OWNER:
         messages.error(request, "只有团队拥有者可以调整角色")
         return redirect("totp:team_home", team_id)
+    if challenge := team_policy.verify_change(request, membership.team):
+        return challenge
 
     target = TeamMembership.objects.select_for_update().select_related("user").filter(
         pk=member_id, team=membership.team,
@@ -469,6 +479,7 @@ def team_remove_member(request, team_id: int, member_id: int):
             target_user=request.user,
             metadata={"membership_id": target.id, **_end_delegated_access(target, departing=True)},
         )
+        team_policy.expire_departing(membership.team, target.user_id)
         target.delete()
         messages.success(request, "已退出团队")
         return redirect(f"{reverse('totp:list')}?space=personal")
@@ -477,6 +488,8 @@ def team_remove_member(request, team_id: int, member_id: int):
         messages.error(request, "只有团队管理员或拥有者可以移除其他成员")
         return redirect("totp:team_home", team_id)
 
+    if challenge := team_policy.verify_change(request, membership.team):
+        return challenge
     if membership.role != TeamMembership.Role.OWNER and target.role != TeamMembership.Role.MEMBER:
         messages.error(request, "管理员只能移除普通成员")
         return redirect("totp:team_home", team_id)
@@ -502,6 +515,7 @@ def team_remove_member(request, team_id: int, member_id: int):
         old_value=target.role,
         metadata={"membership_id": target.id, **transferred, **_end_delegated_access(target, departing=True)},
     )
+    team_policy.expire_departing(membership.team, target.user_id)
     target.delete()
     messages.success(request, f"{target.user} 已被移出团队")
     return _return_to_members(request, team_id)
@@ -1007,6 +1021,7 @@ def team_ownership(request, team_id):
                    metadata={"members": members.count(), "revoked_links": links})
     team.shared_entries.update(updated_at=now)
     team.shared_entries.clear()
+    team_policy.expire_departing(team)
     team.memberships.all().delete()
     team.dissolved_at = now
     team.save(update_fields=["dissolved_at", "updated_at"])
