@@ -1,25 +1,124 @@
-// 独立窗口仍走原登录和验证码流程。仅向浏览器注册本站的离线提示。
+// 页面内容仍由服务器提供。安装和更新都不缓存用户数据。
 (() => {
   if (!window.isSecureContext || window.top !== window) return;
 
-  async function register(worker) {
+  const script = document.currentScript;
+  const { worker, version } = script.dataset;
+  const appWindow = window.matchMedia(
+    '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen), (display-mode: window-controls-overlay)'
+  );
+  const inApp = () => appWindow.matches || navigator.standalone === true;
+  let registration;
+
+  async function register() {
     try {
       if ('serviceWorker' in navigator) {
-        await navigator.serviceWorker.register(worker, { updateViaCache: 'none' });
+        registration = await navigator.serviceWorker.register(worker, { updateViaCache: 'none' });
       }
     } catch {
       // 隐私窗口或存储策略可能禁用 Service Worker，网页操作仍然可用。
     }
   }
-  register(document.currentScript.dataset.worker);
+  register();
+
+  function canRefresh() {
+    if (document.body.hidden || !document.getElementById('appMain')) return false;
+    if (document.activeElement?.matches('input, textarea, select, [contenteditable]') ||
+        window.getSelection()?.isCollapsed === false) return false;
+    if (document.querySelector(
+      'dialog[open], .modal.show, .modal-backdrop, .offcanvas.show, .dropdown-menu.show, [aria-expanded="true"], ' +
+      '.app-nav-busy, [aria-busy="true"], [data-app-submitting], .app-message, .toast.show, ' +
+      '#trashForm[data-has-selection], .team-inbox[open], .welcome-guide input:checked:not([checked])'
+    )) return false;
+    for (const input of document.querySelectorAll('main input[type="search"]')) {
+      if (!input.closest('.modal') && (input.value || input.value !== input.defaultValue)) return false;
+    }
+    // 列表等模块可根据各自的同步进度和未完成操作推迟刷新。
+    return document.dispatchEvent(new Event('pwa:beforerefresh', { cancelable: true }));
+  }
+
+  function watchUpdates() {
+    let current, nextCheck = 0, blurred = false;
+    let requestedVersion = version;
+    const available = () => inApp() && !document.hidden && !document.fullscreenElement && navigator.onLine;
+    const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+    function suspend() {
+      current?.abort();
+      current = null;
+    }
+
+    async function check() {
+      if (!available() || current || Date.now() < nextCheck) return;
+      // 合并同一次恢复触发的多个事件。网络异常也不连续请求。
+      nextCheck = Date.now() + 3000;
+      const attempt = new AbortController();
+      current = attempt;
+      const { signal } = attempt;
+      const timeout = setTimeout(() => attempt.abort(), 8000);
+      // 即使手势或提交在请求完成前已结束，本轮也不要替用户刷新。
+      let interacted = false;
+      const markActive = () => { interacted = true; };
+      for (const name of ['pointerdown', 'touchstart', 'keydown', 'click', 'input', 'wheel', 'scroll', 'submit']) {
+        document.addEventListener(name, markActive, { signal, passive: true, capture: true });
+      }
+      try {
+        const response = await fetch(worker, {
+          method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
+        });
+        const latest = response.headers.get('X-PWA-Version');
+        if (signal.aborted || response.status !== 200 || !/^[a-f0-9]{20}$/.test(latest)) return;
+        if (latest === version) {
+          nextCheck = Date.now() + 60000;
+          return;
+        }
+        // 新 Worker 可以先接管网络请求。已打开的文档只在安全时重新加载。
+        if (registration && latest !== requestedVersion) {
+          requestedVersion = latest;
+          registration.update().catch(() => { requestedVersion = version; });
+        }
+        if (interacted || !script.hasAttribute('data-auto-refresh')) return;
+        await delay(2000);
+        // 切回列表后，账号和验证码可能仍在顺序同步。只等待本轮同步，最多等到本轮超时。
+        while (!signal.aborted && !interacted && document.querySelector(
+          '.token-panel[aria-busy="true"], #manualRefreshBtn[aria-busy="true"]'
+        )) await delay(250);
+        if (signal.aborted || interacted || !available() || !canRefresh()) return;
+        // 防止滚动发布期间不同进程短时返回不同版本，导致同一窗口连续重载。
+        const key = 'totp:pwa:last-refresh';
+        const elapsed = Date.now() - Number(sessionStorage.getItem(key));
+        if (elapsed >= 0 && elapsed < 60000) return;
+        sessionStorage.setItem(key, String(Date.now()));
+        location.reload();
+      } catch {
+        // 弱网、离线或禁用存储时保留当前页面，下次回到前台再检查。
+      } finally {
+        clearTimeout(timeout);
+        attempt.abort();
+        if (current === attempt) current = null;
+      }
+    }
+
+    document.addEventListener('visibilitychange', () => document.hidden ? suspend() : check());
+    window.addEventListener('pagehide', suspend);
+    window.addEventListener('pageshow', event => { if (event.persisted) check(); });
+    window.addEventListener('offline', () => {
+      nextCheck = 0;
+      suspend();
+    });
+    window.addEventListener('online', check);
+    window.addEventListener('blur', () => { blurred = true; suspend(); });
+    window.addEventListener('focus', () => {
+      if (blurred) check();
+      blurred = false;
+    });
+  }
+  if (version && typeof AbortController === 'function') watchUpdates();
 
   const trigger = document.querySelector('[data-install-app]');
   const dialog = document.getElementById('installApp');
   if (!trigger || !dialog?.showModal) return;
 
-  const appWindow = window.matchMedia(
-    '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen), (display-mode: window-controls-overlay)'
-  );
   const action = dialog.querySelector('[data-install-confirm]');
   const help = dialog.querySelector('[data-install-help]');
   const status = dialog.querySelector('[role="status"]');
@@ -40,7 +139,7 @@
   }
 
   function sync() {
-    trigger.hidden = installed || appWindow.matches || navigator.standalone === true;
+    trigger.hidden = installed || inApp();
     if (trigger.hidden && dialog.open) dialog.close();
     action.hidden = !promptEvent && !prompting;
     action.disabled = prompting;

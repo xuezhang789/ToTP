@@ -19,6 +19,20 @@
   let tickTimer;
   let retryTimer;
   let retryDelay = 3000;
+  let copying = 0;
+
+  document.addEventListener('pwa:beforerefresh', event => {
+    if (copying || request || (state.size && refreshStatusEl.dataset.state !== 'ok') ||
+        tbody.querySelector('.wait-code[data-next="waiting"], .wait-code[data-next="ready"], .reveal-code[aria-pressed="true"]')) {
+      event.preventDefault();
+    }
+    // 手动隐藏后若存储被清除或禁用，刷新可能会意外显示验证码。
+    if (masked && !accountMask) {
+      try {
+        if (sessionStorage.getItem(maskKey) !== '1') event.preventDefault();
+      } catch { event.preventDefault(); }
+    }
+  });
 
   // 仅保存这个浏览器的提醒秒数；等待状态跟随当前行节点，永远不排队写剪贴板。
   const thresholdKey = 'totp:expiry:' + tbody.dataset.viewer;
@@ -452,6 +466,7 @@
     const isCurrent = () => button.isConnected && !document.hidden && !document.body.hidden
       && button.dataset.code === code && row?.remaining && row.remaining() + row.offset > 0;
     const expiring = button.parentElement.classList.contains('is-expiring');
+    copying++;
     window.appCopyWithFeedback(button.querySelector('i'), code, {
       isCurrent,
       successHtml: '', failureHtml: '',
@@ -461,6 +476,6 @@
       toastFailure: '复制失败，请检查浏览器权限或手动输入。',
     }).then(copied => {
       if (copied && expiring && isCurrent()) window.appToast('warning', '已复制，验证码即将过期');
-    }).catch(() => {});
+    }).catch(() => {}).finally(() => { copying--; });
   });
 })();

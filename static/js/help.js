@@ -8,6 +8,12 @@
   const status = document.getElementById('helpStatus');
   const empty = root.querySelector('.help-empty');
   const layout = root.querySelector('.help-layout');
+  document.addEventListener('pwa:beforerefresh', event => {
+    const opened = root.querySelectorAll('.help-article[open]');
+    if (location.hash || opened.length !== 1 || opened[0] !== root.querySelector('.help-article')) {
+      event.preventDefault();
+    }
+  });
   const normalize = text => text.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
   const groups = Array.from(root.querySelectorAll('.help-section'), (section, index) => {
     const link = root.querySelector(`.help-categories a[href="#${section.id}"]`);

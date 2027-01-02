@@ -186,6 +186,11 @@
   function editing() {
     return qInput.value !== qInput.defaultValue || editingModal();
   }
+  document.addEventListener('pwa:beforerefresh', event => {
+    if (searchRequest || searchTimer || editing() || document.querySelector('#bulkBar:not([hidden])')) {
+      event.preventDefault();
+    }
+  });
   // 只移动或替换有变化的行。保留原节点可同时保留焦点、展开状态和有效验证码。
   function mergeRows(nextBody, sync, url, pageChanged) {
     const old = new Map(Array.from(tbody.rows, row => [row.dataset.id, row]));
