@@ -94,18 +94,19 @@ def _page_revision(*values):
 
 def _list_protocol(request, fragment, revision):
     """仅旧列表首次正常同步时附带升级组件，不改变行版本或权限判断。"""
-    if not fragment or request.headers.get("X-List-Client") == "2":
-        return "2." + revision, False
+    client = request.headers.get("X-List-Client")
+    current = "3." + revision
     previous = request.headers.get("X-List-Revision", "")
-    if previous == "2." + revision:
-        return previous, False
+    if not fragment or client == "3" or previous == current:
+        return current, False
     # 搜索和翻页没有旧摘要，编辑中的同步没有行清单。等下次完整同步再交接。
     if (request.method == "GET" and request.headers.get("X-List-Viewer") == str(request.user.pk)
             and request.headers.get("X-List-Page") and "X-List-Rows" in request.headers
-            and re.fullmatch(r"[0-9a-f]{32}", previous.removeprefix("2."))):
+            and re.fullmatch(r"(?:[23]\.)?[0-9a-f]{32}", previous)):
         # 旧窗口暂缓更新期间如有数据变更，列表会重绘。新片段继续携带空闲检查。
-        return "2." + revision, True
-    return revision, False
+        return current, True
+    # 旧版片段尚未交接，保留原摘要格式，避免下次同步被误判为已交接。
+    return ("2." + revision if client == "2" or previous.startswith("2.") else revision), False
 
 
 def _membership_options(memberships, invitations):

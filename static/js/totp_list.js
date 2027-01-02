@@ -243,7 +243,7 @@
     if (sync) url.searchParams.set('space', tbody.dataset.space);
     else if (!pageUrl) url.search = filterParams();
     const timeout = setTimeout(() => controller.abort(), 10000);
-    const headers = { 'X-Requested-With': 'entry-search', 'X-List-Viewer': tbody.dataset.viewer, 'X-List-Client': '2' };
+    const headers = { 'X-Requested-With': 'entry-search', 'X-List-Viewer': tbody.dataset.viewer, 'X-List-Client': '3' };
     // 只对相同条件比较整页版本，关键词变化时仍可按行复用。
     if (sync) {
       if (tbody.dataset.revision) headers['X-List-Revision'] = tbody.dataset.revision;
