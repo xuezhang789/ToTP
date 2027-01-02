@@ -22,6 +22,7 @@
     <link rel="icon" type="image/svg+xml" sizes="any" href="{% url 'favicon' %}">
     <link rel="apple-touch-icon" sizes="180x180" href="{% static 'brand/apple-touch-icon.png' %}">
     <link rel="manifest" href="{% static 'brand/app.webmanifest' %}">
+    <script defer src="{% static 'js/pwa.js' %}" data-worker="{% url 'pwa_worker' %}"></script>
     {% if not welcome or messages %}
     <!-- Bootstrap CSS -->
     <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
@@ -51,6 +52,7 @@
         {% include '_footer.html' only %}
     </div>
 </footer>
+{% block install_dialog %}{% endblock %}
 {% if not welcome or messages %}
 <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js" integrity="sha384-YvpcrYf0tY3lHB60NNkmXc5s9fDVZLESaAA55NDzOxhy9GkcIdslK1eN7N6jIeHz" crossorigin="anonymous"></script>
 {% endif %}
