@@ -7,4 +7,24 @@
 <div class="token-refresh">
     <button type="button" id="refreshStatus" aria-live="polite" disabled>加载中…</button>
     <button type="button" id="manualRefreshBtn" title="刷新账号和验证码" aria-label="刷新账号和验证码"><i class="bi bi-arrow-clockwise"></i></button>
+    <button type="button" id="expirySettings" title="临期复制设置" aria-label="临期复制设置" aria-haspopup="dialog" aria-controls="expiryDialog"><i class="bi bi-stopwatch" aria-hidden="true"></i></button>
 </div>
+<dialog id="expiryDialog" aria-labelledby="expiryTitle">
+    <form method="dialog" class="auth-form-stack" data-app-no-nav>
+        <h2 class="app-modal-title" id="expiryTitle"><i class="bi bi-stopwatch" aria-hidden="true"></i>临期复制设置</h2>
+        <div>
+            <label class="form-label" for="expirySeconds">在验证码过期前提醒</label>
+            <select class="form-select" id="expirySeconds" aria-describedby="expiryHint">
+                <option value="3">3 秒</option>
+                <option value="5" selected>5 秒（默认）</option>
+                <option value="10">10 秒</option>
+                <option value="0">关闭提醒</option>
+            </select>
+            <p class="settings-note mt-2 mb-0" id="expiryHint">点击验证码可立即复制。临近过期时，也可以点倒计时等待下一组，更新后手动复制。设置只在此浏览器对当前账号生效。</p>
+        </div>
+        <div class="settings-actions justify-content-end">
+            <button type="button" class="btn btn-outline-secondary">取消</button>
+            <button type="submit" class="btn btn-primary">保存</button>
+        </div>
+    </form>
+</dialog>

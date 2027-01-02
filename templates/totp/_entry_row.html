@@ -47,6 +47,7 @@
         <button type="button" class="reveal-code" aria-label="短暂显示 {{ e.name }} 的验证码" aria-pressed="false" hidden><i class="bi bi-eye" aria-hidden="true"></i></button>
         <button type="button" class="copy-btn code-text" data-code="" disabled title="复制验证码" aria-label="复制验证码" aria-describedby="entry-name-{{ e.id }} {% if all_teams %}source-{{ e.id }} {% endif %}code-{{ e.id }}"><span id="code-{{ e.id }}"><span>•••</span><span>•••</span></span><i class="bi bi-copy" aria-hidden="true"></i></button>
         <span class="token-life" role="timer" aria-label="剩余秒数"><span>--</span></span>
+        <button type="button" class="wait-code" aria-describedby="entry-name-{{ e.id }}" title="等待下一组验证码" aria-label="等待下一组验证码" hidden>下一组</button>
     </td>
     {% if can_manage %}
     <td class="token-tools">

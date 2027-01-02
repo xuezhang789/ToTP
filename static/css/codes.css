@@ -231,7 +231,7 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
 .token-empty > i { font-size: 2rem; line-height: 1; color: var(--app-primary); }
 .token-empty strong { font-size: 1.1rem; color: var(--app-text-color); }
 .token-empty p { margin: -.35rem 0 .5rem; font-size: .92rem; line-height: 1.7; max-width: 24em; text-wrap: balance; }
-.token-panel button:where(:not(.btn)) {
+.token-panel button:where(:not(.btn, [hidden])) {
   display: inline-flex;
   justify-content: center;
   align-items: center;
@@ -321,6 +321,26 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
   height: var(--ring-width);
   pointer-events: none;
 }
+/* 临期时在倒计时下方显示第二个操作，保留原来数字与复制按钮的位置。 */
+.token-value button.wait-code:not([hidden]) {
+  grid-area: 1 / 2;
+  justify-self: center;
+  align-items: flex-end;
+  font-size: .75rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  font-weight: 600;
+  color: var(--app-warning);
+}
+.token-value:has(.wait-code:not([hidden])) .token-life {
+  align-self: start;
+  justify-self: center;
+  z-index: 1;
+  width: 1.75rem;
+  height: 1.75rem;
+}
+.token-value button.wait-code[data-next="waiting"] { background: var(--app-primary-soft); color: var(--app-primary-dark); }
+.token-value button.wait-code[data-next="ready"] { color: var(--app-success); }
 .token-value .code-text {
   grid-area: 1 / 1 / 2 / -1;
   justify-content: space-between;
@@ -348,6 +368,7 @@ a.token-source:hover { text-decoration: underline; color: var(--team-ink); }
   }
   .code-text i::after { font: 550 .88rem var(--app-font-family); }
   .token-value .bi-copy::after { content: "复制"; }
+  .token-value.is-expiring .bi-copy::after { content: "立即复制"; font-size: .78rem; }
   .token-value .bi-check-lg::after { content: "已复制"; }
   .token-value .bi-exclamation-circle::after { content: "失败"; }
 }
@@ -432,7 +453,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .code-text:disabled { color: var(--app-muted-color); }
 .code-text.is-error { color: var(--app-danger); font: 600 1rem var(--app-font-family); }
 
-.token-value:has(:disabled) .token-life { background: var(--app-border-color); color: var(--app-muted-color); }
+.token-value:has(.code-text:disabled) .token-life { background: var(--app-border-color); color: var(--app-muted-color); }
 
 .token-manage {
   justify-content: end;
@@ -707,7 +728,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 }
 .entry-pref { flex: none; line-height: 1.2; }
 .entry-pref:hover { color: var(--app-primary-dark); }
-#preferenceDialog {
+#preferenceDialog, #expiryDialog {
   width: min(25rem, 94vw);
   max-height: 90vh;
   max-height: 90dvh;
@@ -718,7 +739,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   background: var(--app-surface);
   box-shadow: var(--app-shadow-float);
 }
-#preferenceDialog :is(.btn, .form-control) { min-height: 44px; }
+#preferenceDialog :is(.btn, .form-control), #expiryDialog :is(.btn, .form-select) { min-height: 44px; }
 #preferenceAccount { margin-top: .3rem; }
 .preference-options {
   border-radius: var(--app-radius-md);
@@ -737,7 +758,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
 .preference-options label:has(:checked) i { color: var(--app-primary); }
 .preference-options label:focus-within { background: var(--app-primary-soft); }
 .preference-options input { margin: 0 0 0 auto; cursor: pointer; }
-#preferenceDialog::backdrop { background: rgb(15 23 42 / 45%); }
+#preferenceDialog::backdrop, #expiryDialog::backdrop { background: rgb(15 23 42 / 45%); }
 .reveal-code:not([hidden]) { grid-area: 1 / 1; z-index: 1; align-self: center; justify-self: start; }
 @media (max-width: 719.98px) {
   .code-nav { margin-block: .5rem; }

@@ -20,6 +20,50 @@
   let retryTimer;
   let retryDelay = 3000;
 
+  // 仅保存这个浏览器的提醒秒数；等待状态跟随当前行节点，永远不排队写剪贴板。
+  const thresholdKey = 'totp:expiry:' + tbody.dataset.viewer;
+  const expiryDialog = document.getElementById('expiryDialog');
+  const expirySeconds = document.getElementById('expirySeconds');
+  let threshold = 5;
+  try {
+    const value = localStorage.getItem(thresholdKey);
+    if (['0', '3', '5', '10'].includes(value)) threshold = Number(value);
+  } catch { /* 存储不可用时使用默认设置。 */ }
+  document.getElementById('expirySettings').addEventListener('click', () => {
+    expirySeconds.value = String(threshold);
+    expiryDialog.showModal();
+  });
+  expiryDialog.querySelector('button[type=button]').addEventListener('click', () => expiryDialog.close());
+  expiryDialog.querySelector('form').addEventListener('submit', event => {
+    event.preventDefault();
+    threshold = Number(expirySeconds.value);
+    expiryDialog.close();
+    try {
+      localStorage.setItem(thresholdKey, String(threshold));
+    } catch {
+      window.appToast('warning', '浏览器无法保留设置，已在当前页面生效。');
+    }
+    for (const row of state.values()) {
+      row.rendered = null;
+      if (!threshold) setWait(row, '');
+    }
+    tick();
+  });
+
+  function setWait(row, next) {
+    const { wait } = row;
+    if ((wait.dataset.next || '') !== next) {
+      wait.dataset.next = next;
+      const waiting = next === 'waiting';
+      wait.textContent = waiting ? '等待中' : next ? '已更新' : '下一组';
+      wait.title = waiting ? '取消等待' : next ? '新验证码已就绪，点击验证码复制' : '等待下一组验证码';
+      wait.setAttribute('aria-label', wait.title);
+      wait.disabled = next === 'ready';
+      if (wait.disabled) row.readyUntil = performance.now() + 4000;
+    }
+    wait.hidden = !next && !row.button.parentElement.classList.contains('is-expiring');
+  }
+
   function loadRows() {
     const rows = tbody.querySelectorAll('tr[data-id]');
     const keep = new Map();
@@ -37,6 +81,7 @@
       keep.set(id, {
         button,
         reveal,
+        wait: tr.querySelector('.wait-code'),
         digits: button.querySelectorAll('span > span'),
         seconds: tr.querySelector('.token-life span'),
       });
@@ -71,15 +116,18 @@
       if (!row.remaining) continue;
       const ms = row.remaining(wall, clock) + row.offset;
       if (ms <= 0) {
-        displayCode(row, '');
+        displayCode(row, '', '', true);
         expired = true;
         continue;
       }
       const left = Math.ceil(ms / 1000);
       delay = Math.min(delay, ms - (left - 1) * 1000);
       if (row.rendered === left) continue;
-      if (row.rendered == null || (row.rendered <= 5) !== (left <= 5)) {
-        row.button.parentElement.classList.toggle('is-expiring', left <= 5);
+      const readyExpired = row.wait.disabled && clock >= row.readyUntil;
+      if (row.rendered == null || (row.rendered <= threshold) !== (left <= threshold) || readyExpired) {
+        row.button.parentElement.classList.toggle('is-expiring', left <= threshold);
+        const next = row.wait.dataset.next;
+        setWait(row, readyExpired || (left <= threshold && next === 'ready') ? '' : next || '');
       }
       row.rendered = left;
       row.seconds.firstChild.data = left;
@@ -89,16 +137,23 @@
     if (expired) refreshTokens();
   }
 
-  function displayCode(row, code, error = '') {
+  function displayCode(row, code, error = '', renewing = false) {
     const { button, seconds } = row;
     if (!code) {
       row.remaining = null;
       row.rendered = null;
+      button.parentElement.classList.remove('is-expiring');
+      if (!renewing || row.wait.dataset.next !== 'waiting') setWait(row, '');
     }
     if (button.dataset.code === code && (code || (!error && !button.classList.contains('is-error')))) return;
     if (button.dataset.code) window.appResetCopyFeedback(button.querySelector('i'));
     button.dataset.code = code;
     button.disabled = row.reveal.disabled = !code;
+    if (code && row.wait.dataset.next === 'waiting') {
+      if (document.activeElement === row.wait) button.focus({ preventScroll: true });
+      setWait(row, 'ready');
+      window.appToast('success', '新验证码已就绪，点击验证码复制。');
+    }
     button.classList.toggle('is-error', !!error);
     button.setAttribute('aria-label', error || (code ? '复制验证码' : '等待刷新'));
     // 等待换码期间保留八位码的字号，避免数字与秒环来回跳动。
@@ -106,7 +161,6 @@
     renderDigits(row, false, error);
     if (!code) {
       seconds.firstChild.data = '--';
-      button.parentElement.classList.remove('is-expiring');
     }
   }
 
@@ -284,7 +338,8 @@
             || !Number.isSafeInteger(period) || !Number.isSafeInteger(left) || left < 1 || left > period || period > 86400) {
           displayCode(row, '', item?.error === 'unavailable' ? '解密失败' : '暂不可用');
         } else if (left * 1000 <= elapsed) {
-          displayCode(row, '');
+          // 跨周期时保留“等待中”直到快速补取完成，连续过期才取消提醒。
+          displayCode(row, '', '', retryExpired);
           expiredInTransit = true;
         } else {
           if (row.period !== period) row.rendered = null;
@@ -372,12 +427,28 @@
   loadRows();
 
   tbody.addEventListener('click', (event) => {
+    const wait = event.target.closest('.wait-code');
+    if (wait && !document.hidden && !document.body.hidden) {
+      tick();
+      const row = state.get(Number(wait.closest('tr').dataset.id));
+      if (row?.wait !== wait || wait.hidden || wait.disabled) return;
+      if (wait.dataset.next === 'waiting') {
+        setWait(row, '');
+        window.appAnnounce('已取消等待');
+      } else if (row.remaining) {
+        setWait(row, 'waiting');
+        window.appAnnounce('正在等待下一组验证码，刷新后请手动复制。');
+      }
+      return;
+    }
     const button = event.target.closest('.copy-btn');
     if (!button) return;
     tick();
     const code = button.dataset.code;
-    if (!code || document.body.hidden) return;
+    if (!code || document.hidden || document.body.hidden) return;
     const row = state.get(Number(button.closest('tr').dataset.id));
+    if (row?.button !== button || !row.remaining) return;
+    setWait(row, '');
     const isCurrent = () => button.isConnected && !document.hidden && !document.body.hidden
       && button.dataset.code === code && row?.remaining && row.remaining() + row.offset > 0;
     const expiring = button.parentElement.classList.contains('is-expiring');
