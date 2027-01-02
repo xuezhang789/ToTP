@@ -1,0 +1,214 @@
+from unittest.mock import patch
+
+from django.test import override_settings
+from django.urls import reverse
+
+from totp.models import TOTPEntry
+from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+from totp.utils import encrypt_str
+
+
+@override_settings(CSP_ENABLED=True, CSP_REPORT_ONLY=False)
+class AppUpdateTests(BrowserLiveServerTestCase):
+    new_version = "0123456789abcdefabcd"
+
+    def setUp(self):
+        super().setUp()
+        self.probes = []
+        self.page.on("request", lambda request: self.probes.append(request) if self.is_probe(request) else None)
+        self.page.clock.install()
+
+    def is_probe(self, request):
+        return request.method == "HEAD" and request.url == self._absolute_url(reverse("pwa_worker"))
+
+    def installed(self):
+        self.page.add_init_script("Object.defineProperty(navigator, 'standalone', { value: true });")
+
+    def background(self):
+        self.page.evaluate("""() => {
+            Object.defineProperty(document, 'hidden', { configurable: true, value: true });
+            document.dispatchEvent(new Event('visibilitychange'));
+            delete document.hidden;
+        }""")
+
+    def open_home(self):
+        self.page.goto("/?source=installed#guide")
+        self.page.evaluate("""() => Promise.race([navigator.serviceWorker.ready.then(() => true),
+            new Promise((_, reject) => setTimeout(() => reject(Error('worker timeout')), 5000))])""")
+
+    def resume(self, event="visibilitychange"):
+        self.page.evaluate("""event => {
+            if (event === 'pageshow') {
+                window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+            } else if (event === 'visibilitychange') {
+                document.dispatchEvent(new Event(event));
+            } else {
+                window.dispatchEvent(new Event(event));
+            }
+        }""", event)
+
+    def probe(self, event="visibilitychange"):
+        with self.page.expect_response(lambda response: self.is_probe(response.request)) as response:
+            self.resume(event)
+        self.page.wait_for_timeout(50)
+        return response.value
+
+    def test_automatic_update_reloads_only_once_and_keeps_current_location(self):
+        page = self.page
+        self.installed()
+        self.open_home()
+        original = page.url
+        self.assertEqual(self.probes, [])
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            with page.expect_navigation(wait_until="load") as navigation:
+                probe = self.probe()
+                self.resume("online")
+                self.resume("pageshow")
+                self.assertEqual(probe.headers["x-pwa-version"], self.new_version)
+                self.assertNotIn("cookie", probe.request.all_headers())
+                self.assertNotIn("referer", probe.request.all_headers())
+            self.assertEqual(navigation.value.status, 200)
+            self.assertEqual(page.url, original)
+            self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
+            self.assertEqual(len(self.probes), 1)
+            self.assertEqual(page.evaluate("caches.keys()"), [])
+
+        # 模拟滚动发布时再次遇到旧进程，不能在短时间内来回重载。
+        self.probe("pageshow")
+        page.clock.fast_forward(3500)
+        self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
+
+    def test_ordinary_browser_and_initial_activation_do_not_refresh(self):
+        page = self.page
+        self.open_home()
+        self.resume()
+        self.resume("pageshow")
+        self.resume("online")
+        page.clock.fast_forward(4000)
+        self.assertFalse(self.probes)
+
+    def test_focus_online_and_bfcache_are_deduplicated_and_hidden_pages_wait(self):
+        page = self.page
+        self.installed()
+        page.goto("/help/")
+        page.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, value: true})")
+        self.resume()
+        self.resume("online")
+        page.evaluate("delete document.hidden")
+        self.resume("blur")
+        self.probe("focus")
+        self.resume()
+        self.resume("pageshow")
+        self.assertEqual(len(self.probes), 1)
+        self.resume("offline")
+        self.probe("online")
+        page.clock.fast_forward(61000)
+        self.probe("pageshow")
+        self.assertEqual(len(self.probes), 3)
+
+    def test_unavailable_release_and_denied_storage_keep_the_original_page(self):
+        self.installed()
+        page = self.page
+        self.open_home()
+        page.evaluate("window.initialDocument = true")
+        with patch("project.pwa.version", new=lambda: "invalid"):
+            self.probe()
+            self.resume("pageshow")
+            self.assertEqual(len(self.probes), 1)
+            page.clock.fast_forward(4000)
+            self.assertTrue(page.evaluate("window.initialDocument"))
+        page.evaluate("""Object.defineProperty(window, 'sessionStorage', {
+            get() {throw new DOMException('unavailable', 'SecurityError');}
+        })""")
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            self.probe()
+            page.clock.fast_forward(4000)
+            self.assertTrue(page.evaluate("window.initialDocument"))
+
+    def test_help_preserves_search_terms_and_an_expanded_article(self):
+        self.installed()
+        page = self.page
+        page.goto("/help/")
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            page.fill("#helpSearch", "批量")
+            page.locator("#helpSearch").blur()
+            self.probe()
+            page.clock.fast_forward(4000)
+            self.assertEqual(page.input_value("#helpSearch"), "批量")
+            page.fill("#helpSearch", "")
+            page.locator("#helpSearch").blur()
+            article = page.locator(".help-section").nth(1).locator("details").first
+            article.evaluate("el => el.open = true")
+            self.probe()
+            page.clock.fast_forward(4000)
+            self.assertTrue(article.evaluate("el => el.open"))
+
+    def test_activity_or_leaving_again_cancels_the_scheduled_refresh(self):
+        page = self.page
+        self.installed()
+        page.goto("/")
+        page.evaluate("window.initialDocument = true")
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            for action in ("wheel", "keydown", "pointerdown", "submit", "pagehide", "offline"):
+                with self.subTest(action=action):
+                    self.probe()
+                    page.evaluate("""name => {
+                        const target = ['offline', 'pagehide'].includes(name) ? window : document;
+                        target.dispatchEvent(new Event(name));
+                    }""", action)
+                    page.clock.fast_forward(4000)
+                    self.assertTrue(page.evaluate("window.initialDocument"))
+
+    def test_login_and_temporary_code_inputs_survive_a_deployment(self):
+        self.installed()
+        page = self.page
+        for path, field in (("/login/", "#loginUsername"), ("/otp/", "#secret-input")):
+            with self.subTest(path=path):
+                page.goto(path)
+                page.fill(field, "TESTDEMO")
+                page.locator(field).blur()
+                with patch("project.pwa.version", new=lambda: self.new_version):
+                    self.probe("online")
+                    page.clock.fast_forward(3500)
+                    self.assertEqual(page.input_value(field), "TESTDEMO")
+
+    def test_bulk_selection_and_open_dialog_survive_then_idle_list_updates(self):
+        page = self.page
+        self.installed()
+        user = self.user_model.objects.create_user(username="pwa_update", password="SampleTest123!")
+        TOTPEntry.objects.create(user=user, name="Sample", secret_encrypted=encrypt_str("JBSWY3DPEHPK3PXP"))
+        self._login_via_form(page, user.username, "SampleTest123!")
+        page.goto(reverse("totp:list"))
+        page.wait_for_selector(".copy-btn:enabled")
+        page.locator("#bulkStart").evaluate("button => button.click()")
+        page.check("#bulkPage")
+        page.locator("#bulkPage").blur()
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            self.background()
+            self.probe()
+            page.clock.fast_forward(4000)
+            self.assertTrue(page.is_checked("#bulkPage"))
+            page.click("#bulkExit")
+            page.click("#openViews")
+            page.fill("#viewName", "未保存的筛选")
+            page.locator("#viewName").blur()
+            self.background()
+            self.probe()
+            page.clock.fast_forward(4000)
+            self.assertEqual(page.input_value("#viewName"), "未保存的筛选")
+            page.click("#viewsModal [data-bs-dismiss=modal]")
+            page.wait_for_selector("#viewsModal", state="hidden")
+            # 等关闭弹窗导致的滚动和焦点恢复结束，再模拟下一次回到前台。
+            page.evaluate("() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))")
+            # 模拟慢网，列表的同步晚于两秒静默期。完成同步后应能继续更新。
+            self.background()
+            pending = []
+            page.route("**/api/tokens/**", lambda route: pending.append(route), times=1)
+            self.probe()
+            page.wait_for_selector('#manualRefreshBtn[aria-busy="true"]')
+            page.clock.fast_forward(2200)
+            self.assertNotEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
+            with page.expect_navigation(wait_until="domcontentloaded"):
+                pending[0].continue_()
+            self.assertEqual(page.locator(".entry-name").inner_text(), "Sample")
+            self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
