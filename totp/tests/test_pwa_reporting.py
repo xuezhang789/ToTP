@@ -76,12 +76,79 @@ class AppReportingTests(BrowserLiveServerTestCase):
         self.assertEqual(probe.value.status, 200)
         self.assertEqual(self.reports, [])
 
+    def test_fullscreen_browser_is_not_an_app_and_window_modes_are_reported(self):
+        self.login()
+        self.page.add_init_script("""
+            const match = window.matchMedia.bind(window);
+            let mode = 'fullscreen';
+            const queries = new Set();
+            window.matchMedia = query => {
+                if (!query.includes('display-mode')) return match(query);
+                const media = new EventTarget();
+                Object.defineProperty(media, 'matches', {
+                    get: () => query.includes('(display-mode: ' + mode + ')'),
+                });
+                queries.add(media);
+                return media;
+            };
+            window.launchApp = name => {
+                mode = name;
+                for (const media of [...queries]) media.dispatchEvent(new Event('change'));
+            };
+        """)
+        for index, mode in enumerate(("standalone", "minimal-ui", "window-controls-overlay")):
+            with self.subTest(mode=mode):
+                self.page.goto("/help/")
+                self.resume()
+                self.assertEqual(len(self.reports), index)
+                with self.expect_report("current") as active:
+                    self.page.evaluate("mode => window.launchApp(mode)", mode)
+                self.assertEqual(active.value.status, 204)
+                self.assertEqual(active.value.request.headers["x-pwa-mode"], mode)
+                self.assertNotIn("x-pwa-device", active.value.request.headers)
+                self.assertEqual(PWADevice.objects.get().display_mode, mode)
+                self.assertEqual(len(self.reports), index + 1)
+                self.page.evaluate("sessionStorage.removeItem('totp:pwa:report')")
+
+    def test_desktop_ipad_waits_for_visible_verified_session(self):
+        self.login()
+        self.installed()
+        self.context.new_cdp_session(self.page).send("Emulation.setUserAgentOverride", {
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15) AppleWebKit/605.1.15",
+        })
+        self.page.add_init_script("""
+            Object.defineProperty(navigator, 'maxTouchPoints', {value: 5});
+            document.addEventListener('readystatechange', () => {
+                if (document.readyState === 'interactive') document.body.hidden = true;
+            });
+        """)
+        self.page.goto("/help/")
+        self.assertEqual(self.reports, [])
+        with self.expect_report("current") as active:
+            self.page.evaluate("""() => {
+                document.body.hidden = false;
+                document.dispatchEvent(new Event('sessionverified'));
+                document.dispatchEvent(new Event('sessionverified'));
+            }""")
+        self.assertEqual(active.value.status, 204)
+        headers = active.value.request.headers
+        self.assertEqual({k: v for k, v in headers.items() if k.startswith("x-pwa-")}, {
+            "x-pwa-mode": "standalone", "x-pwa-device": "ipad",
+        })
+        self.assertEqual(len(self.reports), 1)
+        self.assertEqual(set(self.reports[0]), {"viewer", "version", "target", "reason", "status", "checked"})
+        device = PWADevice.objects.get()
+        self.assertEqual((device.runtime_name, device.device_kind, device.display_mode),
+                         ("iPadOS · WebKit", "tablet", "standalone"))
+
     def test_first_load_and_throttled_checks_do_not_include_page_details(self):
         self.page.clock.install()
         request = self.open_app()
         self.assertEqual(request.method, "POST")
         self.assertNotIn("referer", request.all_headers())
         self.assertIn("x-csrftoken", request.headers)
+        self.assertEqual(request.headers["x-pwa-mode"], "standalone")
+        self.assertNotIn("x-pwa-device", request.headers)
         viewer = self.page.locator("script[data-report]").get_attribute("data-viewer")
         self.assertRegex(viewer, r"^[a-f0-9]{16}$")
         first = dict(viewer=viewer, version=self.version, target="", reason="", status="current", checked=False)
@@ -103,6 +170,7 @@ class AppReportingTests(BrowserLiveServerTestCase):
             self.resume()
         self.assertNotIn("cookie", probe.value.request.all_headers())
         self.assertNotIn("referer", probe.value.request.all_headers())
+        self.assertFalse(any(k.startswith("x-pwa-") for k in probe.value.request.headers))
         self.page.reload()
         self.assertEqual(self.reports, [first, dict(first, checked=True)])
 

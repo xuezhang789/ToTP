@@ -14,9 +14,13 @@
   const { worker, version } = script.dataset;
   const isVersion = value => typeof value === 'string' && /^[a-f0-9]{20}$/.test(value);
   // 普通浏览器进入全屏并不代表已安装应用。
-  const appModes = '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)';
+  const modeNames = ['standalone', 'minimal-ui', 'window-controls-overlay'];
+  const modeQuery = mode => `(display-mode: ${mode})`;
+  const appModes = modeNames.map(modeQuery).join(', ');
   const appWindow = app.matchMedia(appModes);
   const inApp = () => appWindow.matches || app.navigator.standalone === true;
+  // 部分 iPad 默认请求桌面网站。安装指引和独立窗口识别共用此判断。
+  const desktopIPad = () => /Macintosh/.test(app.navigator.userAgent) && app.navigator.maxTouchPoints > 1;
   let registration;
 
   async function register() {
@@ -110,14 +114,17 @@
           checked = false;
         }
         const payload = { viewer, version, status, target, reason, checked };
+        // 仅在原有上报中补充窗口类型和 iPad 提示，触点数量不离开设备。
+        const mode = modeNames.find(name => app.matchMedia(modeQuery(name)).matches) || 'standalone';
+        const headers = { 'Content-Type': 'application/json', 'X-CSRFToken': csrf, 'X-PWA-Mode': mode };
+        if (desktopIPad()) headers['X-PWA-Device'] = 'ipad';
         const pending = JSON.stringify({ ...payload, at: now, pending: true });
         storage.setItem(key, pending);
         // 不等待上报结果，不额外轮询。保留原有版本检查的匿名请求。
         const response = await fetch(report, {
           method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
           referrerPolicy: 'no-referrer', keepalive: true, signal: app.appTimeoutSignal?.(8000),
-          headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
-          body: JSON.stringify(payload),
+          headers, body: JSON.stringify(payload),
         });
         // 迟到的响应不能覆盖之后的重载标志或新版的确认。
         if (response.ok && storage.getItem(key) === pending) {
@@ -250,6 +257,8 @@
       listen(doc, name, markActive, true);
     }
     listen(doc, 'visibilitychange', () => doc.hidden ? suspend() : check());
+    // 初次显示时可能仍在核对空闲锁定，核对通过后补发被推迟的首次上报。
+    listen(doc, 'sessionverified', () => report());
     listen(app, 'pagehide', suspend);
     listen(app, 'pageshow', event => { if (event.persisted) check(); });
     listen(app, 'offline', () => {
@@ -330,7 +339,7 @@
 
   function platform() {
     const ua = navigator.userAgent;
-    if (/iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1)) return 'ios';
+    if (/iPhone|iPad|iPod/.test(ua) || desktopIPad()) return 'ios';
     if (/Android/.test(ua)) return 'android';
     if (/Macintosh/.test(ua) && /Version\/.*Safari\//.test(ua)) return 'safari';
     return 'desktop';
