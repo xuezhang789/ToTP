@@ -28,6 +28,8 @@ class SavedViewTests(TestCase):
                                            created_at=timezone.now()-timedelta(days=days))
             EntryPreference.objects.create(user=self.owner, entry=row, pinned=i == 0, favorite=i != 0)
         self.assertEqual(self.client.get(target).context["entries"].paginator.count, 2)
+        res = self.client.post(reverse("totp:bulk") + "?" + target.split("?")[1], dict(operation="trash", all=1))
+        self.assertEqual(res.json()["names"], ["0", "1"])
 
     def test_private_views_limit_and_actions(self):
         self.client.post(self.url, self.data)
@@ -53,6 +55,8 @@ class SavedViewTests(TestCase):
         expected = [*names, "账号"]
         result = self.client.get(reverse("totp:list"), {"service": "gIt"})
         self.assertCountEqual([e.name for e in result.context["entries"]], expected)
+        preview = self.client.post(reverse("totp:bulk") + "?service=gIt", {"operation": "pin", "all": 1})
+        self.assertCountEqual(preview.json()["names"], expected)
 
     def test_team_rechecks_membership_and_borrowed_details(self):
         other = get_user_model().objects.create_user("manager")

@@ -1,0 +1,45 @@
+<section class="bulk-bar" id="bulkBar" aria-label="批量整理个人账号" hidden>
+    <div class="bulk-selection">
+        <label><input type="checkbox" class="form-check-input" id="bulkPage"> 本页全选</label>
+        <button type="button" class="btn btn-sm btn-link" id="bulkAll">选择全部匹配项</button>
+        <strong id="bulkCount" role="status"></strong>
+        <button type="button" class="btn btn-sm btn-link" id="bulkClear" hidden>清空选择</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" id="bulkExit">退出整理</button>
+    </div>
+    <form id="bulkForm" method="post" action="{% url 'totp:bulk' %}" class="bulk-actions" data-app-no-nav>
+        {% csrf_token %}
+        <select class="form-select" aria-label="批量操作" name="operation">
+            <option value="group">移动分组</option>
+            <option value="tag_add">添加标签</option><option value="tag_remove">移除标签</option>
+            <option value="favorite">收藏</option><option value="unfavorite">取消收藏</option>
+            <option value="pin">置顶</option><option value="unpin">取消置顶</option>
+            <option value="service">修改服务名称</option><option value="trash">移入回收站</option>
+        </select>
+        <select class="form-select" aria-label="目标分组" id="bulkGroup" required>
+            <option value="">选择目标分组</option><option value="0">未分组</option>
+        </select>
+        <input type="text" aria-label="标签或服务名称" class="form-control" id="bulkValue" autocomplete="off" hidden>
+        <button type="submit" class="btn btn-primary" id="bulkPreview" disabled>预览变更</button>
+    </form>
+    <p class="form-text mb-0">可跨页选择，最多 500 条。更换筛选条件会清空选择。</p>
+    <p class="text-danger mb-0" role="alert" id="bulkError"></p>
+</section>
+<div class="modal fade code-modal" id="bulkModal" tabindex="-1" aria-labelledby="bulkTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content app-modal-shell">
+            <div class="modal-header app-modal-header">
+                <h2 id="bulkTitle" class="modal-title app-modal-title"><i class="bi bi-ui-checks" aria-hidden="true"></i>确认变更</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                <strong id="bulkSummary" class="text-break"></strong>
+                <ol id="bulkNames" class="text-break mb-0"></ol>
+                <p class="text-danger mb-0" id="bulkWarning" role="alert"></p>
+            </div>
+            <div class="modal-footer app-modal-footer">
+                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">返回修改</button>
+                <button type="button" class="btn btn-primary" id="bulkApply">确认应用</button>
+            </div>
+        </div>
+    </div>
+</div>

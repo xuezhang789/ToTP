@@ -13,6 +13,7 @@
 <script defer src="{% static 'js/delete_entry.js' %}"></script>
 <script defer src="{% static 'js/qr_reader.js' %}"></script>
 <script defer src="{% static 'js/import_modal.js' %}"></script>
+{% if selected_space == 'personal' %}<script defer src="{% static 'js/bulk.js' %}"></script>{% endif %}
 <script defer src="{% static 'js/add_modal.js' %}"></script>
 {% endif %}
 <script defer src="{% static 'js/entry_name.js' %}"></script>
@@ -62,6 +63,7 @@
             <ul class="dropdown-menu dropdown-menu-end code-actions">
                 <li><button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#importModal" type="button"><i class="bi bi-box-arrow-in-down" aria-hidden="true"></i>导入或恢复</button></li>
                 {% if not selected_team %}
+                <li><button class="dropdown-item" id="bulkStart" type="button" aria-controls="bulkBar" aria-expanded="false"><i class="bi bi-ui-checks" aria-hidden="true"></i>批量整理</button></li>
                 <li>
                     <button class="dropdown-item" data-bs-toggle="modal" data-bs-target="#exportEncryptedModal" type="button"><i class="bi bi-file-earmark-lock" aria-hidden="true"></i>加密备份</button>
                 </li>
@@ -184,6 +186,7 @@
             </div>
         </form>
     </dialog>
+    {% if selected_space == 'personal' %}{% include 'totp/_bulk.html' %}{% endif %}
     <div class="token-panel">{% include 'totp/_results.html' %}</div>
 </div>
 

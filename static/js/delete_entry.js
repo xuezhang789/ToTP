@@ -63,6 +63,26 @@
     };
   }
 
+  document.addEventListener('bulkdelete', ({ detail }) => {
+    if (pending) return;
+    const { result, url, body, button } = detail;
+    pending = { button, url, body, target: result.target };
+    document.getElementById('deleteTitle').textContent = '批量移入回收站';
+    document.getElementById('deleteMessage').textContent = '确认移入回收站 · ' + result.names.length + ' 条个人账号';
+    document.getElementById('deleteHint').textContent = '关联分享立即失效。账号可在 30 天内恢复。';
+    const selection = document.getElementById('deleteSelection');
+    selection.replaceChildren(...result.names.map(name => {
+      const li = document.createElement('li');
+      li.textContent = name;
+      return li;
+    }));
+    selection.hidden = false;
+    submit.textContent = '移入回收站';
+    showError('');
+    if (google) prepareGoogle(pending.target);
+    bootstrap.Modal.getOrCreateInstance(modal).show();
+  });
+
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-delete-entry], .delete-single-btn');
     if (!button || pending) return;

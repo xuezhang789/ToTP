@@ -8,7 +8,7 @@
 </div>
 <table class="token-table" id="totpTable" aria-label="动态验证码">
     <tbody id="tbody" data-manage="{{ can_manage|yesno:'1,0' }}" data-space="{{ selected_space }}" data-role="{{ selected_membership.role }}" data-viewer="{{ user.pk }}"
-           data-page="{{ pagination_key }}" data-options="{{ list_options }}" data-revision="{{ list_revision }}"
+           data-page="{{ pagination_key }}" data-total="{{ page_obj.paginator.count }}" data-options="{{ list_options }}" data-revision="{{ list_revision }}"
            data-counts="{{ group_counts }}" data-tokens-url="{% url 'totp:api_tokens' %}">
         {% for e in entries %}
             {% if e.unchanged %}

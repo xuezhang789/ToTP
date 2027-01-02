@@ -51,7 +51,7 @@ from .navigation import next_url
 
 User = get_user_model()
 _PASSWORD_NOTICE = "原恢复码已失效，已登记的通行密钥和 Google 绑定不变。请检查登录方式并按需重新生成恢复码。"
-_DELETE_TARGET = re.compile(r"trash-[0-9]{1,19}|purge-[0-9]{1,19}(?:,[0-9]{1,19}){0,14}")
+_DELETE_TARGET = re.compile(r"batch-[a-f0-9]{64}|trash-[0-9]{1,19}|purge-[0-9]{1,19}(?:,[0-9]{1,19}){0,14}")
 
 
 def _bound_sub(user):

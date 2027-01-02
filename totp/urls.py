@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import api, backup_center, preferences, saved_views, views
+from . import api, backup_center, bulk, preferences, saved_views, views
 
 app_name = "totp"
 urlpatterns = [
@@ -78,6 +78,7 @@ urlpatterns = [
         name="team_invitation_cancel",
     ),
     # 个人分组、验证码和回收站。
+    path("codes/bulk/", bulk.manage, name="bulk"),
     path("codes/add/", views.add_entry, name="add"),
     path("groups/add/", views.add_group, name="add_group"),
     path("groups/<int:pk>-rename/", views.rename_group, name="rename_group"),
