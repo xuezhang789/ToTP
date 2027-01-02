@@ -87,6 +87,7 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
             "code": "123456", "remaining_ms": 25000,
         }))
         page.goto(reverse("totp:external_totp_tool"))
+        page.get_by_text("本站计算", exact=True).click()
         page.fill("#secret-input", "TESTINPUT")
         page.click("#refresh-btn")
         page.wait_for_selector("#copy-btn:enabled")
@@ -182,6 +183,7 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
             with self.subTest(width=width):
                 page.set_viewport_size({"width": width, "height": 800})
                 page.goto(url)
+                page.get_by_text("本站计算", exact=True).click()
                 self.assertEqual(page.text_content("#otp-code"), "•" * 8)
                 self.assertTrue(page.is_disabled("#copy-btn"))
                 page.fill("#secret-input", "TESTINPUT")
@@ -225,6 +227,7 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
 
         page.route("**" + reverse("totp:external_totp"), respond)
         page.goto(reverse("totp:external_totp_tool"))
+        page.get_by_text("本站计算", exact=True).click()
         page.fill("#secret-input", "TESTINPUT")
         page.click("#refresh-btn")
         for edit in (False, True):
@@ -251,6 +254,7 @@ class CodeRefreshTests(BrowserLiveServerTestCase):
 
         page.route("**" + reverse("totp:external_totp"), respond)
         page.goto(reverse("totp:external_totp_tool"))
+        page.get_by_text("本站计算", exact=True).click()
         page.fill("#secret-input", "JBSWY3DPEHPK3PXP")
         page.click("#refresh-btn")
         page.wait_for_selector("#copy-btn:enabled")

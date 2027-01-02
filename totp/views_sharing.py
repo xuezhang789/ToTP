@@ -984,7 +984,8 @@ def external_totp_tool(request, normalize=False):
         raise Http404("Not found")
 
     digits = ["4", "5", "6", "7", "8"]
-    periods = ["15", "20", "30", "45", "60", "90", "120"]
+    common_periods = ["15", "20", "30", "45", "60", "90", "120"]
+    periods = [str(n) for n in range(15, 121)]
     options = {key: value for key, allowed in (("digits", digits), ("period", periods))
                if (value := request.GET.get(key, "").strip()) in allowed}
     # 缺少尾斜杠时仅转发有效的显示选项。允许密钥预填时原地处理，不将密钥写入 Location。
@@ -1003,8 +1004,12 @@ def external_totp_tool(request, normalize=False):
             ),
             "prefill_digits": options.get("digits", "6"),
             "prefill_period": options.get("period", "30"),
+            "max_secret_length": max_secret_length,
             "digits_choices": digits,
-            "period_choices": periods,
+            "period_choices": {
+                "常用周期": common_periods,
+                "其他周期": [period for period in periods if period not in common_periods],
+            },
         },
     )
 

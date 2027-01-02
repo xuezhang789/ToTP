@@ -15,25 +15,52 @@
 <header class="account-header quick-header">
     <h1>临时验证码</h1>
     <a href="{% url 'dashboard' %}"><i class="bi bi-arrow-left" aria-hidden="true"></i>{% if user.is_authenticated %}返回验证码{% else %}返回首页{% endif %}</a>
-    <p>请按目标网站的要求选择位数和刷新周期。</p>
+    <p>按目标网站的要求选择参数。本地计算使用设备时间，请确保系统时间准确。</p>
+    {% if 'secret' in request.GET %}
+    <p class="text-warning-emphasis" role="alert">网址中的密钥参数已随页面请求发送至本站。下次请直接在下方输入密钥。</p>
+    {% endif %}
 </header>
 <div class="settings-grid quick-generator">
     <section class="account-panel" aria-labelledby="quickSettings">
         <h2 id="quickSettings"><i class="bi bi-sliders" aria-hidden="true"></i>生成设置</h2>
-        <form id="totp-form" class="auth-form-stack" method="post" action="{% url 'totp:external_totp' %}" novalidate>
+        <form id="totp-form" class="auth-form-stack" method="post" data-server-url="{% url 'totp:external_totp' %}" autocomplete="off" novalidate>
             <div class="auth-field-wrap">
-                <label for="secret-input" class="form-label">TOTP 密钥 <span>（Base32）</span></label>
+                <div class="quick-modes" role="radiogroup" aria-label="计算方式" aria-describedby="secret-note">
+                    <label><input type="radio" name="mode" value="local" checked><i class="bi bi-device-ssd" aria-hidden="true"></i>本地计算</label>
+                    <label><input type="radio" name="mode" value="server"><i class="bi bi-cloud" aria-hidden="true"></i>本站计算</label>
+                </div>
+                <p id="secret-note" class="settings-note" aria-live="polite">
+                    <i class="bi bi-shield-lock" aria-hidden="true"></i>
+                    <span id="localNote">本地计算不会上传或保存密钥。打开此页后，即使断网也能生成验证码。</span>
+                    <span id="serverNote" hidden>密钥会发送至本站服务器计算，不会保存到账号。</span>
+                </p>
+                <noscript>请启用 JavaScript 后再使用临时验证码。</noscript>
+            </div>
+            <div class="auth-field-wrap">
+                <div class="quick-secret-label">
+                    <label for="secret-input" class="form-label">TOTP 密钥 <span>（Base32）</span></label>
+                    <button id="quickScan" type="button"><i class="bi bi-qr-code-scan" aria-hidden="true"></i>识别二维码</button>
+                    <input type="file" hidden id="quickImage" accept="image/*">
+                </div>
                 <div class="access-input">
                     <i class="bi bi-key" aria-hidden="true"></i>
-                    <input type="password" id="secret-input" name="secret" spellcheck="false" autocomplete="off"
+                    <input type="password" id="secret-input" spellcheck="false" autocomplete="off"
+                           data-secret-limit="{{ max_secret_length }}"
                            autocapitalize="off" class="form-control" placeholder="输入或粘贴密钥" enterkeyhint="go"
                            value="{{ prefill_secret }}" aria-describedby="secret-note form-alert" required>
                     {% include 'accounts/_password_toggle.html' with field_id='secret-input' toggle_label='密钥' only %}
                 </div>
                 <div id="form-alert" class="small d-none" role="alert"></div>
-                <p id="secret-note" class="settings-note"><i class="bi bi-shield-lock" aria-hidden="true"></i>密钥会发送至本站服务器计算，不会保存到账号。</p>
             </div>
             <div class="quick-options">
+                <div class="auth-field-wrap">
+                    <label for="algorithm-input" class="form-label">算法</label>
+                    <select id="algorithm-input" name="algorithm" class="form-select">
+                        <option value="SHA1">SHA1</option>
+                        <option value="SHA256">SHA256</option>
+                        <option value="SHA512">SHA512</option>
+                    </select>
+                </div>
                 <div class="auth-field-wrap">
                     <label for="digits-input" class="form-label">验证码位数</label>
                     <select id="digits-input" name="digits" class="form-select">
@@ -45,14 +72,18 @@
                 <div class="auth-field-wrap">
                     <label for="period-input" class="form-label">刷新周期</label>
                     <select id="period-input" name="period" class="form-select">
-                        {% for val in period_choices %}
-                        <option value="{{ val }}"{% if prefill_period == val %} selected{% endif %}>{{ val }} 秒</option>
+                        {% for group, periods in period_choices.items %}
+                        <optgroup label="{{ group }}">
+                            {% for val in periods %}
+                            <option value="{{ val }}"{% if prefill_period == val %} selected{% endif %}>{{ val }} 秒</option>
+                            {% endfor %}
+                        </optgroup>
                         {% endfor %}
                     </select>
                 </div>
             </div>
             <div class="settings-actions quick-actions">
-                <button id="refresh-btn" class="btn btn-primary" type="submit">
+                <button id="refresh-btn" class="btn btn-primary" type="submit" disabled>
                     <i class="bi bi-lightning-charge" aria-hidden="true"></i><span>生成验证码</span>
                 </button>
                 <button class="btn btn-outline-secondary" type="reset"><i class="bi bi-x-lg" aria-hidden="true"></i>清空</button>
@@ -78,5 +109,12 @@
 </div>
 {% endblock %}
 {% block scripts %}
+<script nonce="{{ csp_nonce }}">
+(() => {
+    {% include 'totp/_local_totp.js' only %}
+    window.TotpLocal = { decodeBase32, calculateTOTP };
+})();
+</script>
+<script src="{% static 'js/qr_reader.js' %}"></script>
 <script src="{% static 'js/generator.js' %}"></script>
 {% endblock %}

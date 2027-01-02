@@ -24,6 +24,8 @@ class ExternalTotpPageTests(TestCase):
     def test_display_options_fall_back_independently(self):
         for digits, period, expected in (
             ("8", "120", ("8", "120")),
+            ("8", "37", ("8", "37")),
+            ("6", "121", ("6", "30")),
             ("9", "0", ("6", "30")),
             ("9", "120", ("6", "120")),
             ("8", "0", ("8", "30")),

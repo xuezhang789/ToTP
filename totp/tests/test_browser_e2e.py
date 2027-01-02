@@ -1322,6 +1322,7 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
 
         page.route("**" + reverse("totp:external_totp"), reply)
         page.goto(reverse("totp:external_totp_tool"))
+        page.get_by_text("本站计算", exact=True).click()
         page.fill("#secret-input", "TESTINPUT")
         page.click("#refresh-btn")
         page.wait_for_selector("#copy-btn:enabled")
