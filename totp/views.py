@@ -23,10 +23,12 @@ from accounts import auth_service
 from accounts.models import AuthAudit
 from project.mail import mail_available
 
+from . import saved_views
 from .details import DETAIL_FIELDS, DetailError, clean_details
 from .models import (
     Group,
     OneTimeLink,
+    SavedView,
     Team,
     TeamAsset,
     TeamAudit,
@@ -242,6 +244,9 @@ def list_view(request):
     space = request.GET.get("space", "personal").strip()
     # 仅在重新打开首页时恢复空间。旧书签和操作返回地址继续按显式参数解析。
     if not fragment and not request.GET and request.path == reverse("dashboard"):
+        startup = saved_views.launch(request)
+        if startup:
+            return startup
         last = request.session.get("totp_space")
         if last and last in {f"team:{m.team_id}" for m in memberships}:
             space = last
@@ -295,7 +300,12 @@ def list_view(request):
         category_id = str(int(category_id))
     group_id = "" if selected_team else category_id
     asset_id = category_id if selected_team else ""
+    try:
+        smart = saved_views.smart_fields(request.GET)
+    except ValueError as exc:
+        raise Http404 from exc
     filters = dict(
+        smart=smart,
         user=request.user,
         selected_team=selected_team,
         can_manage=can_manage,
@@ -386,7 +396,7 @@ def list_view(request):
         entry.unchanged = entry.row_revision in known_rows
         rows.append(entry.row_revision)
     counts = {group.pk: group.entry_count for group in groups}
-    revision = _page_revision(request.user.pk, space, q, options, counts, paginator.count, page_obj.number, rows)
+    revision = _page_revision(request.user.pk, space, q, smart, options, counts, paginator.count, page_obj.number, rows)
     if fragment and request.headers.get("X-List-Revision") == revision:
         return HttpResponse(status=204)
 
@@ -397,6 +407,8 @@ def list_view(request):
         {
             "entries": page_obj,
             "list_query": request.GET.urlencode(),
+            "smart": smart,
+            "saved_views": [] if fragment else SavedView.objects.filter(user=request.user).only("name", "is_default"),
             "favorites": favorites, "sort_mode": sort_mode,
             "fragment": fragment,
             "pagination_key": pagination_key,
@@ -799,7 +811,7 @@ def _move_to_trash(request, pk, version):
         raise Http404("Entry not found")
     filters = request.GET.copy()
     for key in list(filters):
-        if key not in {"q", "page", "group", "asset"}:
+        if key not in {"q", "page", "group", "asset", "sort", "favorites", *saved_views.SMART_FIELDS}:
             del filters[key]
     if e.team_id:
         filters["space"] = f"team:{e.team_id}"

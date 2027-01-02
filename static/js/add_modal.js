@@ -137,7 +137,7 @@
     try {
       const headers = { 'X-Requested-With': 'fetch' };
       const params = new URLSearchParams(location.search);
-      if (!['page', 'group', 'asset', 'q', 'favorites'].some(key => params.get(key))) {
+      if (!['page', 'group', 'asset', 'q', 'favorites', 'tag', 'service', 'recent', 'mark'].some(key => params.get(key))) {
         headers['X-List-Space'] = window.TotpListConfig.defaultSpace;
       }
       const body = new FormData(addForm);

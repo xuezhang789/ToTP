@@ -1,8 +1,8 @@
 {% load l10n %}{% localize off %}
 <div class="token-heading">
-    <h2 tabindex="-1"><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id or favorites %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
+    <h2 tabindex="-1"><span class="token-title">动态验证码</span><span class="token-count" aria-live="polite">{% if q or group_id or asset_id or favorites or smart %}找到 {{ page_obj.paginator.count }} 条{% else %}共 {{ page_obj.paginator.count }} 条{% endif %}</span></h2>
     {% if not fragment %}
-    <a class="reset-filters" id="{% if selected_space == 'personal' %}resetPersonalFilters{% else %}resetTeamFilters{% endif %}" href="?space={{ selected_space }}{% if request.GET.sort %}&amp;sort={{ sort_mode }}{% endif %}"{% if not entries or not q and not group_id and not asset_id and not favorites %} hidden{% endif %}>清除筛选</a>
+    <a class="reset-filters" id="{% if selected_space == 'personal' %}resetPersonalFilters{% else %}resetTeamFilters{% endif %}" href="?space={{ selected_space }}{% if request.GET.sort %}&amp;sort={{ sort_mode }}{% endif %}"{% if not entries or not q and not group_id and not asset_id and not favorites and not smart %} hidden{% endif %}>清除筛选</a>
     {% include 'totp/_refresh.html' %}
     {% endif %}
 </div>
@@ -22,7 +22,7 @@
         <tr class="no-data">
             <td colspan="3" class="text-center text-muted py-5">
                 <div class="token-empty">
-                    {% if q or group_id or asset_id or favorites %}
+                    {% if q or group_id or asset_id or favorites or smart %}
                         <i class="bi bi-search" aria-hidden="true"></i>
                         <strong>没有匹配的密钥</strong>
                         <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space={{ selected_space|urlencode }}{% if request.GET.sort %}&amp;sort={{ sort_mode }}{% endif %}">清除筛选</a>

@@ -511,7 +511,8 @@
       value.dataset.submitValue = '1';
       form.append(value);
     }
-    const controls = form.querySelectorAll('button[type="submit"], button:not([type]), input[type="submit"]');
+    // 弹窗页脚也可通过 form 属性关联提交按钮，需和表单内的按钮一起防止重复提交。
+    const controls = Array.from(form.elements).filter(isFormSubmitElement);
     controls.forEach((control) => {
       if (!(control instanceof HTMLElement)) {
         return;
@@ -534,8 +535,8 @@
     document.querySelectorAll('form[data-app-submitting="1"]').forEach((form) => {
       delete form.dataset.appSubmitting;
       form.querySelectorAll('[data-submit-value]').forEach(input => input.remove());
-      form.querySelectorAll('[data-app-submit-managed="1"], [data-appSubmitManaged="1"]').forEach((control) => {
-        if (!(control instanceof HTMLElement)) {
+      Array.from(form.elements).forEach((control) => {
+        if (!(control instanceof HTMLElement) || control.dataset.appSubmitManaged !== '1') {
           return;
         }
         if (control.tagName === 'BUTTON' && control.dataset.appOriginalHtml != null) {
@@ -569,7 +570,7 @@
         event.preventDefault();
         return;
       }
-      if (typeof form.checkValidity === 'function' && !form.noValidate && !form.checkValidity()) {
+      if (!event.submitter?.formNoValidate && !form.noValidate && !form.checkValidity()) {
         if (window.appFocusFirstInvalid) {
           window.appFocusFirstInvalid(form, { toastMessage: '请检查必填项后再继续。' });
         }

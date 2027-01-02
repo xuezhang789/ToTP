@@ -766,3 +766,19 @@ class BackupReceipt(models.Model):
     class Meta:
         ordering = ["-pk"]
         indexes = [models.Index(fields=["user", "-id"])]
+
+
+class SavedView(models.Model):
+    """仅持久化筛选条件，打开视图时重新计算当前可见的账号。"""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="saved_code_views")
+    name = models.CharField(max_length=32)
+    filters = models.JSONField(default=dict)
+    is_default = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-is_default", "name"]
+        constraints = [
+            models.UniqueConstraint(fields=["user", "name"], name="unique_saved_view_name"),
+            models.UniqueConstraint(fields=["user"], condition=Q(is_default=True), name="unique_default_view"),
+        ]

@@ -1,10 +1,11 @@
 from django.urls import path
 
-from . import api, backup_center, preferences, views
+from . import api, backup_center, preferences, saved_views, views
 
 app_name = "totp"
 urlpatterns = [
     path("backups/", backup_center.center, name="backup_center"),
+    path("views/", saved_views.manage, name="saved_views"),
     path("prefs/sort/", preferences.sort_preference, name="sort_preference"),
     path("prefs/<int:pk>/", preferences.preference, name="preference"),
     path("codes/", views.list_view, name="list"),

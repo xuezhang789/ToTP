@@ -9,6 +9,7 @@ from .details import DETAIL_FIELDS
 from .entry_reads import asset_rows, group_choices, team_entries
 from .models import EntryPreference, Group, OneTimeLink, Team, TOTPEntry
 from .preferences import SORTS
+from .saved_views import apply_smart_filters
 
 
 class _AssetOption(NamedTuple):
@@ -105,7 +106,7 @@ def personal_page(entries, ordered, number, *, user, favorites, candidate_order,
 
 def entries_queryset_for_list(
     *, user, space: str, selected_team: Team | None, can_manage: bool, q: str, group_id: str, asset_id: str = "",
-    ids=None,
+    ids=None, smart=None,
 ):
     groups = []
     # 无管理面板时仍可按标签检索，但列表无需读取标签、网址与备注。
@@ -152,5 +153,7 @@ def entries_queryset_for_list(
                 match |= Q(team__name__icontains=q) | Q(team__isnull=True, pk__in=shared.values("totpentry_id"))
         entry_qs = entry_qs.filter(match)
 
+    if smart:
+        entry_qs = apply_smart_filters(entry_qs, smart, user, space == "personal")
     entry_qs = entry_qs.order_by("-created_at", "-pk")
     return entry_qs, groups

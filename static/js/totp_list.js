@@ -92,7 +92,7 @@
   function updateSearchControls() {
     if (currentCodeLink) currentCodeLink.href = location.pathname + location.search;
     resetFilters.hidden = !tbody.querySelector('tr[data-id]')
-      || !(qInput.defaultValue || form.elements.favorites || categorySelect?.value);
+      || !(qInput.defaultValue || form.elements.favorites || form.querySelector("[data-smart]") || categorySelect?.value);
     const favoriteParams = filterParams();
     if (form.elements.favorites) favoriteParams.delete('favorites');
     else favoriteParams.set('favorites', '1');
@@ -133,6 +133,21 @@
   }
 
   const space = document.getElementById('space');
+  const viewFilter = document.getElementById('viewFilter');
+  const viewsModal = document.getElementById('viewsModal');
+  const viewsPath = viewFilter.getAttribute('action');
+  viewsModal.addEventListener('show.bs.modal', () => {
+    viewFilter.elements.q.value = qInput.value.trim();
+    if (categorySelect) viewFilter.elements[categorySelect.name].value = categorySelect.value;
+    const scope = [space.selectedOptions?.[0]?.textContent.trim() || (space.value === 'teams' ? '全部团队' : '个人空间')];
+    if (categorySelect?.value) scope.push(categorySelect.selectedOptions[0].textContent);
+    if (form.elements.favorites) scope.push('只看收藏');
+    scope.push(sortForm.querySelector('option:checked').textContent);
+    document.getElementById('viewScope').textContent = scope.join(' · ');
+    for (const action of viewsModal.querySelectorAll('form')) {
+      action.setAttribute('action', viewsPath + location.search);
+    }
+  });
   if (!location.search && space.value !== 'personal') {
     history.replaceState(history.state, '', location.pathname + '?space=' + encodeURIComponent(space.value) + location.hash);
   }
@@ -837,7 +852,7 @@
       })
       .then((data) => {
         // 名称参与搜索和排序，关闭弹窗后按原页码重新核对匹配结果。
-        if (qInput.defaultValue || sortForm.elements.sort.value === 'name') syncPending = true;
+        if (qInput.defaultValue || form.querySelector('[data-smart]') || sortForm.elements.sort.value === 'name') syncPending = true;
         delete renameTargetRow.dataset.rev;
         tbody.dataset.revision = '';
         const newName = data.name || value;

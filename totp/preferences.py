@@ -45,7 +45,7 @@ def with_preferences(entries, user, favorites):
 
 def back_to_list(request, *, keep_position=False):
     params = request.GET.copy()
-    allowed = {"space", "favorites", "q", "asset", "group"}
+    allowed = {"space", "favorites", "q", "asset", "group", "recent", "tag", "service", "mark"}
     if keep_position:
         allowed.update(("sort", "page"))
     for key in list(params):

@@ -1,0 +1,66 @@
+<div class="modal fade code-modal" id="viewsModal" tabindex="-1" aria-labelledby="viewsTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable modal-fullscreen-sm-down">
+        <div class="modal-content app-modal-shell">
+            <div class="modal-header app-modal-header">
+                <h2 class="modal-title app-modal-title" id="viewsTitle"><i class="bi bi-funnel" aria-hidden="true"></i>智能视图</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+            </div>
+            <div class="modal-body app-modal-body">
+                {% if saved_views %}
+                <section class="saved-views" aria-label="已存视图">
+                    {% for item in saved_views %}
+                    <form method="post" class="saved-view" action="{% url 'totp:saved_views' %}">
+                        {% csrf_token %}
+                        <input type="hidden" name="id" value="{{ item.pk }}">
+                        <a href="{% url 'totp:saved_views' %}?id={{ item.pk }}" class="text-break">{{ item.name }}</a>
+                        <button class="btn btn-sm btn-link" type="submit" name="action" value="{% if item.is_default %}unset{% else %}default{% endif %}"
+                                aria-label="{% if item.is_default %}取消默认视图{% else %}设为默认视图{% endif %} · {{ item.name }}">
+                            {% if item.is_default %}取消默认{% else %}设为默认{% endif %}
+                        </button>
+                        <button class="btn btn-sm btn-link text-danger" type="submit" name="action" value="delete"
+                                aria-label="删除视图 · {{ item.name }}" title="删除视图"><i class="bi bi-trash3" aria-hidden="true"></i></button>
+                    </form>
+                    {% endfor %}
+                    <p class="form-text mb-0">默认视图会在登录后打开首页或启动 PWA 时使用。删除视图不会删除账号。</p>
+                </section>
+                {% endif %}
+                <form id="viewFilter" class="code-fields" method="post" action="{% url 'totp:saved_views' %}" autocomplete="off">
+                    {% csrf_token %}
+                    <input type="hidden" name="space" value="{{ selected_space }}">
+                    <input type="hidden" name="sort" value="{{ sort_mode }}">
+                    <input type="hidden" name="group" value="{{ group_id }}">
+                    <input type="hidden" name="asset" value="{{ asset_id }}">
+                    {% if favorites %}<input type="hidden" name="favorites" value="1">{% endif %}
+                    <p class="settings-note m-0 text-break" id="viewScope"></p>
+                    <label>关键词<input type="search" class="form-control mt-1" name="q" maxlength="80" placeholder="沿用当前搜索词"></label>
+                    <div class="row g-2">
+                        <label class="col-sm-6">标签包含<input class="form-control mt-1" name="tag" maxlength="64" value="{{ smart.tag }}" placeholder="例如 工作"></label>
+                        <label class="col-sm-6">服务名称<input class="form-control mt-1" name="service" maxlength="128" value="{{ smart.service }}" placeholder="Google、Gmail"></label>
+                        <label class="col-sm-6">添加时间
+                            <select class="form-select mt-1" name="recent">
+                                <option value="">全部时间</option>
+                                <option value="7"{% if smart.recent == '7' %} selected{% endif %}>最近 7 天</option>
+                                <option value="30"{% if smart.recent == '30' %} selected{% endif %}>最近 30 天</option>
+                                <option value="90"{% if smart.recent == '90' %} selected{% endif %}>最近 90 天</option>
+                            </select>
+                        </label>
+                        <label class="col-sm-6">个人标记
+                            <select class="form-select mt-1" name="mark">
+                                <option value="">不限</option>
+                                <option value="pinned"{% if smart.mark == 'pinned' %} selected{% endif %}>已置顶</option>
+                                <option value="either"{% if smart.mark == 'either' %} selected{% endif %}>收藏或置顶</option>
+                            </select>
+                        </label>
+                    </div>
+                    <div class="form-text mt-0">条件同时满足时显示。多个服务名称用顿号分隔，匹配其中一个即可。{% if selected_space != 'personal' %}按服务或标签过滤时不包含个人共享账号。{% endif %}</div>
+                    <label>视图名称<input id="viewName" class="form-control mt-1" name="name" maxlength="32" placeholder="保存时填写，例如 工作常用" required pattern=".*\S.*"></label>
+                    <label class="form-check"><input type="checkbox" class="form-check-input" name="default" value="1"> 保存为首页和 PWA 的默认视图</label>
+                </form>
+            </div>
+            <div class="modal-footer app-modal-footer">
+                <button type="submit" form="viewFilter" name="action" value="filter" formnovalidate class="btn btn-outline-secondary">仅筛选</button>
+                <button type="submit" form="viewFilter" name="action" value="save" class="btn btn-primary">保存并应用</button>
+            </div>
+        </div>
+    </div>
+</div>

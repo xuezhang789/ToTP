@@ -65,7 +65,7 @@
           space: config.defaultSpace || 'personal',
           modal: event.currentTarget === modalEl ? 'import' : 'export_encrypted',
         });
-        for (const key of ['q', 'group', 'asset', 'page', 'favorites', 'sort']) {
+        for (const key of ['q', 'group', 'asset', 'page', 'favorites', 'sort', 'tag', 'service', 'recent', 'mark']) {
           const value = new URLSearchParams(location.search).get(key);
           if (value) next.set(key, value);
         }

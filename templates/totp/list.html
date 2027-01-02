@@ -30,6 +30,7 @@
     </details>
     {% endif %}
     <form id="searchForm" autocomplete="off" class="token-search" method="get" role="search" aria-label="筛选与切换">
+        {% for key, value in smart.items %}<input type="hidden" name="{{ key }}" value="{{ value }}" data-smart>{% endfor %}
         {% if favorites %}<input type="hidden" name="favorites" value="1">{% endif %}
         {% if request.GET.sort %}<input type="hidden" name="sort" value="{{ sort_mode }}">{% endif %}
         {% include 'totp/_space_tabs.html' with space=selected_space personal_url='?space=personal' teams_url='?space='|add:team_space %}
@@ -136,6 +137,9 @@
             {% endfor %}
         </select>
         {% endif %}
+        <button type="button" id="openViews" data-bs-toggle="modal" data-bs-target="#viewsModal" aria-haspopup="dialog" aria-label="智能视图" title="保存、切换与管理筛选条件"{% if smart %} class="is-filtered"{% endif %}>
+            <i class="bi bi-funnel{% if smart %}-fill{% endif %}" aria-hidden="true"></i><span><span class="d-none d-lg-inline">智能</span>视图</span>
+        </button>
         <a id="favoritesFilter" {% if favorites %}aria-current="true" href="{% querystring favorites=None page=None %}"{% else %}href="{% querystring favorites='1' page=None %}"{% endif %}><i class="bi bi-star{% if favorites %}-fill{% endif %}" aria-hidden="true"></i> 只看收藏</a>
         <form id="sortForm" action="{% url 'totp:sort_preference' %}" method="post">
             {% csrf_token %}
@@ -145,9 +149,18 @@
                 <option value="custom"{% if sort_mode == 'custom' %} selected{% endif %}>自定义排序</option>
             </select>
         </form>
-        <button type="button" id="maskCodes" aria-pressed="{{ user.privacy.mask_codes|yesno:'true,false,false' }}"><i class="bi bi-eye-slash" aria-hidden="true"></i> 隐私模式</button>
-        <button type="button" id="lockNow" title="锁定并退出本设备"><i class="bi bi-lock" aria-hidden="true"></i> 锁定</button>
+        <button type="button" id="maskCodes" aria-pressed="{{ user.privacy.mask_codes|yesno:'true,false,false' }}" aria-label="隐私模式" title="隐私模式"><i class="bi bi-eye-slash" aria-hidden="true"></i><span>隐私模式</span></button>
+        <button type="button" id="lockNow" aria-label="锁定" title="锁定并退出本设备"><i class="bi bi-lock" aria-hidden="true"></i><span>锁定</span></button>
     </div>
+    {% if smart %}
+    <div class="smart-summary" aria-label="当前智能筛选">
+        {% if smart.service %}<span>服务 · {{ smart.service }}</span>{% endif %}
+        {% if smart.tag %}<span>标签包含「{{ smart.tag }}」</span>{% endif %}
+        {% if smart.recent %}<span>最近 {{ smart.recent }} 天</span>{% endif %}
+        {% if smart.mark %}<span>{% if smart.mark == 'pinned' %}已置顶{% else %}收藏或置顶{% endif %}</span>{% endif %}
+    </div>
+    {% endif %}
+    {% include 'totp/_saved_views.html' %}
     <dialog id="preferenceDialog" aria-labelledby="preferenceTitle preferenceAccount">
         <form method="post" class="auth-form-stack">
             {% csrf_token %}

@@ -131,6 +131,28 @@ class TokenParametersTests(TestCase):
 
 
 class TokenParametersBrowserTests(BrowserLiveServerTestCase):
+    def test_manual_parameter_draft_survives_uri_and_filtered_add_returns_to_list(self):
+        password = "StrongPass123!"
+        user = self.user_model.objects.create_user(username="params_draft", password=password)
+        page = self.page
+        self._login_via_form(page, user.username, password)
+        page.goto(self._absolute_url(reverse("totp:list") + "?tag=nothing"))
+        page.click('#searchForm button[data-bs-target="#addModal"]')
+        page.click("#addEntryForm .token-settings summary")
+        page.select_option("#addEntryForm [name=algorithm]", "SHA256")
+        page.fill("#addEntryForm [name=period]", "45")
+        page.fill("#secretInput", URI)
+        self.assertEqual(page.input_value("#addEntryForm [name=algorithm]"), "SHA512")
+        page.fill("#secretInput", SECRET)
+        self.assertEqual(page.input_value("#addEntryForm [name=algorithm]"), "SHA256")
+        self.assertEqual(page.input_value("#addEntryForm [name=period]"), "45")
+        page.fill("#addEntryName", "Expected")
+        with page.expect_navigation():
+            page.click("#addEntrySubmitBtn")
+        page.wait_for_selector(".copy-btn:enabled")
+        self.assertNotIn("tag=", page.url)
+        self.assertEqual(TOTPEntry.objects.get(user=user).period, 45)
+
     def test_auto_detection_manual_reset_edit_refresh_and_offline_code(self):
         password = "StrongPass123!"
         user = self.user_model.objects.create_user(username="param_user", password=password)
