@@ -412,6 +412,9 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         page = self.page
         page.focus(".copy-btn")
         page.keyboard.press("Tab")
+        # 靠近换码时刻时，“下一组”也是可操作的按钮，顺序位于复制和管理之间。
+        if page.is_visible(".wait-code:focus"):
+            page.keyboard.press("Tab")
         self.assertTrue(page.is_visible(".token-toggle:focus"))
         page.keyboard.press("Enter")
         self.assertEqual(page.get_attribute(".token-toggle", "aria-expanded"), "true")
