@@ -8,11 +8,12 @@ from accounts import urls as account_urls
 from totp import urls as totp_urls
 from totp import views as totp_views
 
-from . import seo
+from . import pwa, seo
 
 # 全站路由入口。首页由 dashboard 根据登录状态展示欢迎页或个人工作台。
 # 业务模块的具体路径分别在 totp/urls.py 和 accounts/urls.py 中维护。
 urlpatterns = [
+    path(pwa.WORKER_PATH.lstrip("/"), pwa.worker, name="pwa_worker"),
     path("robots.txt", seo.robots, name="robots"),
     path("sitemap.xml", seo.sitemap, name="sitemap"),
     path("favicon.svg", seo.favicon, name="favicon"),

@@ -6,6 +6,7 @@ from django.http import Http404
 from django.utils.cache import patch_cache_control
 from django.views.defaults import page_not_found
 
+from .pwa import WORKER_PATH
 from .seo import public_metadata
 
 
@@ -38,6 +39,10 @@ class CSPNonceMiddleware:
         request.public_page = public_metadata(request)
 
     def __call__(self, request):
+        # 浏览器会在没有页面交互时检查脚本更新。只对该公开资源按匿名请求处理，
+        # 在 SessionMiddleware 之前忽略本次请求的会话 Cookie，不改动浏览器已有会话。
+        if request.path_info == WORKER_PATH and request.method in {"GET", "HEAD"}:
+            request.COOKIES.pop(settings.SESSION_COOKIE_NAME, None)
         if getattr(settings, "CSP_ENABLED", False):
             request.csp_nonce = secrets.token_urlsafe(16)
         response = self.get_response(request)
@@ -74,6 +79,8 @@ class CSPNonceMiddleware:
             google_style = " https://accounts.google.com/gsi/style" if google_page else ""
             parts = [
                 "default-src 'self'",
+                "worker-src 'self'",
+                "manifest-src 'self'",
                 f"script-src 'self' 'nonce-{nonce}' https://cdn.jsdelivr.net{google_scripts}",
                 f"style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net{google_style}",
                 "img-src 'self' data: blob:",
