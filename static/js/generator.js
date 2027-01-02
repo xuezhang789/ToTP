@@ -114,7 +114,7 @@
     document.getElementById('localNote').hidden = server;
     document.getElementById('serverNote').hidden = !server;
     algorithm.disabled = scanBtn.hidden = server;
-    secretInput.placeholder = server ? '输入或粘贴密钥' : '粘贴密钥或设置链接';
+    secretInput.placeholder = server ? '输入或粘贴密钥' : '密钥或设置链接';
     if (server) algorithm.value = 'SHA1';
   }
   form.addEventListener('input', event => {

@@ -60,7 +60,7 @@ main.app-main:has(.quick-generator) {
 }
 .quick-generator .account-panel h2 { font-size: clamp(1.12rem, 1.55vw, 1.32rem); gap: .75rem; }
 .quick-generator h2 > i { width: 2.5rem; font-size: 1.25rem; border-radius: .75rem; }
-.quick-generator .account-panel .auth-form-stack { gap: var(--space); }
+.quick-generator .account-panel .auth-form-stack { gap: var(--space); container: quick-form / inline-size; }
 .quick-generator .auth-field-wrap { gap: .55rem; }
 .quick-generator .form-label { font-size: .98rem; }
 .quick-generator .form-label span { color: var(--app-muted-color); font-weight: 400; }
@@ -284,10 +284,16 @@ main.app-main:has(.quick-generator) {
   #quickStatus { font-size: .78rem; padding: .22rem .5rem; }
   #secret-note { font-size: .82rem; line-height: 1.5; }
 }
-@media (max-width: 400px) {
+/* 桌面双栏和手机单栏均按表单实宽分配下拉框。 */
+@container quick-form (max-width: 22rem) {
   .quick-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .quick-options > :first-child { grid-column: 1 / -1; }
   .quick-secret-label .form-label span { display: none; }
+}
+@container quick-form (max-width: 14rem) {
+  .quick-generator .access-input > i { display: none; }
+  .quick-generator .access-input .form-control { padding-inline-start: .65rem; }
+  .quick-modes label { gap: .22rem; font-size: .86rem; }
 }
 @media (max-height: 720px) {
   main.app-main:has(.quick-generator) { padding-block: 1rem; }
