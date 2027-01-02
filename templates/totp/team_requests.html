@@ -1,0 +1,107 @@
+{% extends 'totp/_team_page.html' %}
+{% block title %}临时授权{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='临时授权' active='access' %}
+<div class="settings-grid">
+    <section class="account-panel">
+        <div class="team-panel-heading">
+            <h2><i class="bi bi-clock-history" aria-hidden="true"></i>{% if membership.can_manage_entries %}团队申请{% else %}我的申请{% endif %}<span class="account-count">{{ page_obj.paginator.count }}</span></h2>
+            <nav class="settings-inline" aria-label="筛选临时授权">
+                <a class="btn {% if not section %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ request.path }}{% querystring show=None page=None %}">全部</a>
+                <a class="btn {% if section == 'pending' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ request.path }}{% querystring show='pending' page=None %}">待审批</a>
+                <a class="btn {% if section == 'granted' %}btn-primary{% else %}btn-outline-secondary{% endif %}" href="{{ request.path }}{% querystring show='granted' page=None %}">已授权</a>
+            </nav>
+        </div>
+        {% if selected_member %}
+        <div class="settings-inline text-break">
+            <a href="{% url 'totp:member_access' team.pk selected_member.pk %}">{{ selected_member.user.username }}</a>
+            <a class="btn btn-outline-secondary" href="{{ request.path }}{% querystring member=None page=None %}">查看全部成员</a>
+        </div>
+        {% endif %}
+        <p class="settings-note">以下时间均为 {{ zone }}。已授权包括待生效和生效中的申请。</p>
+        <ul class="settings-list">
+            {% for item in page_obj %}
+            <li class="settings-row access-record">
+                <div class="team-panel-heading">
+                    <strong>{{ item.asset_name }}</strong>
+                    <span class="account-state {% if item.pending %}is-warning{% elif item.available %}role-admin{% endif %}">{{ item.label }}</span>
+                </div>
+                <div class="settings-note">
+                    {{ item.member.user.username }} · {{ item.starts_at|date:"Y-m-d H:i:s" }} 至 {{ item.ends_at|date:"Y-m-d H:i:s" }}
+                </div>
+                <div>{{ item.reason }}</div>
+                {% if item.decided_at %}<small>{{ item.decided_by.username|default:"系统" }} 于 {{ item.decided_at|date:"Y-m-d H:i:s" }} 处理</small>{% endif %}
+                {% if item.pending or item.granted %}
+                <form method="post" class="settings-actions">
+                    {% csrf_token %}
+                    <input type="hidden" name="request_id" value="{{ item.pk }}">
+                    {% if item.pending and item.member_id == membership.pk %}
+                        <button class="btn btn-outline-secondary" name="action" value="withdraw" data-confirm="撤回「{{ item.asset_name }}」的申请？" data-confirm-ok="撤回">撤回申请</button>
+                    {% elif item.pending and membership.can_manage_entries %}
+                        {% if item.candidate %}
+                        <input type="hidden" name="asset_revision" value="{{ item.revision }}">
+                        <a class="btn btn-outline-secondary" href="{% url 'totp:team_asset_detail' team.id item.candidate.pk %}">核对资产</a>
+                        <button class="btn btn-primary" name="action" value="approve" data-confirm-title="批准临时授权" data-confirm-variant="primary" data-confirm="允许 {{ item.member.user.username }} 使用「{{ item.asset_name }}」的验证码？" data-confirm-hint="仅在 {{ item.starts_at|date:'m-d H:i:s' }} 至 {{ item.ends_at|date:'m-d H:i:s' }} 期间有效，包含该资产下的全部账号。" data-confirm-ok="批准">批准</button>
+                        {% else %}
+                        <span class="settings-note">请核对成员角色和资产名称，仅普通成员可申请「指定成员可用」的资产。</span>
+                        {% endif %}
+                        <button class="btn btn-outline-danger" name="action" value="decline" data-confirm="拒绝这项临时授权申请？" data-confirm-ok="拒绝">拒绝</button>
+                    {% elif item.granted and membership.can_manage_entries %}
+                        <button class="btn btn-outline-danger" name="action" value="revoke" data-confirm="提前结束「{{ item.asset_name }}」的临时授权？" data-confirm-hint="不改变该成员的其他授权。" data-confirm-ok="撤销">撤销授权</button>
+                    {% elif item.available %}
+                        <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;asset={{ item.asset_id }}">查看验证码</a>
+                    {% endif %}
+                </form>
+                {% endif %}
+            </li>
+            {% empty %}<li class="settings-empty">暂无符合条件的申请</li>{% endfor %}
+        </ul>
+        {% include 'totp/_pagination.html' with pagination_label='授权记录分页' %}
+        <a href="{% url 'totp:team_home' team.id %}">返回成员列表</a>
+    </section>
+    {% if membership.can_manage_entries %}
+    <section class="account-panel">
+        <h2><i class="bi bi-shield-check" aria-hidden="true"></i>审批说明</h2>
+        <p class="settings-note">批准前请核对成员、资产和时间。临时授权只允许使用该资产下的验证码，不授予编辑、分享或导出权限。</p>
+        <p class="settings-note">授权到期自动失效，其他来源的权限不受影响。资产改为全员可用或仅管理员可用时，未到期的临时授权也会一并撤销。</p>
+        <a class="btn btn-outline-secondary" href="{% url 'totp:team_audit' team.id %}?action=asset_access">查看权限审计</a>
+    </section>
+    {% else %}
+    <form class="account-panel" method="post" action="{{ request.path }}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="request">
+        <h2><i class="bi bi-hourglass-split" aria-hidden="true"></i>申请临时使用</h2>
+        {% if form.errors %}<div class="alert alert-danger" role="alert">
+        {% for field in form %}{% for error in field.errors %}<div>{{ field.label }} · {{ error }}</div>{% endfor %}{% endfor %}
+        {% for error in form.non_field_errors %}<div>{{ error }}</div>{% endfor %}
+        </div>{% endif %}
+        <div>
+            <label for="requestedAsset" class="form-label">资产名称</label>
+            <input class="form-control" id="requestedAsset" name="asset_name" type="text" maxlength="80" value="{{ form.asset_name.value|default:'' }}" required placeholder="填写管理员提供的完整名称" autocomplete="off">
+            <p class="form-text">只可申请访问范围为「指定成员可用」的资产。</p>
+        </div>
+        <div>
+            <label for="startsAt" class="form-label">开始时间（可选）</label>
+            <input class="form-control" id="startsAt" name="starts_at" type="datetime-local" value="{{ form.starts_at.value|default:'' }}">
+            <p class="form-text">留空按提交时间起算。可提前 30 天申请，审批时间不顺延结束时间。</p>
+        </div>
+        <div>
+            <label for="duration" class="form-label">授权时长</label>
+            <select class="form-select" id="duration" name="duration" required>
+                {% for value,label in durations %}<option value="{{ value }}"{% if form.duration.value|stringformat:"s" == value|stringformat:"s" %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        <div>
+            <label for="endsAt" class="form-label">指定结束时间（可选）</label>
+            <input class="form-control" id="endsAt" name="ends_at" type="datetime-local" value="{{ form.ends_at.value|default:'' }}" aria-describedby="endsAtHelp">
+            <p class="form-text" id="endsAtHelp">填写后优先使用该时间，最长 24 小时。</p>
+        </div>
+        <div>
+            <label for="reason" class="form-label">申请原因</label>
+            <textarea class="form-control" id="reason" rows="3" name="reason" required maxlength="200" placeholder="简述任务，请勿填写密码或验证码">{{ form.reason.value|default:'' }}</textarea>
+        </div>
+        <button class="btn btn-primary" type="submit">提交申请</button>
+    </form>
+    {% endif %}
+</div>
+{% endblock %}

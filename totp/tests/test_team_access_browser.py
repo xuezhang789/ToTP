@@ -1,0 +1,120 @@
+from django.urls import reverse
+
+from totp.models import Team
+from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+
+
+class TeamAccessBrowserTests(BrowserLiveServerTestCase):
+    def setUp(self):
+        super().setUp()
+        self.owner = self.user_model.objects.create_user("team_access_owner", password="StrongPass123!")
+        self.team = Team.objects.create(name="运营团队", owner=self.owner)
+        self.team.memberships.create(user=self.owner, role="owner")
+        reader = self.user_model.objects.create_user("team_reader", password="StrongPass123!")
+        self.member = self.team.memberships.create(user=reader)
+        self.asset = self.team.assets.create(name="值班账号", access="selected")
+        self.asset.owners.add(reader)
+        self.home = reverse("totp:team_home", args=[self.team.pk])
+        self._login_via_form(self.page, self.owner.username, "StrongPass123!")
+        self.page.goto(self.home)
+
+    def check_layout(self, page):
+        page.wait_for_load_state("load")
+        page.evaluate("document.fonts.ready")
+        self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+
+    def confirm(self, page):
+        page.locator("#appConfirmModal.show").wait_for()
+        with page.expect_navigation(wait_until="domcontentloaded"):
+            page.locator("#appConfirmOkBtn").click()
+
+    def test_group_preview_and_member_handoff(self):
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 680})
+        page.emulate_media(color_scheme="dark")
+        page.get_by_role("link", name="成员组", exact=True).click()
+        page.locator("#groupName").wait_for()
+        self.check_layout(page)
+        page.fill("#groupName", "运维")
+        page.check(f'input[name="members"][value="{self.member.pk}"]')
+        page.check(f'input[name="editable_assets"][value="{self.asset.pk}"]')
+        page.get_by_role("button", name="预览变更").click()
+        page.get_by_role("button", name="确认保存").wait_for()
+        self.check_layout(page)
+        page.get_by_role("button", name="确认保存").click()
+        page.get_by_role("link", name="编辑 运维").wait_for()
+        page.goto(self.home)
+        page.get_by_role("link", name=self.member.user.username, exact=True).click()
+        page.locator("#successor").wait_for()
+        self.assertIn("成员组 · 运维", page.inner_text("main"))
+        self.check_layout(page)
+        page.select_option("#successor", value=str(self.team.memberships.get(user=self.owner).pk))
+        page.get_by_role("button", name="移除成员").click()
+        self.confirm(page)
+        self.assertFalse(self.team.memberships.filter(pk=self.member.pk).exists())
+        self.assertCountEqual(self.asset.owners.all(), [self.owner])
+
+    def test_large_group_filter_preserves_selections_and_discards_old_preview(self):
+        for i in range(10):
+            self.team.memberships.create(user=self.user_model.objects.create_user(f"ops_{i}"))
+            self.team.assets.create(name=f"Mail {i}", access="selected")
+        page = self.page
+        page.set_viewport_size({"width": 320, "height": 700})
+        page.goto(reverse("totp:team_groups", args=[self.team.pk]))
+        page.fill("#groupName", "轮值")
+        page.get_by_role("searchbox", name="搜索成员").fill("TEAM_READER")
+        page.check(f'input[name="members"][value="{self.member.pk}"]')
+        page.get_by_role("searchbox", name="搜索成员").fill("ops_2")
+        self.assertEqual(page.locator('input[name="members"]:visible').count(), 1)
+        self.assertIn("另有 1 项已选内容未显示", page.inner_text("#groupEditor"))
+        page.get_by_role("searchbox", name="搜索资产").fill("值班")
+        page.check('input[name="usable_assets"]:visible')
+        page.check('input[name="editable_assets"]:visible')
+        self.assertFalse(page.is_checked('input[name="usable_assets"]:visible'))
+        self.check_layout(page)
+        page.get_by_role("button", name="预览变更").click()
+        page.wait_for_selector("#groupPreview")
+        self.assertIn("team_reader", page.inner_text("#groupPreview"))
+        self.assertIn("新增使用及编辑", page.inner_text("#groupPreview"))
+        page.get_by_role("searchbox", name="搜索资产").fill("Mail")
+        self.assertTrue(page.is_visible("#groupPreview"))
+        page.fill("#groupName", "轮值二组")
+        self.assertFalse(page.is_visible("#groupPreview"))
+        page.get_by_role("button", name="预览变更").click()
+        page.get_by_role("button", name="确认保存").click()
+        page.get_by_role("link", name="编辑 轮值二组").click()
+        page.wait_for_selector('button[value="preview_delete"]')
+        page.get_by_role("button", name="删除成员组").click()
+        page.wait_for_selector("#groupPreview")
+        self.assertIn("涉及资产 · 值班账号", page.inner_text("#groupPreview"))
+        page.get_by_role("button", name="确认删除成员组").click()
+        page.get_by_text("创建成员组后，即可为多名成员统一分配资产。").wait_for()
+        self.assertFalse(self.team.member_groups.exists())
+
+    def test_mobile_member_and_desktop_manager_approve_revoke(self):
+        phone = self._new_context(viewport={"width": 320, "height": 680})
+        self.addCleanup(phone.close)
+        reader = phone.new_page()
+        reader.set_default_timeout(10000)
+        self._login_via_form(reader, self.member.user.username, "StrongPass123!")
+        reader.goto(self.home)
+        reader.get_by_role("link", name="申请临时授权").click()
+        reader.locator("#requestedAsset").wait_for()
+        self.check_layout(reader)
+        reader.fill("#requestedAsset", self.asset.name)
+        reader.fill("#reason", "轮值维护")
+        reader.get_by_role("button", name="提交申请").click()
+        reader.locator('button[value="withdraw"]').wait_for()
+        owner = self.page
+        owner.reload()
+        owner.get_by_role("link", name="临时授权").click()
+        owner.locator('button[value="approve"]').click()
+        self.confirm(owner)
+        reader.reload()
+        reader.get_by_role("link", name="查看验证码").wait_for()
+        self.check_layout(reader)
+        owner.locator('button[value="revoke"]').click()
+        self.confirm(owner)
+        reader.reload()
+        self.assertIn("已撤销", reader.inner_text("main"))
+        self.assertFalse(reader.get_by_role("link", name="查看验证码").is_visible())

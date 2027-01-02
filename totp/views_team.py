@@ -21,6 +21,7 @@ from project.utils import csv_text
 from .models import (
     OneTimeLink,
     Team,
+    TeamAccessRequest,
     TeamAudit,
     TeamInvitation,
     TeamMembership,
@@ -124,8 +125,11 @@ def team_home(request, team_id: int):
     pending = TeamInvitation.pending(team=team).select_related("invitee").only(
         "role", "created_at", "invitee__username",
     ) if membership.can_manage_entries else []
+    pending_access = TeamAccessRequest.objects.filter(
+        member__team=team, state=TeamAccessRequest.State.PENDING, ends_at__gt=timezone.now(),
+    ).count() if membership.can_manage_entries else 0
     revision = _page_revision(
-        membership.pk, membership.role, team.name, team.updated_at, paginator.count, page.number,
+        membership.pk, membership.role, team.name, team.updated_at, paginator.count, page.number, pending_access,
         [(m.pk, m.role, m.user.username, m.user.email if membership.can_manage_entries else "") for m in page],
         [(i.pk, i.role, i.invitee.username) for i in pending],
     )
@@ -140,7 +144,7 @@ def team_home(request, team_id: int):
         "q": q,
         "page_obj": page,
         "page_range": paginator.get_elided_page_range(page.number, on_each_side=1, on_ends=1),
-        "pending_invites": pending,
+        "pending_invites": pending, "pending_access": pending_access,
     })
 
 
@@ -375,7 +379,7 @@ def _end_delegated_access(member, *, departing=False):
 @require_POST
 @transaction.atomic
 def team_update_member_role(request, team_id: int, member_id: int):
-    membership = _get_team_membership(request.user, team_id, require_manage=True)
+    membership = _get_team_membership(request.user, team_id, require_manage=True, for_update=True)
     if membership.role != TeamMembership.Role.OWNER:
         messages.error(request, "只有团队拥有者可以调整角色")
         return redirect("totp:team_home", team_id)
@@ -401,6 +405,10 @@ def team_update_member_role(request, team_id: int, member_id: int):
 
     old_role = target.role
     changes = _end_delegated_access(target) if new_role == TeamMembership.Role.MEMBER else {}
+    # 角色变更结束之前身份下的限时申请，保留明确授予的长期个人和成员组权限。
+    cancelled = TeamAccessRequest.cancel_open(target.access_requests, request.user)
+    if cancelled:
+        changes["revoked_requests"] = cancelled
     target.role = new_role
     target.save(update_fields=["role"])
     log_team_audit(
@@ -974,12 +982,16 @@ def team_ownership(request, team_id):
             return redirect(back)
         owner.role = TeamMembership.Role.ADMIN
         owner.save(update_fields=["role"])
+        cancelled = TeamAccessRequest.cancel_open(target.access_requests, request.user)
         target.role = TeamMembership.Role.OWNER
         target.save(update_fields=["role"])
         team.invitations.filter(status=TeamInvitation.Status.PENDING, role=TeamMembership.Role.ADMIN).update(
             status=TeamInvitation.Status.CANCELLED, responded_at=timezone.now(),
         )
-        log_team_audit(team, request.user, TeamAudit.Action.TRANSFERRED, target_user=target.user)
+        log_team_audit(
+            team, request.user, TeamAudit.Action.TRANSFERRED, target_user=target.user,
+            metadata={"revoked_requests": cancelled} if cancelled else {},
+        )
         messages.success(request, f"已将团队转让给 {target.user.username}，你现在是管理员。")
         return redirect(back)
 

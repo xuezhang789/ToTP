@@ -45,6 +45,7 @@
             <h2 id="teamControls"><i class="bi bi-sliders" aria-hidden="true"></i>团队操作</h2>
             <div class="settings-actions">
                 <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;modal=add"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加账号</a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_requests' team.id %}"><i class="bi bi-clock-history" aria-hidden="true"></i>临时授权{% if pending_access %}<span class="account-count">{{ pending_access }} 待审批</span>{% endif %}</a>
                 <a class="btn btn-outline-secondary" href="{% url 'totp:team_groups' team.id %}"><i class="bi bi-people" aria-hidden="true"></i>成员组</a>
                 <button class="btn btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check" aria-hidden="true"></i>分享与安全</button>
             </div>
@@ -52,6 +53,7 @@
             <h2 id="teamControls"><i class="bi bi-person-badge" aria-hidden="true"></i>我的权限</h2>
             <p class="settings-note">你于 {{ membership.joined_at|date:"Y-m-d" }} 加入团队，可使用已授权的验证码。在资产目录中可以查看你有权访问的资产。</p>
             <a class="btn btn-outline-primary" href="{% url 'totp:team_assets' team.id %}">查看团队资产</a>
+            <a class="btn btn-outline-secondary" href="{% url 'totp:team_requests' team.id %}">申请临时授权</a>
             {% endif %}
             <div class="settings-divider">
                 {% if membership.role == 'owner' %}

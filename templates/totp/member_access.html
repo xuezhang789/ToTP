@@ -37,6 +37,7 @@
         <section class="account-panel">
             <h2><i class="bi bi-person-dash" aria-hidden="true"></i>离队影响</h2>
             <p class="settings-note">移除时将撤销 {{ own_shares }} 个个人共享、{{ links.revoked }} 条发出或指定本人账号接收的有效链接，以及 {{ pending }} 个待确认邀请。团队账号将保留。</p>
+            {% if access_requests %}<p class="settings-note"><a href="{% url 'totp:team_requests' team.id %}?member={{ target.pk }}">{{ access_requests }} 项待处理申请及未到期临时授权</a>将一并失效。</p>{% endif %}
             {% if links.emails %}
             <p class="alert alert-warning">还有 {{ links.emails }} 条团队邮箱链接不会随离队失效，请<a class="alert-link" href="{% url 'totp:one_time_team_audit' team.id %}">核对接收人</a>。</p>
             {% endif %}

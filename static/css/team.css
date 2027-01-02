@@ -289,3 +289,5 @@
 @media (max-width: 520px) {
   .access-asset strong { flex-basis: 100%; padding-top: .45rem; }
 }
+.settings-row.access-record { grid-template-columns: minmax(0, 1fr); }
+.access-record .settings-actions { margin-top: .35rem; }

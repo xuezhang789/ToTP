@@ -10,7 +10,7 @@ RETURN_PAGES = {
     "dashboard", "accounts:profile", "accounts:devices", "accounts:reauth",
     "accounts:passkeys", "accounts:recovery",
     "totp:list", "totp:teams", "totp:team_home", "totp:team_audit", "totp:team_audit_export",
-    "totp:member_access", "totp:team_groups",
+    "totp:member_access", "totp:team_groups", "totp:team_requests",
     "totp:team_assets", "totp:team_asset_create", "totp:team_asset_detail",
     "totp:team_asset_edit", "totp:team_asset_entry_edit",
     "totp:one_time_audit", "totp:one_time_team_audit", "totp:one_time_audit_export",

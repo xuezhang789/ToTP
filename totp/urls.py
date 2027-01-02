@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import api, backup_center, bulk, preferences, saved_views, views
+from .access_requests import team_requests
 from .group_access import team_groups
 from .member_access import member_access
 
@@ -53,6 +54,7 @@ urlpatterns = [
         name="team_revoke_all_share_links",
     ),
     # 成员与邀请。
+    path("members/<int:team_id>-requests/", team_requests, name="team_requests"),
     path("members/<int:team_id>-groups/", team_groups, name="team_groups"),
     path("members/<int:team_id>-<int:member_id>/", member_access, name="member_access"),
     path("members/<int:team_id>-add/", views.team_add_member, name="team_add_member"),
