@@ -523,7 +523,7 @@
   });
 
   document.addEventListener('keydown', (event) => {
-    if (event.defaultPrevented || event.isComposing || prefDialog.open || document.querySelector('.modal.show, .dropdown-menu.show')) return;
+    if (event.defaultPrevented || event.isComposing || document.querySelector('dialog[open], .modal.show, .dropdown-menu.show')) return;
     const key = event.key;
     const target = event.target;
     const isTypingTarget = target instanceof HTMLElement

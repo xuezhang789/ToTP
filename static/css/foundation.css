@@ -10,7 +10,8 @@ html {
   --app-safe-right: env(safe-area-inset-right, 0px);
   --app-safe-bottom: env(safe-area-inset-bottom, 0px);
   --app-safe-left: env(safe-area-inset-left, 0px);
-  --app-layout-width: min(91%, 88rem);
+  --app-safe-inline: max(var(--app-safe-left), var(--app-safe-right));
+  --app-layout-width: min(91%, 88rem, 100% - 2 * var(--app-safe-inline));
   --app-nav-height: calc(72px + var(--app-safe-top));
   --app-font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   --app-code-font: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
@@ -568,7 +569,7 @@ main.app-main {
         --mobile-gap: 0.75rem;
         --mobile-pad: clamp(0.75rem, 4vw, 1rem);
         --mobile-action-gap: 0.5rem;
-        --mobile-gutter: max(var(--mobile-gap), var(--app-safe-left), var(--app-safe-right));
+        --mobile-gutter: max(var(--mobile-gap), var(--app-safe-inline));
     }
 
     /* Keep all three surfaces aligned across Bootstrap container breakpoints. */
@@ -615,9 +616,16 @@ main.app-main {
   .guest-actions { gap: .2rem; }
 }
 @media (min-width: 769px) and (max-width: 870px) {
+  .app-navbar-shell:has(.guest-nav) { container-type: inline-size; }
   .app-navbar-shell:has(.guest-nav) .app-navbar-brand { font-size: 1.23rem; }
   .app-navbar .guest-nav { gap: .45rem; }
   .guest-nav .nav-link { gap: .25rem; padding-inline: .3rem; }
+  /* 横屏扣除两侧安全区后，按导航实际可用宽度收紧间距。 */
+  @container (max-width: 43.5rem) {
+    .app-navbar .guest-nav { gap: .25rem; }
+    .guest-nav .nav-link { padding-inline: .16rem; font-size: .86rem; }
+    .app-navbar .guest-actions .btn { padding-inline: .36rem; min-width: 44px; }
+  }
 }
 @media (max-width: 768px) {
   .guest-toggle:not([hidden]) {
@@ -658,4 +666,145 @@ main.app-main {
 }
 @media (prefers-reduced-motion: reduce) {
   .app-navbar, .btn, .app-nav-progress { transition: none; }
+}
+
+/* 原生安装提示与手动添加说明。访客首页不依赖 Bootstrap。 */
+html:has(.install-dialog[open]) { overflow: hidden; }
+.install-dialog:not([open]) { display: none; }
+.install-dialog {
+  box-sizing: border-box;
+  margin: auto;
+  padding: 0;
+  width: min(27rem, 100% - 2rem - 2 * var(--app-safe-inline));
+  inset: var(--app-safe-top) 0 var(--app-safe-bottom);
+  max-height: calc(100vh - 2rem - var(--app-safe-top) - var(--app-safe-bottom));
+  max-height: calc(100dvh - 2rem - var(--app-safe-top) - var(--app-safe-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-xl);
+  color: var(--app-text-color);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-float);
+}
+.install-dialog::backdrop { background: rgb(5 18 40 / 55%); }
+.install-body {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  padding: clamp(1.1rem, 5vw, 1.65rem);
+  background: radial-gradient(ellipse 90% 9rem at 0 0, var(--app-tint), transparent);
+}
+.install-close {
+  position: absolute;
+  top: .48rem;
+  right: .48rem;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--app-muted-color);
+  border-radius: var(--app-radius-md);
+  cursor: pointer;
+}
+.install-close:hover { background: var(--app-surface-alt); color: var(--app-text-color); }
+.install-close:focus-visible { outline-width: 2px; outline-offset: -4px; }
+.install-heading { display: flex; gap: .85rem; align-items: center; padding-right: 1.55rem; }
+.install-icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 3.25rem;
+  height: 3.25rem;
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-lg);
+  background: var(--app-surface);
+  box-shadow: var(--app-shadow-soft);
+}
+.install-icon .brand-icon { width: 2rem; height: 2.2rem; }
+.install-dialog h2 { margin: 0; font-size: 1.2rem; line-height: 1.45; font-weight: 700; }
+.install-dialog h3 { margin: 0; font-size: .96rem; font-weight: 650; }
+.install-dialog p { margin: 0; font-size: .865rem; color: var(--app-muted-color); line-height: 1.65; }
+.install-heading p { margin-top: .2rem; }
+.install-dialog [role="status"].has-feedback { color: var(--app-primary-dark); }
+.install-dialog [data-guide] ol {
+  display: grid;
+  gap: .7rem;
+  margin-block: .85rem;
+  padding: 0;
+  font-size: .92rem;
+  list-style: none;
+  counter-reset: step;
+}
+.install-dialog li { position: relative; padding-left: 2rem; counter-increment: step; text-wrap: pretty; }
+.install-dialog li::before {
+  content: counter(step);
+  position: absolute;
+  left: 0;
+  width: 1.45rem;
+  border-radius: 50%;
+  background: var(--app-primary-soft);
+  color: var(--app-primary-dark);
+  font: 650 .815rem/1.45rem var(--app-font-family);
+  text-align: center;
+}
+.install-address {
+  display: flex;
+  align-items: center;
+  margin-top: .5rem;
+  border: 1px solid var(--app-border-strong);
+  border-radius: var(--app-radius-md);
+  background: var(--app-surface);
+}
+.install-address:focus-within { border-color: var(--app-primary); box-shadow: var(--app-shadow-focus); }
+.install-address input {
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  padding: 0 .75rem;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--app-text-color);
+  font: 1rem/1.4 var(--app-font-family);
+  text-overflow: ellipsis;
+}
+.install-address button {
+  display: flex;
+  align-items: center;
+  gap: .35rem;
+  padding: 0 .8rem;
+  min-height: 44px;
+  border: 0;
+  border-radius: inherit;
+  background: transparent;
+  color: var(--app-primary-dark);
+  font: 600 .9rem/1.4 var(--app-font-family);
+  cursor: pointer;
+}
+.install-address button:hover { background: var(--app-tint); }
+.install-dialog .install-note {
+  padding: .75rem .9rem;
+  background: var(--app-surface-alt);
+  border-radius: var(--app-radius-md);
+  font-size: .82rem;
+}
+.install-dialog .btn { cursor: pointer; font: 600 1rem/1.4 var(--app-font-family); }
+@media (max-height: 480px) {
+  .install-body { gap: .75rem; padding: 1rem; }
+  .install-dialog [data-guide] ol { margin-block: .5rem; gap: .35rem; }
+  .install-heading p { display: none; }
+}
+@media (max-width: 380px) {
+  .install-heading { align-items: start; gap: .65rem; padding-right: 1.8rem; }
+  .install-icon { width: 2.5rem; height: 2.5rem; }
+  .install-icon .brand-icon { width: 1.6rem; height: 1.75rem; }
+  .install-dialog h2 { font-size: 1.05rem; }
+  .install-address input { padding-inline: .5rem; }
+  .install-address button { padding-inline: .65rem; }
+  .install-address button svg { display: none; }
 }

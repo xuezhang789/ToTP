@@ -119,6 +119,12 @@ label.privacy-row, .privacy-row input[type=checkbox] { cursor: pointer; }
   text-decoration: none;
 }
 .profile-links:first-child .profile-link { padding-block: .75rem; }
+button.profile-link {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: start;
+}
 .profile-link + :is(.profile-link, .account-google) {
   border-top: 1px solid var(--app-border-color);
 }

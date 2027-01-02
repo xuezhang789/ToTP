@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% load static %}
+{% block install_dialog %}{% include 'pwa/install.html' only %}{% endblock %}
 {% block title %}{% if all_teams or selected_team %}团队验证码{% else %}个人验证码{% endif %}{% endblock %}
 
 {% block head %}
@@ -85,6 +86,7 @@
                 <li><hr class="dropdown-divider"></li>
                 {% endif %}
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#createTeamModal"><i class="bi bi-people" aria-hidden="true"></i>创建团队</button></li>
+                <li><button type="button" class="dropdown-item" data-install-app hidden aria-haspopup="dialog" aria-controls="installApp"><i class="bi bi-download" aria-hidden="true"></i>安装应用</button></li>
                 {% if selected_team %}
                 <li><hr class="dropdown-divider"></li>
                 <li><button type="button" class="dropdown-item" data-bs-toggle="modal" data-bs-target="#activityModal"><i class="bi bi-clock-history" aria-hidden="true"></i>最近操作</button></li>
@@ -95,7 +97,12 @@
             </ul>
         </div>
         {% else %}
-        <a class="btn btn-outline-secondary" href="{% url 'totp:teams' %}">我的团队</a>
+        <div class="team-view-actions">
+            <a class="btn btn-outline-secondary" href="{% url 'totp:teams' %}">我的团队</a>
+            <button type="button" class="btn btn-outline-secondary" data-install-app hidden aria-haspopup="dialog" aria-controls="installApp" aria-label="安装应用" title="安装应用">
+                <i class="bi bi-download" aria-hidden="true"></i>
+            </button>
+        </div>
         {% endif %}
     </form>
     {% if selected_team %}

@@ -1,6 +1,7 @@
 {% extends 'base.html' %}
 {% load static %}
 {% block title %}账号设置{% endblock %}
+{% block install_dialog %}{% include 'pwa/install.html' only %}{% endblock %}
 {% block head %}
 <link rel="stylesheet" href="{% static 'css/account-settings.css' %}">
 <link rel="stylesheet" href="{% static 'css/profile.css' %}">
@@ -140,6 +141,11 @@
                     <span>通行密钥与恢复码<small>管理免密登录和备用恢复码</small></span>
                     <i class="bi bi-chevron-right" aria-hidden="true"></i>
                 </a>
+                <button type="button" class="profile-link" data-install-app hidden aria-haspopup="dialog" aria-controls="installApp">
+                    <i class="bi bi-download" aria-hidden="true"></i>
+                    <span>安装应用<small>将 TOTP.PRO 添加到桌面或主屏幕</small></span>
+                    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                </button>
                 {% include 'accounts/_google_settings.html' %}
             </div>
         </section>

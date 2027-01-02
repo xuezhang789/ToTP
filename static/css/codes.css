@@ -13,6 +13,8 @@
 
 main.app-main:has(.entry-workspace) { padding-block: clamp(1rem, 1.6vw, 1.65rem) 2rem; }
 .token-search { gap: .75rem; margin-bottom: .9rem; }
+.team-view-actions { display: flex; gap: inherit; flex: none; }
+.team-view-actions button { width: 44px; padding-inline: 0; }
 .space-target legend { float: none; font-size: inherit; }
 .space-target .space-picker { container-type: inline-size; }
 .space-target label { cursor: pointer; }
@@ -486,8 +488,8 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
     .token-search .space-picker > a { font-size: min(.9rem, 10cqw); }
   }
   .token-search:not(:has(> .btn-primary)) .space-picker { grid-column: 1 / 3; }
-  .token-search > .btn, .token-search .dropdown { grid-row: 1; }
-  .token-search .dropdown, .token-search > a.btn { grid-column: 3; }
+  .token-search > .btn, .token-search .dropdown, .team-view-actions { grid-row: 1; }
+  .token-search .dropdown, .team-view-actions { grid-column: 3; }
   .token-search > .btn { grid-column: 2; }
   .token-search .input-group { grid-column: 1 / -1; grid-row: 2; }
   .token-search > select { grid-area: 2 / 1 / 3 / -1; width: var(--filter-width); padding-inline: .5rem 1.4rem; background-position: right .35rem center; }
@@ -576,6 +578,7 @@ tr:not(.is-open):has(.token-toggle) .entry-name {
   #refreshStatus { font-size: .75rem; }
 }
 @media (max-width: 399px) {
+  .team-view-actions .btn { padding-inline: .45rem; }
   .token-search > .btn-primary { width: 44px; }
   .token-search > .btn-primary span { display: none; }
   .token-search { column-gap: .35rem; }

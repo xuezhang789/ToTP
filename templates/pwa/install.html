@@ -1,0 +1,57 @@
+<dialog id="installApp" class="install-dialog" aria-labelledby="installTitle" aria-describedby="installDescription">
+    <div class="install-body">
+        <button type="button" class="install-close" data-install-close aria-label="关闭安装窗口" autofocus>
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+        </button>
+        <div class="install-heading">
+            <div class="install-icon">{% include '_brand.html' with variant='icon' only %}</div>
+            <div>
+                <h2 id="installTitle">安装 TOTP.PRO</h2>
+                <p id="installDescription">从桌面或主屏幕打开</p>
+            </div>
+        </div>
+        <div data-install-help hidden>
+            <div data-guide="ios">
+                <h3>添加到主屏幕</h3>
+                <ol>
+                    <li>用 Safari 打开 TOTP.PRO 首页。</li>
+                    <li>轻点“共享”，选择“添加到主屏幕”。</li>
+                    <li>如有“作为网页 App 打开”选项，请开启，然后轻点“添加”。</li>
+                </ol>
+            </div>
+            <div data-guide="android">
+                <h3>添加到主屏幕</h3>
+                <ol>
+                    <li>用 Chrome 打开首页，点按右上角菜单。</li>
+                    <li>选择“添加到主屏幕”，再选择“安装”。</li>
+                </ol>
+            </div>
+            <div data-guide="safari">
+                <h3>添加到程序坞</h3>
+                <ol>
+                    <li>用 Safari 打开首页，选择“文件”菜单。</li>
+                    <li>点击“添加到程序坞”，确认名称后点击“添加”。</li>
+                </ol>
+            </div>
+            <div data-guide="desktop">
+                <h3>通过浏览器安装</h3>
+                <ol>
+                    <li>用 Chrome 或 Edge 打开 TOTP.PRO 首页。</li>
+                    <li>点击地址栏或浏览器菜单中的安装选项。</li>
+                </ol>
+            </div>
+            <p role="status" aria-atomic="true">在应用内浏览？复制首页地址，在浏览器中打开。</p>
+            <div class="install-address">
+                <input type="text" readonly aria-label="首页地址" dir="ltr" data-home="{% url 'dashboard' %}">
+                <button type="button" data-copy-home aria-label="复制首页地址">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
+                        <rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2"/>
+                    </svg>
+                    复制
+                </button>
+            </div>
+        </div>
+        <p class="install-note">仅在可信设备上安装。应用需联网使用，不会离线保存密钥或验证码。</p>
+        <button type="button" class="btn btn-primary" data-install-confirm hidden>确认安装</button>
+    </div>
+</dialog>

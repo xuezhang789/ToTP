@@ -88,7 +88,13 @@
   line-height: 1.78;
   text-wrap: balance;
 }
-.welcome-actions { display: flex; gap: 1rem; margin-top: clamp(1.65rem, 2.48vw, 3rem); }
+.welcome-actions {
+  display: grid;
+  grid-template-columns: auto auto auto;
+  align-items: center;
+  gap: .55rem 1rem;
+  margin-top: clamp(1.65rem, 2.48vw, 3rem);
+}
 .welcome-actions .btn {
   font-size: clamp(1rem, 1.16vw, 1.18rem);
   min-height: 3.16em;
@@ -98,6 +104,26 @@
 }
 .welcome-actions .btn-primary { box-shadow: 0 9px 23px -7px rgb(20 75 204 / 40%); }
 .welcome-actions .btn-primary:hover { box-shadow: 0 7px 16px -6px rgb(20 75 204 / 54%); }
+.welcome-install {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  min-height: 44px;
+  gap: .45em;
+  padding: 0 .8em;
+  border: 0;
+  border-radius: .78em;
+  background: transparent;
+  color: var(--app-primary-dark);
+  font: 600 .95rem/1.45 var(--app-font-family);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.welcome-install:is(:hover, :focus-visible) { background: var(--app-tint); }
+@media (max-width: 1179px) {
+  .welcome-actions { grid-template-columns: auto auto; }
+  .welcome-install { grid-column: 1 / -1; justify-self: center; }
+}
 
 /* 让示例卡贴在计时环左下方，留出盾牌和下方入口的位置。 */
 .welcome-demo {
