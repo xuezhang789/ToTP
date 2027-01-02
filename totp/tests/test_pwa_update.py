@@ -11,6 +11,7 @@ from totp.utils import encrypt_str
 @override_settings(CSP_ENABLED=True, CSP_REPORT_ONLY=False)
 class AppUpdateTests(BrowserLiveServerTestCase):
     new_version = "0123456789abcdefabcd"
+    period_ms = 30 * 60 * 1000
 
     def setUp(self):
         super().setUp()
@@ -47,9 +48,12 @@ class AppUpdateTests(BrowserLiveServerTestCase):
             }
         }""", event)
 
-    def probe(self, event="visibilitychange"):
+    def probe(self, event="visibilitychange", *, after_ms=None):
         with self.page.expect_response(lambda response: self.is_probe(response.request)) as response:
-            self.resume(event)
+            if after_ms is None:
+                self.resume(event)
+            else:
+                self.page.clock.fast_forward(after_ms)
         self.page.wait_for_timeout(50)
         return response.value
 
@@ -84,8 +88,82 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         self.resume()
         self.resume("pageshow")
         self.resume("online")
-        page.clock.fast_forward(4000)
+        page.clock.fast_forward(2 * self.period_ms)
         self.assertFalse(self.probes)
+
+    def test_periodic_checks_repeat_and_share_the_resume_throttle(self):
+        page = self.page
+        self.installed()
+        self.open_home()
+        page.evaluate("window.initialDocument = true")
+        self.context.add_cookies([{"name": "test_cookie", "value": "present", "url": self.live_server_url}])
+        for count in (1, 2):
+            page.clock.fast_forward(self.period_ms - 10000)
+            self.assertEqual(len(self.probes), count - 1)
+            response = self.probe(after_ms=11000)
+            self.assertEqual(response.status, 200)
+            self.assertNotIn("cookie", response.request.all_headers())
+            self.assertNotIn("referer", response.request.all_headers())
+            self.resume("pageshow")
+            self.resume("online")
+            self.assertEqual(len(self.probes), count)
+        page.clock.fast_forward(4000)
+        self.assertTrue(page.evaluate("window.initialDocument"))
+
+    def test_periodic_checks_pause_until_visible_online_and_focused(self):
+        page = self.page
+        self.installed()
+        page.goto("/help/")
+        page.evaluate("Object.defineProperty(document, 'hidden', {configurable: true, value: true})")
+        self.resume()
+        page.clock.fast_forward(2 * self.period_ms)
+        self.assertFalse(self.probes)
+        page.evaluate("delete document.hidden")
+        self.probe()
+        transitions = (("offline", "online"), ("blur", "focus"), ("pagehide", "pageshow"))
+        for count, (pause, wake) in enumerate(transitions, 1):
+            with self.subTest(pause=pause):
+                self.resume(pause)
+                page.clock.fast_forward(2 * self.period_ms)
+                self.assertEqual(len(self.probes), count)
+                self.probe(wake)
+        self.probe(after_ms=self.period_ms + 1000)
+        self.assertEqual(len(self.probes), len(transitions) + 2)
+
+    def test_periodic_update_waits_for_search_to_clear_and_rechecks_before_reload(self):
+        page = self.page
+        self.installed()
+        page.goto("/help/")
+        search = page.locator("#helpSearch")
+        search.fill("批量导入")
+        search.blur()
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            self.probe(after_ms=self.period_ms)
+            page.clock.fast_forward(4000)
+            # 仍在使用搜索时不反复探测，也不丢失已失焦的输入。
+            page.clock.fast_forward(61000)
+            self.assertEqual(search.input_value(), "批量导入")
+            self.assertEqual(len(self.probes), 1)
+            search.fill("")
+            search.blur()
+            self.probe(after_ms=32000)
+            with page.expect_navigation(wait_until="load"):
+                page.clock.fast_forward(4000)
+            self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
+            self.assertEqual(len(self.probes), 2)
+
+    def test_periodic_checks_recover_from_an_invalid_version(self):
+        self.installed()
+        self.open_home()
+        page = self.page
+        page.evaluate("window.initialDocument = true")
+        with patch("project.pwa.version", new=lambda: "invalid"):
+            self.probe(after_ms=self.period_ms)
+            page.clock.fast_forward(4000)
+            self.assertTrue(page.evaluate("window.initialDocument"))
+        self.probe(after_ms=self.period_ms)
+        self.assertEqual(len(self.probes), 2)
+        self.assertTrue(page.evaluate("window.initialDocument"))
 
     def test_focus_online_and_bfcache_are_deduplicated_and_hidden_pages_wait(self):
         page = self.page
