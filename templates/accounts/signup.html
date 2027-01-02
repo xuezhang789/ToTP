@@ -5,10 +5,10 @@
 {% block endpoint %}{% url 'accounts:signup' %}{% endblock %}
 {% block fields %}
 <div class="auth-field-wrap">
-    <label class="form-label" for="signup-username">用户名</label>
+    <label class="form-label" for="signup-username">用户名<span>（团队成员可见）</span></label>
     <div class="access-input">
         <i class="bi bi-person" aria-hidden="true"></i>
-        <input id="signup-username" class="form-control" name="username" maxlength="150" placeholder="设置用户名，团队成员可见"
+        <input id="signup-username" class="form-control" name="username" maxlength="150" placeholder="设置用户名"
                value="{{ username_value|default:'' }}" autocomplete="username" autocapitalize="none" spellcheck="false" enterkeyhint="next" required>
     </div>
 </div>

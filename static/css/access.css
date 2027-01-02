@@ -18,6 +18,7 @@ main.app-main:has(.access-page) {
   --access-top: clamp(1.65rem, 4vh, 2.5rem);
   width: min(100%, 30.5rem);
   margin: auto;
+  container: access / inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
@@ -161,7 +162,13 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
 .auth-panel .access-input:focus-within > i { color: var(--app-primary); }
 .auth-panel .form-text { margin: 0; font-size: .85rem; line-height: 1.55; }
 .auth-panel .form-label span { font-size: .88rem; font-weight: 400; color: var(--app-muted-color); }
-.access-label-row { justify-content: space-between; gap: .45rem; flex-wrap: wrap; }
+.access-label-row {
+  justify-content: space-between;
+  gap: .45rem;
+  flex-wrap: wrap;
+  min-height: 44px;
+  margin-block: -.25rem;
+}
 .auth-panel :is(a:not(.btn), #password-generate-btn) {
   display: inline-flex;
   align-items: center;
@@ -172,7 +179,7 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   color: var(--app-primary);
   text-decoration: none;
 }
-.access-label-row :is(a, button) { margin-block: -.65rem; }
+.auth-panel .access-label-row a { margin: 0; }
 #password-generate-btn { border: 0; background: none; }
 .auth-panel :is(a:not(.btn), #password-generate-btn):hover { text-decoration: underline; text-underline-offset: .22em; }
 .auth-panel :is(a, button):focus-visible {
@@ -226,6 +233,7 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   background: var(--app-primary-soft);
 }
 .auth-panel .auth-social-shell { min-height: 40px; align-items: center; }
+.auth-panel .auth-social-shell [role="status"] { text-wrap: balance; }
 .auth-panel-foot {
   flex-wrap: wrap;
   justify-content: center;
@@ -344,6 +352,19 @@ body:has(.access-art) .guest-actions a.btn:only-of-type:not(.btn-primary) {
   .reset-progress :is(i, span) { width: 1.2rem; height: 1.2rem; }
   .access-methods { gap: .5rem; }
   .access-methods .btn { padding-inline: .25rem; }
+}
+/* 窄屏放大文字时用实际可用宽度排版，避免找回密码步骤逐字换行。 */
+@container access (max-width: 18rem) {
+  .auth-panel .access-input > i { display: none; }
+  .auth-panel .access-input .form-control { padding-inline-start: .65rem; }
+  .access-methods { grid-template-columns: minmax(0, 1fr); }
+  .reset-progress li, .reset-progress li + li {
+    flex: 1;
+    flex-direction: column;
+    text-wrap: balance;
+    text-align: center;
+  }
+  .reset-progress li + li::before { display: none; }
 }
 @media (forced-colors: active) {
   .access-header .brand-dial { display: none; }
