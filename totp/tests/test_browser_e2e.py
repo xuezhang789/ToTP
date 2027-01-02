@@ -1572,6 +1572,44 @@ class BrowserRegressionTests(BrowserLiveServerTestCase):
         ))
 
     @override_settings(GOOGLE_CLIENT_ID="test-web.apps.googleusercontent.com")
+    def test_google_button_keeps_both_edges_after_resizing(self):
+        page = self.page
+        # 官方按钮在 iframe 内两侧各预留 10px，外层用负边距将可见部分对齐表单。
+        page.route("https://accounts.google.com/gsi/client", lambda route: route.fulfill(
+            content_type="application/javascript",
+            body="""
+                window.google = {accounts: {id: {
+                    initialize() {}, prompt() {},
+                    renderButton(node, {width}) {
+                        const wrap = document.createElement('div');
+                        wrap.style.width = width + 'px';
+                        const frame = document.createElement('iframe');
+                        frame.style.cssText = 'display:block; height:44px; margin:-2px -10px';
+                        frame.style.width = (width + 20) + 'px';
+                        wrap.append(frame);
+                        node.append(wrap);
+                    }
+                }}};
+            """,
+        ))
+        for name in ("login", "signup"):
+            page.goto(reverse("accounts:" + name))
+            for width, theme in ((1440, "light"), (320, "dark"), (390, "light")):
+                with self.subTest(page=name, width=width, theme=theme):
+                    page.emulate_media(color_scheme=theme)
+                    page.set_viewport_size({"width": width, "height": 900})
+                    page.wait_for_function("""() => {
+                        const button = document.querySelector('#googleButton');
+                        return button.firstElementChild?.offsetWidth === button.clientWidth;
+                    }""")
+                    button = page.locator("#googleButton").bounding_box()
+                    iframe = page.locator("#googleButton iframe")
+                    frame = iframe.bounding_box()
+                    self.assertAlmostEqual(frame["x"] + 10, button["x"], delta=1)
+                    self.assertAlmostEqual(frame["width"] - 20, button["width"], delta=1)
+                    self.assertEqual(iframe.evaluate("el => getComputedStyle(el).colorScheme"), "light")
+
+    @override_settings(GOOGLE_CLIENT_ID="test-web.apps.googleusercontent.com")
     @patch("accounts.views.id_token.verify_oauth2_token")
     def test_google_team_batch_delete_requires_fresh_confirmation(self, verify_mock):
         self._mock_google_sdk(include_popup=True)
