@@ -144,9 +144,9 @@
     const retry = 30 * 1000;
     const idleTime = 10000;
     let current, timer, nextCheck = 0, paused = false;
-    let shown = transition || doc.readyState === 'complete';
+    let shown = transition || doc.readyState === 'complete', departed = false;
     let requestedVersion = version, lastActivity = -Infinity;
-    const visible = () => inApp() && !doc.hidden && !doc.fullscreenElement;
+    const visible = () => !departed && inApp() && !doc.hidden && !doc.fullscreenElement;
     const foreground = () => visible() && doc.hasFocus() && app.navigator.onLine;
     const ready = () => foreground() && !doc.body?.hidden;
     const available = () => !paused && ready();
@@ -168,8 +168,8 @@
     // 以顶层窗口的实时状态为准。可见性先恢复时只在本地等焦点，后台不发请求。
     function waitForWindow() {
       suspend();
-      // 即使隐藏后遗漏了恢复事件，也只在本地复核。页面冻结和离开时照常取消。
-      if (inApp() && !doc.fullscreenElement) timer = setTimeout(wake, 15000);
+      // 冻结期间浏览器会暂停计时器，解冻后可继续本地复核。离开的页面只等 pageshow。
+      if (!departed && inApp() && !doc.fullscreenElement) timer = setTimeout(wake, 15000);
     }
     function wake(event) {
       if (lifetime.signal.aborted) return;
@@ -228,7 +228,8 @@
           method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
         });
         latest = response.headers.get('X-PWA-Version');
-        if (signal.aborted || !available()) return;
+        if (signal.aborted) return;
+        if (!available()) return waitForWindow();
         if (response.status !== 200 || !isVersion(latest)) {
           report('failed', '', 'response');
           if (!timed && response.status >= 500) schedule(retry);
@@ -255,7 +256,8 @@
         while (!signal.aborted && !interrupted() && doc.querySelector(
           '.token-panel[aria-busy="true"], #manualRefreshBtn[aria-busy="true"]'
         )) await delay(250);
-        if (current !== attempt || !available()) return;
+        if (current !== attempt) return;
+        if (!available()) return waitForWindow();
         if (signal.aborted || interrupted() || !canRefresh()) {
           report('waiting', latest, 'busy');
           schedule(retry, true);
@@ -298,7 +300,7 @@
       listen(doc, name, markActive, true);
     }
     listen(doc, 'visibilitychange', wake);
-    listen(doc, 'freeze', suspend);
+    listen(doc, 'freeze', waitForWindow);
     listen(doc, 'resume', wake);
     // 初次显示时可能仍在核对空闲锁定，核对通过后补发被推迟的首次上报。
     listen(doc, 'sessionverified', () => {
@@ -306,8 +308,12 @@
       report();
       if (!timer) schedule();
     });
-    listen(app, 'pagehide', suspend);
+    listen(app, 'pagehide', () => {
+      departed = true;
+      suspend();
+    });
     listen(app, 'pageshow', event => {
+      departed = false;
       shown = true;
       if (event.persisted) wake();
       else if (paused) start();

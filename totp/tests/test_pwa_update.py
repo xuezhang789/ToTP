@@ -76,7 +76,7 @@ class AppUpdateTests(BrowserLiveServerTestCase):
                 window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
             } else if (event === 'controllerchange') {
                 navigator.serviceWorker.dispatchEvent(new Event(event));
-            } else if (['visibilitychange', 'resume', 'sessionverified'].includes(event)) {
+            } else if (['visibilitychange', 'freeze', 'resume', 'sessionverified'].includes(event)) {
                 document.dispatchEvent(new Event(event));
             } else {
                 window.dispatchEvent(new Event(event));
@@ -228,6 +228,42 @@ class AppUpdateTests(BrowserLiveServerTestCase):
                 self.probe(after_ms=16000)
                 self.page.clock.fast_forward(16000)
                 self.assertEqual(len(self.probes), count)
+
+    def test_frozen_window_recovers_without_resume_but_departed_page_stays_stopped(self):
+        self.open_desktop_app()
+        self.set_paused("visibilitychange", True)
+        self.resume()
+        self.resume("freeze")
+        self.page.clock.fast_forward(61000)
+        self.assertFalse(self.probes)
+        # 浏览器解冻后只恢复计时器，没有发出 resume、focus 或 visibilitychange。
+        self.set_paused("visibilitychange", False)
+        self.probe(after_ms=16000)
+        self.assertEqual(len(self.probes), 1)
+        self.resume("pagehide")
+        self.resume("freeze")
+        self.resume("focus")
+        self.page.clock.fast_forward(self.period_ms + 1000)
+        self.assertEqual(len(self.probes), 1)
+        self.probe("pageshow")
+
+    def test_focus_lost_during_probe_rearms_local_check_without_a_blur_event(self):
+        self.open_desktop_app()
+        page = self.page
+
+        def lose_focus(route):
+            if self.is_probe(route.request):
+                self.set_paused("blur", True)
+            route.continue_()
+
+        page.route("**/sw.js", lose_focus)
+        self.probe("focus")
+        page.unroute("**/sw.js")
+        page.clock.fast_forward(61000)
+        self.assertEqual(len(self.probes), 1)
+        self.set_paused("blur", False)
+        self.probe(after_ms=16000)
+        self.assertEqual(len(self.probes), 2)
 
     def test_missed_wake_checks_idle_lock_before_restarting_version_and_list(self):
         page = self.page
@@ -452,9 +488,12 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         page.goto("/")
         page.evaluate("window.initialDocument = true")
         with patch("project.pwa.version", new=lambda: self.new_version):
+            wake = "visibilitychange"
             for action in ("wheel", "keydown", "pointerdown", "submit", "pagehide", "offline"):
                 with self.subTest(action=action):
-                    self.probe()
+                    self.probe(wake)
+                    # 已离开的文档要先经 pageshow 从历史缓存恢复，才能进入下一轮。
+                    wake = "pageshow" if action == "pagehide" else "visibilitychange"
                     page.evaluate("""name => {
                         const target = ['offline', 'pagehide'].includes(name) ? window : document;
                         target.dispatchEvent(new Event(name));
