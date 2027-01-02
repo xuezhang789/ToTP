@@ -88,7 +88,7 @@ class LoginDevice(models.Model):
 
 
 class PWADevice(models.Model):
-    """已登录独立窗口的最近一次观测。复用登录设备，退出时随会话清理。"""
+    """按账号保留独立窗口的最近观测。登录设备只关联最近上报的会话。"""
 
     class Kind(models.TextChoices):
         PHONE = "phone", "手机"
@@ -117,7 +117,10 @@ class PWADevice(models.Model):
         BUSY = "busy", "等待操作结束"
         NAVIGATION = "navigation", "等待切换页面"
 
-    device = models.OneToOneField(LoginDevice, primary_key=True, on_delete=models.CASCADE, related_name="pwa")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="pwa_devices")
+    device = models.OneToOneField(LoginDevice, null=True, on_delete=models.SET_NULL, related_name="pwa")
+    # 只存按账号隔离的摘要。升级前的设备等原会话下次上报再绑定，不按机型猜测。
+    install_hash = models.CharField(max_length=64, null=True, editable=False)
     # 只保留分类结果。旧记录没有首次上报时间，不能用登录时间或本次升级时间代替。
     runtime_name = models.CharField(max_length=64, null=True, blank=True)
     device_kind = models.CharField(max_length=12, choices=Kind.choices, null=True, blank=True)
@@ -135,6 +138,9 @@ class PWADevice(models.Model):
     class Meta:
         verbose_name = "PWA 版本管理"
         default_permissions = ("view",)
+        constraints = [
+            models.UniqueConstraint(fields=["user", "install_hash"], name="pwa_user_install_unique"),
+        ]
 
 
 class PWAEvent(models.Model):
@@ -150,6 +156,12 @@ class PWAEvent(models.Model):
     class Meta:
         default_permissions = ()
         indexes = [models.Index(fields=["pwa", "-created_at", "-id"])]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["pwa", "target_version"], condition=models.Q(status="success"),
+                name="pwa_success_per_target",
+            ),
+        ]
 
 
 class LoginNotice(models.Model):

@@ -28,7 +28,7 @@ def _report(user, label, *, active_days=0, expired=False, **kwargs):
         expire_date=now + timedelta(days=-1 if expired else 1),
     )
     device = LoginDevice.objects.create(user=user, session=session, name=label, login_ip="192.0.2.50")
-    return PWADevice.objects.create(device=device, last_seen_at=now - timedelta(days=active_days), **kwargs)
+    return PWADevice.objects.create(user=user, device=device, last_seen_at=now - timedelta(days=active_days), **kwargs)
 
 
 class PWAAdminTests(AdminLoginBase):
@@ -96,13 +96,15 @@ class PWAAdminTests(AdminLoginBase):
         for status, reason in (("waiting", "busy"), ("reloading", ""), ("failed", "timeout")):
             second.events.create(version=PREVIOUS, target_version=self.current, status=status, reason=reason)
         self.assertIsNone(self.client.get(self.url).context["summary"]["success_rate"])
-        for item, status, reason, days in (
-            (first, "success", "", 0), (first, "success", "", 35), (expired, "success", "", 0),
-            (second, "failed", "stale", 0), (second, "failed", "network", 0), (second, "detected", "", 0),
+        first.events.create(
+            version="f" * 20, target_version=PREVIOUS, status="success", created_at=timezone.now() - timedelta(days=35),
+        )
+        for item, status, reason in (
+            (first, "success", ""), (expired, "success", ""),
+            (second, "failed", "stale"), (second, "failed", "network"), (second, "detected", ""),
         ):
             PWAEvent.objects.create(
                 pwa=item, version=PREVIOUS, target_version=self.current, status=status, reason=reason,
-                created_at=timezone.now() - timedelta(days=days),
             )
         results = self.client.get(self.url, {"tab": "events"})
         counts = results.context["summary"]

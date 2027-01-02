@@ -2,7 +2,6 @@
 
 from django.core.management.base import BaseCommand
 from django.db import transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from accounts.models import PWADevice, PWAEvent
@@ -20,13 +19,11 @@ def _delete_batches(rows, size):
 
 
 class Command(BaseCommand):
-    help = "清理过期会话及超过 90 天未上报的 PWA 统计，清理 30 天前的升级记录"
+    help = "清理超过 90 天未上报的 PWA 统计和 30 天前的升级记录，保留近期已退出设备的统计"
 
     def handle(self, *args, **options):
         now = timezone.now()
-        devices = PWADevice.objects.filter(
-            Q(last_seen_at__lt=now - DEVICE_TTL) | Q(device__session__expire_date__lte=now)
-        )
+        devices = PWADevice.objects.filter(last_seen_at__lt=now - DEVICE_TTL)
         expired = _delete_batches(devices, 50)
         events = _delete_batches(PWAEvent.objects.filter(created_at__lt=now - EVENT_TTL), 500)
         self.stdout.write(f"已清理 {expired} 条设备统计及其关联记录，另清理 {events} 条过期升级记录。")

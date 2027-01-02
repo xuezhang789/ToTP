@@ -16,7 +16,7 @@ from django.utils import timezone
 
 from accounts.devices import _activity
 from accounts.models import LoginDevice, PWADevice, PWAEvent
-from accounts.pwa_reports import EVENT_LIMIT, _bursts
+from accounts.pwa_reports import DEVICE_TTL, EVENT_LIMIT, INSTALL_AGE, INSTALL_COOKIE, _bursts
 from accounts.pwa_runtime import runtime_changes
 from project import pwa
 
@@ -128,7 +128,7 @@ class VersionReportTests(TestCase):
         response = self.report()
         self.assertEqual(response.status_code, 204)
         self.assertIn("no-store", response["Cache-Control"])
-        self.assertFalse(response.cookies)
+        self.assertEqual(set(response.cookies), {INSTALL_COOKIE})
         self.assertEqual(self.report(checked=True).status_code, 204)
         device.refresh_from_db()
         self.assertEqual(device.last_active_at, active)
@@ -152,7 +152,7 @@ class VersionReportTests(TestCase):
         self.assertGreater(PWADevice.objects.get().last_checked_at, then)
         self.assertFalse(PWAEvent.objects.exists())
 
-    def test_runtime_belongs_to_the_reporting_session_not_login_or_account(self):
+    def test_different_browsers_keep_their_own_runtime_after_logout(self):
         self.client.defaults.update(
             HTTP_USER_AGENT="(Linux; Android 15; PrivateModel) Chrome/123 Mobile Safari/537",
             HTTP_X_PWA_MODE="standalone", HTTP_X_PWA_DEVICE="PrivateModel",
@@ -174,10 +174,11 @@ class VersionReportTests(TestCase):
             ("Windows · Edge", None), ("Android · Chrome", "standalone"),
         })
         self.client.logout()
-        self.assertEqual(PWADevice.objects.get().runtime_name, "Windows · Edge")
+        self.assertEqual(PWADevice.objects.get(device__isnull=False).runtime_name, "Windows · Edge")
+        self.assertEqual(PWADevice.objects.get(device__isnull=True).runtime_name, "Android · Chrome")
 
     def test_legacy_device_enrichment_is_one_write_and_no_upgrade(self):
-        row = PWADevice.objects.create(device=self.device, version=self.current)
+        row = PWADevice.objects.create(user=self.user, device=self.device, version=self.current)
         self.client.defaults.update(
             HTTP_USER_AGENT="(Macintosh; Intel Mac OS X) AppleWebKit/605",
             HTTP_X_PWA_DEVICE="ipad", HTTP_X_PWA_MODE="standalone",
@@ -190,6 +191,7 @@ class VersionReportTests(TestCase):
         self.assertIsNone(after.first_seen_at)
         self.assertIsNone(after.last_checked_at)
         self.assertEqual(after.updated_at, row.updated_at)
+        self.assertIsNotNone(after.install_hash)
         with CaptureQueriesContext(connection) as queries:
             self.report()
             del self.client.defaults["HTTP_X_PWA_DEVICE"]
@@ -241,6 +243,11 @@ class VersionReportTests(TestCase):
         event = row.events.get(status="success")
         self.assertEqual((event.version, event.target_version), (self.old, self.current))
         self.client.logout()
+        row.refresh_from_db()
+        self.assertIsNone(row.device_id)
+        self.assertEqual(row.user_id, self.user.pk)
+        self.assertEqual(row.events.count(), 4)
+        self.user.delete()
         self.assertFalse(PWADevice.objects.exists())
         self.assertFalse(PWAEvent.objects.exists())
 
@@ -248,6 +255,144 @@ class VersionReportTests(TestCase):
         self.report(status="success", target=self.old)
         self.assertEqual(PWADevice.objects.get().status, "current")
         self.assertFalse(PWAEvent.objects.exists())
+
+    def test_install_cookie_is_limited_to_reports_and_cannot_replace_a_login(self):
+        with self.settings(SESSION_COOKIE_SECURE=True):
+            cookie = self.report().cookies[INSTALL_COOKIE]
+        self.assertTrue(cookie["secure"])
+        self.assertTrue(cookie["httponly"])
+        self.assertEqual(cookie["samesite"], "Strict")
+        self.assertEqual(cookie["path"], self.url)
+        self.assertEqual(cookie["max-age"], INSTALL_AGE)
+        self.assertFalse(cookie["domain"])
+        row = PWADevice.objects.get()
+        self.assertEqual(len(row.install_hash), 64)
+        self.assertNotIn(cookie.value.split(":")[0], row.install_hash)
+        self.assertNotIn(self.scope, cookie.value)
+        self.assertNotIn(self.client.session.session_key, cookie.value)
+        self.assertFalse(self.report().cookies)
+        self.client.post(reverse("accounts:logout"))
+        self.assertIn(INSTALL_COOKIE, self.client.cookies)
+        self.assertEqual(self.report().status_code, 403)
+        self.assertFalse(LoginDevice.objects.exists())
+        self.client.force_login(self.user)
+        self.assertEqual(self.report().status_code, 403)  # 旧页面不能代替新会话上报
+        self.assertIsNone(PWADevice.objects.get().device_id)
+
+    def test_login_after_expiry_reuses_history_and_counts_one_success(self):
+        self.transition("reloading")
+        self.report(status="success", target=self.old)
+        original = PWADevice.objects.get()
+        Session.objects.filter(pk=original.device.session_id).update(expire_date=timezone.now() - timedelta(days=1))
+        call_command("clearsessions")
+        self.assertFalse(LoginDevice.objects.exists())
+        call_command("prune_pwa", stdout=StringIO())
+        self.client.force_login(self.user)
+        self.data["viewer"] = pwa.report_scope(self.client.get(reverse("help")).wsgi_request)
+        self.assertEqual(self.report().status_code, 204)
+        self.assertEqual(self.report(status="success", target=self.old).status_code, 204)
+        restored = PWADevice.objects.get()
+        self.assertEqual(restored.device, self.user.login_devices.get())
+        self.assertEqual(restored.pk, original.pk)
+        self.assertEqual(restored.first_seen_at, original.first_seen_at)
+        self.assertGreater(restored.last_seen_at, original.last_seen_at)
+        self.assertEqual(restored.last_success_at, original.last_success_at)
+        self.assertEqual(restored.events.filter(status="success").count(), 1)
+
+    def test_remote_revocation_stops_reports_without_erasing_history(self):
+        self.transition("detected")
+        other = Client()
+        other.force_login(self.user)
+        response = other.post(reverse("accounts:device_revoke"), {"device": self.device.pk})
+        self.assertEqual(response.status_code, 302)
+        self.assertEqual(self.report().status_code, 403)
+        self.assertEqual(self.user.login_devices.count(), 1)
+        self.assertIsNone(PWADevice.objects.get().device_id)
+        self.assertEqual(PWAEvent.objects.get().status, "detected")
+
+    def test_password_change_rebinds_after_session_rotation(self):
+        self.user.set_password("Sample-Current-145!")
+        self.user.save(update_fields=["password"])
+        self.client.force_login(self.user)
+        self.data["viewer"] = pwa.report_scope(self.client.get(reverse("help")).wsgi_request)
+        self.report()
+        before = PWADevice.objects.get()
+        response = self.client.post(reverse("accounts:profile"), {
+            "password_submit": "1", "old_password": "Sample-Current-145!",
+            "new_password1": "Sample-Changed-683!", "new_password2": "Sample-Changed-683!",
+        })
+        self.assertEqual(response.status_code, 302)
+        self.assertIsNone(PWADevice.objects.get().device_id)
+        self.data["viewer"] = pwa.report_scope(self.client.get(reverse("help")).wsgi_request)
+        self.report()
+        after = PWADevice.objects.get()
+        self.assertEqual((after.pk, after.first_seen_at), (before.pk, before.first_seen_at))
+        self.assertNotEqual(after.device_id, before.device_id)
+        self.assertIsNotNone(after.device_id)
+        self.assertFalse(after.events.exists())
+
+    def test_distinct_installations_are_not_merged_by_browser_or_account(self):
+        agent = "(Macintosh) Chrome/120"
+        self.client.defaults["HTTP_USER_AGENT"] = agent
+        self.report()
+        self.client.post(reverse("accounts:logout"))
+        # 站点数据已清除，不使用设备类型、账号或 IP 猜测关联。
+        self.client.cookies.clear()
+        self.client.force_login(self.user)
+        self.data["viewer"] = pwa.report_scope(self.client.get(reverse("help")).wsgi_request)
+        self.report()
+        self.assertEqual(self.user.pwa_devices.filter(runtime_name="macOS · Chrome").count(), 2)
+        self.assertEqual(self.user.pwa_devices.values("install_hash").distinct().count(), 2)
+
+    def test_cookie_renewal_and_invalid_cookie_do_not_duplicate_the_current_session(self):
+        initial = self.report().cookies[INSTALL_COOKIE].value
+        row = PWADevice.objects.get()
+        with patch("django.core.signing.time.time", return_value=timezone.now().timestamp() + INSTALL_AGE // 2):
+            renewed = self.report().cookies[INSTALL_COOKIE].value
+        self.assertNotEqual(initial, renewed)
+        self.assertEqual(initial.split(":")[0], renewed.split(":")[0])
+        self.client.cookies[INSTALL_COOKIE] = "invalid"
+        self.assertIn(INSTALL_COOKIE, self.report().cookies)
+        self.assertEqual(PWADevice.objects.get().pk, row.pk)
+        self.assertFalse(PWAEvent.objects.exists())
+
+    def test_return_after_retention_does_not_resurrect_expired_statistics(self):
+        self.transition("reloading")
+        self.report(status="success", target=self.old)
+        row = PWADevice.objects.get()
+        PWADevice.objects.update(last_seen_at=timezone.now() - DEVICE_TTL - timedelta(seconds=1))
+        self.report()
+        new = PWADevice.objects.get()
+        self.assertNotEqual(new.pk, row.pk)
+        self.assertIsNone(new.last_success_at)
+        self.assertFalse(PWAEvent.objects.exists())
+
+    def test_rollback_and_republication_do_not_count_the_same_target_twice(self):
+        self.transition("reloading")
+        self.report(status="success", target=self.old)
+        row = PWADevice.objects.get()
+        first = row.events.get(status="success")
+        with patch("project.pwa.version", return_value=self.old):
+            self.report(version=self.old)
+        self.transition("reloading")
+        self.assertEqual(self.report(status="success", target=self.old).status_code, 204)
+        row.refresh_from_db()
+        self.assertEqual(row.version, self.current)
+        self.assertEqual(row.last_success_at, first.created_at)
+        self.assertEqual(row.events.get(status="success"), first)
+
+    def test_expired_success_does_not_block_a_new_confirmation_before_pruning(self):
+        self.transition("reloading")
+        row = PWADevice.objects.get()
+        expired = row.events.create(
+            version=self.old, target_version=self.current, status="success",
+            created_at=timezone.now() - timedelta(days=31),
+        )
+        self.assertEqual(self.report(status="success", target=self.old).status_code, 204)
+        row.refresh_from_db()
+        event = row.events.get(status="success")
+        self.assertNotEqual(event.pk, expired.pk)
+        self.assertEqual(event.created_at, row.last_success_at)
 
     def test_manual_navigation_and_failed_check_do_not_count_as_upgrades(self):
         self.transition("waiting", "navigation")
@@ -305,10 +450,12 @@ class VersionReportTests(TestCase):
             )
             device = LoginDevice.objects.create(user=self.user, session=session)
             PWADevice.objects.create(
-                device=device, version=self.old, last_seen_at=now if expired else now - timedelta(days=91),
+                user=self.user, device=device, version=self.old, last_seen_at=now if expired else now - timedelta(days=91),
             )
         call_command("prune_pwa", stdout=StringIO())
-        self.assertEqual(PWADevice.objects.get().pk, row.pk)
+        self.assertEqual(PWADevice.objects.count(), 2)
+        self.assertTrue(PWADevice.objects.filter(pk=row.pk).exists())
+        self.assertTrue(PWADevice.objects.filter(device__session_id="expired").exists())
         self.assertFalse(PWAEvent.objects.exists())
         self.assertEqual(LoginDevice.objects.count(), 3)
         self.assertEqual(Session.objects.count(), 3)

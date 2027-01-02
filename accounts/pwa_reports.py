@@ -1,4 +1,4 @@
-"""独立窗口的版本观测。与 /sw.js 匿名探测分离，不续期，不接受设备标识或用户名。"""
+"""独立窗口版本统计。登录决定上报权限，独立的限域 Cookie 只用于统计去重。"""
 
 import json
 import re
@@ -11,7 +11,7 @@ from django.db import OperationalError, transaction
 from django.db.models import Q
 from django.http import HttpResponse
 from django.utils import timezone
-from django.utils.crypto import constant_time_compare
+from django.utils.crypto import constant_time_compare, salted_hmac
 from django.views.decorators.http import require_POST
 
 from project import pwa
@@ -26,9 +26,28 @@ FIELDS = {"viewer", "version", "target", "status", "reason", "checked"}
 EVENT_LIMIT = 50
 EVENT_TTL = timedelta(days=30)
 DEVICE_TTL = timedelta(days=90)
+INSTALL_COOKIE = "totp_pwa_install"
+INSTALL_AGE = int(DEVICE_TTL.total_seconds())
 # 前端按 30 分钟合并，服务端留出计时和网络误差。不同进程最终仍由数据库去重。
 HEARTBEAT = timedelta(minutes=29)
 _bursts = LocMemCache("pwa-report-bursts", {"MAX_ENTRIES": 4096, "TIMEOUT": 60})
+
+
+def _installation(request):
+    # 仅在上报端点收发。首次并发打开的窗口使用同一不透明值，响应乱序也不会改变身份。
+    token = request.get_signed_cookie(INSTALL_COOKIE, default="", max_age=INSTALL_AGE // 3)
+    renew = not token
+    if renew and INSTALL_COOKIE in request.COOKIES:
+        token = request.get_signed_cookie(INSTALL_COOKIE, default="", max_age=INSTALL_AGE)
+    if not token:
+        token = salted_hmac(
+            "accounts.pwa.install-cookie", request.session.session_key, algorithm="sha256",
+        ).hexdigest()[:32]
+    # 同一浏览器切换账号也不在数据库留下能跨账号比对的安装标识。
+    digest = salted_hmac(
+        "accounts.pwa.install-account", f"{request.user.pk}:{token}", algorithm="sha256",
+    ).hexdigest()
+    return digest, token if renew else None
 
 
 def _valid(data, latest):
@@ -117,37 +136,75 @@ def _record_event(row, data, now):
     row.events.filter(Q(created_at__lt=now - EVENT_TTL) | ~Q(pk__in=keep)).delete()
 
 
-def _save(request, data, latest):
+def _update_installation(row, device_id, digest, changes, now):
+    if row.device_id != device_id:
+        changes.update(device_id=device_id, last_seen_at=now)
+    if row.install_hash != digest:
+        changes["install_hash"] = digest
+    if "last_success_at" in changes:
+        # 回滚后再发布同一版本，保留期内仅计首次确认。常规升级无需额外发出删除指令。
+        previous = row.events.filter(status=Status.SUCCESS, target_version=changes["version"])
+        confirmed = previous.values_list("created_at", flat=True).first()
+        if confirmed and confirmed >= now - EVENT_TTL:
+            changes.pop("last_success_at")
+            changes["status"] = Status.CURRENT
+        elif confirmed:
+            previous.delete()
+    if changes:
+        for field, value in changes.items():
+            setattr(row, field, value)
+        row.save(update_fields=changes)
+
+
+def _save(request, data, latest, digest):
     devices = LoginDevice.objects.filter(user_id=request.user.pk, session_id=request.session.session_key)
     device = devices.select_related("pwa").only("id", "pwa").first()
     if not device:
-        return
+        return False
     row = getattr(device, "pwa", None)
-    changes = _changes(row, data, latest, timezone.now(), request.META)
-    if not changes:
-        return
-    if "status" not in changes:
-        # 常规心跳最多一次条件更新，不与刚到达的升级结果争用状态。
-        PWADevice.objects.filter(pk=row.pk, last_seen_at=row.last_seen_at).update(**changes)
-        return
-
-    # 只有状态变化才进入短事务。SQLite 使用项目的 IMMEDIATE 模式，先锁定再重读。
-    with transaction.atomic():
-        if not devices.select_for_update().filter(pk=device.pk).exists():
-            return
-        row = PWADevice.objects.filter(pk=device.pk).first()
-        now = timezone.now()
+    now = timezone.now()
+    if (
+        row and row.user_id == request.user.pk and row.install_hash == digest
+        and row.last_seen_at >= now - DEVICE_TTL
+    ):
         changes = _changes(row, data, latest, now, request.META)
         if not changes:
-            return
+            return True
+        if "status" not in changes:
+            # 常规心跳最多一次条件更新，不覆盖并发状态变化或重新登录。
+            PWADevice.objects.filter(
+                pk=row.pk, device_id=device.pk, last_seen_at=row.last_seen_at,
+            ).update(**changes)
+            return True
+
+    # 首报、重新关联和状态变化进入短事务。SQLite IMMEDIATE 先取写锁再重读。
+    with transaction.atomic():
+        if not devices.select_for_update().filter(pk=device.pk).exists():
+            return False
+        rows = PWADevice.objects.select_for_update().filter(user_id=request.user.pk)
+        row = rows.filter(device_id=device.pk).first()
+        if not row:
+            row = rows.filter(install_hash=digest).first()
+        elif row.install_hash != digest and rows.filter(install_hash=digest).exists():
+            # 同一会话已关联另一条记录，不能凭一个冲突的标记合并两台设备的历史。
+            return False
+        now = timezone.now()
+        if row and row.last_seen_at < now - DEVICE_TTL:
+            # 清理任务尚未运行时也不恢复过期的安装历史。
+            row.delete()
+            row = None
+        changes = _changes(row, data, latest, now, request.META)
         if row:
-            for field, value in changes.items():
-                setattr(row, field, value)
-            row.save(update_fields=changes)
+            _update_installation(row, device.pk, digest, changes, now)
         else:
-            row = PWADevice.objects.create(device_id=device.pk, **changes)
+            if not changes:
+                return False
+            row = PWADevice.objects.create(
+                device_id=device.pk, user_id=request.user.pk, install_hash=digest, **changes,
+            )
         if "status" in changes:
             _record_event(row, data, now)
+    return True
 
 
 @require_POST
@@ -179,12 +236,19 @@ def report(request):
                 return HttpResponse(status=429, headers={"Retry-After": "60"})
         except ValueError:
             _bursts.add(scope, 1)
+    digest, cookie = _installation(request)
     try:
-        _save(request, data, latest)
+        saved = _save(request, data, latest, digest)
     except OperationalError as exc:
         # 忙时让客户端下次正常探测时再试，不为统计在服务端排队重试。
         code = getattr(exc.__cause__, "sqlite_errorcode", 0)
         if (code & 255) not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
             raise
         return HttpResponse(status=503, headers={"Retry-After": "60"})
-    return HttpResponse(status=204)
+    response = HttpResponse(status=204)
+    if saved and cookie:
+        response.set_signed_cookie(
+            INSTALL_COOKIE, cookie, max_age=INSTALL_AGE, path=request.path,
+            secure=settings.SESSION_COOKIE_SECURE or request.is_secure(), httponly=True, samesite="Strict",
+        )
+    return response
