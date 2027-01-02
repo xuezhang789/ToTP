@@ -233,7 +233,7 @@
     }
   }
 
-  const unsupported = '需要有效的 TOTP 设置链接。';
+  const unsupported = '需要有效的 TOTP 设置链接。Google 迁移码请使用「导入或恢复」。';
   function cancelScan() {
     if (!activeScan) return;
     if (activeScan.url) URL.revokeObjectURL(activeScan.url);

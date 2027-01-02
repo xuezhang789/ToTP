@@ -1165,7 +1165,7 @@
   function updateGroupOptions(groupId, label) {
     tbody.dataset.revision = '';
     tbody.dataset.options = '';
-    for (const select of document.querySelectorAll('#group, #entryGroupSelect, #bulkGroup, select.group-select')) {
+    for (const select of document.querySelectorAll('#group, #entryGroupSelect, #migrationGroup, #bulkGroup, select.group-select')) {
       const option = Array.from(select.options).find(item => item.value === String(groupId));
       if (!option) continue;
       if (label) {

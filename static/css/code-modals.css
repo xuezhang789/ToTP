@@ -312,6 +312,12 @@
   .modal .app-modal-body { padding-block: .7rem; }
 }
 
+#migrationVideo { max-height: 36vh; background: var(--app-surface-alt); }
+#importPreviewTable .form-check-input { margin-inline-end: .5rem; }
+@media (max-width: 540px) {
+  .modal .import-modes .btn i { display: none; }
+  .modal .import-modes .btn { font-size: .79rem; line-height: 1.3; padding-inline: .12rem; }
+}
 .entry-details + .token-settings { border-top: 0; margin-top: calc(-1 * var(--dialog-gap)); }
 .token-settings .detail-fields { grid-template-columns: minmax(0, 1.25fr) 1fr 1fr; }
 @media (max-width: 420px) {

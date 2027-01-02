@@ -106,6 +106,15 @@
     const importPreviewAccess = document.getElementById('importPreviewAccess');
     const importPreviewCounts = document.getElementById('importPreviewCounts');
     const importGroupHeading = document.getElementById('importGroupHeading');
+    let readingImages = false;
+    const migration = window.TotpMigration(modalEl, inputChanged, reading => {
+      readingImages = reading;
+      importPreviewBtn.disabled = readingImages || !!assetRequestController || !!previewRequest;
+    });
+    const checkAll = document.getElementById('importCheckAll');
+    const checkLabel = document.getElementById('importCheckLabel');
+    const selected = new Set();
+    let available = [];
 
     const state = {
       previewToken: '',
@@ -150,13 +159,14 @@
 
     async function refreshAssetField(requireSelection = false) {
       const teamId = parseTeamId(getCurrentSpace());
+      migration.destination(!!teamId);
       importAssetField.classList.toggle('d-none', !teamId);
       importAssetField.hidden = !teamId;
       assetRequestController?.abort();
       assetRequestController = null;
       setAssetOptions([]);
       importAssetSelect.disabled = true;
-      importPreviewBtn.disabled = !!teamId;
+      importPreviewBtn.disabled = !!teamId || readingImages;
       if (!teamId) return;
 
       const controller = new AbortController();
@@ -190,7 +200,7 @@
         clearTimeout(timeout);
         if (controller === assetRequestController) {
           assetRequestController = null;
-          importPreviewBtn.disabled = false;
+          importPreviewBtn.disabled = readingImages;
         }
       }
     }
@@ -254,8 +264,10 @@
       previewRequest?.abort();
       previewRequest = null;
       setButtonLoading(importPreviewBtn, false);
-      importPreviewBtn.disabled = !!assetRequestController;
+      importPreviewBtn.disabled = !!assetRequestController || readingImages;
       state.previewToken = '';
+      selected.clear();
+      available = [];
       importErrorAlert.classList.add('d-none');
       importErrorAlert.hidden = true;
       importErrorAlert.textContent = '';
@@ -277,6 +289,7 @@
       window.appHideSensitiveFields(modalEl);
       importManualPanel.hidden = mode !== 'manual';
       importFilePanel.hidden = mode !== 'file';
+      migration.show(mode === 'migration');
       clearPreviewState();
     }
 
@@ -295,11 +308,27 @@
       importFileInput.value = '';
       importFileName.textContent = '未选择文件';
       password.value = '';
+      migration.reset();
+      migration.group.value = migration.group.querySelector('option[selected]')?.value || '';
       passwordField.hidden = true;
       for (const radio of importModeRadios) radio.checked = radio.defaultChecked;
       setImportMode(currentImportMode());
       importBody.scrollTop = 0;
     }
+
+    function updateSelection() {
+      checkAll.checked = selected.size === available.length;
+      checkAll.indeterminate = selected.size > 0 && selected.size < available.length;
+      importApplyBtn.disabled = selected.size === 0;
+      importApplyBtn.textContent = '确认导入 ' + selected.size + ' 条';
+    }
+
+    checkAll.addEventListener('change', () => {
+      selected.clear();
+      if (checkAll.checked) available.forEach(index => selected.add(index));
+      importPreviewBody.querySelectorAll('input').forEach(box => { box.checked = checkAll.checked; });
+      updateSelection();
+    });
 
     function renderPreviewRows(entries) {
       const personal = state.targetSpace === 'personal';
@@ -310,6 +339,19 @@
         const nameTd = document.createElement('td');
         nameTd.className = 'text-break';
         nameTd.textContent = entry.name || '—';
+        if (!entry.exists) {
+          const box = document.createElement('input');
+          box.type = 'checkbox';
+          box.checked = selected.has(entry.index);
+          box.className = 'form-check-input';
+          box.setAttribute('aria-label', '导入 ' + entry.name);
+          box.addEventListener('change', () => {
+            if (box.checked) selected.add(entry.index);
+            else selected.delete(entry.index);
+            updateSelection();
+          });
+          nameTd.prepend(box);
+        }
 
         const groupTd = document.createElement('td');
         groupTd.hidden = !personal;
@@ -343,6 +385,10 @@
     function renderImportPreview(entries, summary) {
       window.appHideSensitiveFields(modalEl);
       const personal = state.targetSpace === 'personal';
+      entries.forEach((entry, index) => {
+        entry.index = index;
+        if (!entry.exists) { selected.add(index); available.push(index); }
+      });
       showPreviewRows(entries);
       importPreviewTarget.textContent = '导入到 ' + state.targetLabel;
       importPreviewAccess.textContent = personal ? '仅自己可用' : '可用范围 · ' + state.assetAccess;
@@ -355,7 +401,8 @@
       importCancelBtn.hidden = hasNew;
       importApplyBtn.hidden = !hasNew;
       importApplyBtn.disabled = !hasNew;
-      if (hasNew) importApplyBtn.textContent = '确认导入 ' + summary.new + ' 条';
+      checkLabel.hidden = !hasNew;
+      updateSelection();
       importBody.scrollTop = 0;
       importPreviewSummary.focus({ preventScroll: true });
       importPreviewSummary.scrollIntoView({ block: 'nearest' });
@@ -400,7 +447,15 @@
         formData.append('asset_id', (importAssetSelect.value || '').trim());
         if (importAssetSelect.value) formData.append('asset_version', importAssetSelect.selectedOptions[0].dataset.version);
       }
-      if (mode === 'file') {
+      if (mode === 'migration') {
+        const value = migration.value();
+        if (!value) {
+          showImportError('请先扫描迁移码或等待图片识别完成。', migration.choose);
+          return;
+        }
+        if (!teamId) formData.append('group_id', migration.group.value);
+        formData.append('manual_text', value);
+      } else if (mode === 'file') {
         const file = importFileInput?.files?.[0];
         if (!file) {
           showImportError('请选择要导入的文件。', importFileInput);
@@ -472,7 +527,7 @@
           if (controller === previewRequest) {
             previewRequest = null;
             setButtonLoading(importPreviewBtn, false);
-            importPreviewBtn.disabled = !!assetRequestController;
+            importPreviewBtn.disabled = !!assetRequestController || readingImages;
           }
         });
     }
@@ -508,7 +563,7 @@
           'Content-Type': 'application/json',
           'X-CSRFToken': getCsrfToken(),
         },
-        body: JSON.stringify({ preview_token: state.previewToken }),
+        body: JSON.stringify({ preview_token: state.previewToken, selected: Array.from(selected) }),
         credentials: 'same-origin',
       })
         .then(async (resp) => {
@@ -580,7 +635,7 @@
     importEditBtn.addEventListener('click', () => {
       clearPreviewState();
       importBody.scrollTop = 0;
-      const field = currentImportMode() === 'file' ? importFileInput : importManualText;
+      const field = { file: importFileInput, manual: importManualText, migration: migration.choose }[currentImportMode()];
       field.focus();
     });
     importPreviewBtn?.addEventListener('click', submitPreview);

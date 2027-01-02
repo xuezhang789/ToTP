@@ -12,6 +12,7 @@ from typing import List
 from django.conf import settings
 from django.views.decorators.debug import sensitive_variables
 
+from . import google_migration
 from .backup import BackupPassphraseRequired, decrypt_backup
 from .details import DETAIL_FIELDS, clean_details
 from .utils import TOKEN_DEFAULTS, normalize_google_secret, parse_otpauth, token_parameters
@@ -40,6 +41,7 @@ class ParseResult:
 
 
 BACKUP_SOURCE = "加密备份"
+GOOGLE_SOURCE = "Google 迁移"
 MAX_NAME_LEN = 64
 MAX_GROUP_LEN = 40
 MAX_UPLOAD_BYTES = 2 * 1024 * 1024
@@ -61,7 +63,44 @@ def entry_limit_error(source, count):
     return f"单次最多导入 {limit} 条密钥，请分批处理"
 
 
+@sensitive_variables()
+def parse_google_migration(text, group=""):
+    try:
+        rows, warnings = google_migration.decode_pages(text)
+    except ValueError as exc:
+        return ParseResult([], [], [str(exc)])
+    error = entry_limit_error(GOOGLE_SOURCE, len(rows))
+    if error:
+        return ParseResult([], [], [error])
+    entries, seen, accounts = [], set(), set()
+    for idx, row in enumerate(rows, 1):
+        try:
+            name, secret, options = google_migration.decode_account(row)
+        except ValueError:
+            warnings.append(f"第 {idx} 项格式或参数不受支持，已跳过。请确认是基于时间的验证码。")
+            continue
+        key = (name, secret, tuple(options.items()))
+        if key in accounts:
+            warnings.append(f"第 {idx} 项重复，已跳过。")
+            continue
+        accounts.add(key)
+        original = name or "未命名条目"
+        if original[:MAX_NAME_LEN].rstrip() in seen:
+            warnings.append(f"第 {idx} 项与本批其他账号同名，已自动编号，请核对。")
+            number = 2
+            while True:
+                suffix = f" ({number})"
+                name = original[:MAX_NAME_LEN - len(suffix)].rstrip() + suffix
+                if name not in seen:
+                    break
+                number += 1
+        _append_entry(entries, warnings, name, secret, group, GOOGLE_SOURCE, seen, idx, options=options)
+    return ParseResult(entries, warnings, [])
+
+
 def parse_manual_text(text: str, *, source="手动粘贴") -> ParseResult:
+    if source != BACKUP_SOURCE and text.lstrip().startswith("otpauth-migration://"):
+        return parse_google_migration(text)
     entries, warnings, seen = [], [], set()
     try:
         for idx, parts in enumerate(csv.reader(io.StringIO(text, newline=""), delimiter="|", strict=True), 1):

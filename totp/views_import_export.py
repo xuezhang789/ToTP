@@ -162,11 +162,22 @@ def batch_import_preview(request):
     manual_text = (request.POST.get("manual_text") or "").strip() if mode == "manual" else ""
     uploaded = request.FILES.get("file") if mode == "file" else None
 
-    result = importers.parse_import_payload(
-        manual_text=manual_text,
-        uploaded_file=uploaded,
-        passphrase=request.POST.get("passphrase", ""),
-    )
+    target_group = None
+    if mode == "migration":
+        if not target_team and request.POST.get("group_id"):
+            try:
+                target_group = Group.objects.get(user=request.user, pk=int(request.POST["group_id"]))
+            except (Group.DoesNotExist, OverflowError, ValueError):
+                return JsonResponse({"ok": False, "errors": ["分组不可用，请刷新后重新选择。"]}, status=400)
+        result = importers.parse_google_migration(
+            request.POST.get("manual_text", ""), target_group.name if target_group else "",
+        )
+    else:
+        result = importers.parse_import_payload(
+            manual_text=manual_text,
+            uploaded_file=uploaded,
+            passphrase=request.POST.get("passphrase", ""),
+        )
 
     if result.errors:
         response = {"ok": False, "errors": result.errors}
@@ -217,6 +228,7 @@ def batch_import_preview(request):
                 "group": group_value,
                 "secret": entry.secret,
                 "options": entry.options,
+                **({"target_group": target_group.pk} if target_group else {}),
                 "source": entry.source,
                 # 私人资料只保留在个人空间的加密预览中，不返回浏览器或复制到团队。
                 "details": entry.details if target_team is None else {},
@@ -369,6 +381,16 @@ def batch_import_apply(request):
             return JsonResponse({"ok": False, "error": str(exc)}, status=400)
         target_team = membership.team if membership else None
         target_asset = None
+        if (
+            not target_team and entries and entries[0].group
+            and raw_entries[0].get("source") == importers.GOOGLE_SOURCE
+            and not Group.objects.select_for_update().filter(
+                user=request.user, name=entries[0].group,
+                pk=next(item.get("target_group") for item in raw_entries if not item.get("skip")),
+            ).exists()
+        ):
+            discard_import_preview(request, preview_token)
+            return JsonResponse({"ok": False, "error": "分组已变化，请刷新后重新预览。"}, status=409)
         if membership:
             if label != preview["target_label"] or membership.pk != preview.get("membership_id", membership.pk):
                 discard_import_preview(request, preview_token)

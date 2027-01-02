@@ -12,6 +12,7 @@ from totp.backup_center import backup_status
 from totp.importers import parse_import_payload
 from totp.models import TOTPEntry
 from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+from totp.tests.test_google_migration import packet
 from totp.utils import TOKEN_DEFAULTS, encrypt_str, entry_parameters, totp_code_base32
 
 SECRET = "JBSWY3DPEHPK3PXP"
@@ -90,7 +91,7 @@ class TokenParametersTests(TestCase):
         self.assertEqual(result.json()["created"], 1)
         self.assertEqual(entry_parameters(TOTPEntry.objects.get(user=target)), CUSTOM)
 
-    def test_manual_csv_authy_and_backup_restore(self):
+    def test_manual_csv_authy_google_and_backup_restore(self):
         files = [
             SimpleUploadedFile("authy.json", json.dumps([{"name": "A", "secret": SECRET, **CUSTOM}]).encode()),
             SimpleUploadedFile("split.json", json.dumps([{
@@ -101,6 +102,8 @@ class TokenParametersTests(TestCase):
         ]
         for data in [parse_import_payload(manual_text=URI), *(parse_import_payload(uploaded_file=f) for f in files)]:
             self.assertEqual(data.entries[0].options, CUSTOM)
+        item = parse_import_payload(manual_text=packet("A", algorithm=2, digits=2)).entries[0]
+        self.assertEqual(item.options, {"algorithm": "SHA256", "digits": 8, "period": 30})
         self.client.post(reverse("totp:add"), {"name": "Cloud | 用户", "secret": URI})
         body = b"".join(self.client.get(reverse("totp:export")).streaming_content)
         self.assertEqual(parse_import_payload(manual_text=body.decode()).entries[0].options, CUSTOM)

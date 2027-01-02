@@ -26,6 +26,27 @@
                         <label class="btn btn-outline-primary" for="importModeManual"><i class="bi bi-clipboard" aria-hidden="true"></i>粘贴文本</label>
                         <input class="btn-check" type="radio" name="importMode" id="importModeFile" value="file" aria-controls="importFilePanel">
                         <label class="btn btn-outline-primary" for="importModeFile"><i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>文件或备份</label>
+                        <input class="btn-check" type="radio" name="importMode" id="importModeMigration" value="migration" aria-controls="migrationPanel">
+                        <label class="btn btn-outline-primary" for="importModeMigration"><i class="bi bi-qr-code-scan" aria-hidden="true"></i>Google 迁移</label>
+                    </div>
+                    <div id="migrationPanel" hidden>
+                        <h3 class="h6 mb-1">从 Google 身份验证器迁移</h3>
+                        <p class="form-text mb-3">在原设备选择「转移账号 → 导出账号」。可连续扫码，也可选择或粘贴同一批次的多张图片或迁移链接。图片在本机识别，预览时发送识别结果到本站。请勿分享迁移码。</p>
+                        <div class="d-flex gap-2 flex-wrap">
+                            <button id="migrationCamera" class="btn btn-outline-primary btn-sm" type="button" aria-controls="migrationVideo" aria-pressed="false">连续扫码</button>
+                            <button id="migrationChoose" class="btn btn-outline-primary btn-sm" type="button">选择图片</button>
+                            <input type="file" hidden multiple id="migrationFiles" accept="image/*">
+                            <button id="migrationClear" class="btn btn-outline-secondary btn-sm" type="button" disabled>清空</button>
+                        </div>
+                        <video id="migrationVideo" playsinline muted class="w-100 mt-2 rounded-3" hidden></video>
+                        <div class="form-text" role="status" id="migrationStatus">尚未读取迁移码</div>
+                        <div id="migrationGroupField" class="mt-3" hidden>
+                            <label class="form-label" for="migrationGroup">分组（可选）</label>
+                            <select class="form-select" id="migrationGroup">
+                                <option value="">未分组</option>
+                                {% for g in add_groups %}<option value="{{ g.pk }}"{% if group_id == g.pk|stringformat:"s" %} selected{% endif %}>{{ g.name }}</option>{% endfor %}
+                            </select>
+                        </div>
                     </div>
                     <div id="importManualPanel">
                         <label class="form-label" for="importManualText">密钥文本</label>
@@ -72,6 +93,10 @@
                         <ul id="importWarningList" class="mb-0 ps-3"></ul>
                     </div>
                     <select id="importPreviewPage" class="form-select form-select-sm" aria-label="查看导入明细" aria-controls="importPreviewBody" hidden></select>
+                    <label id="importCheckLabel" class="form-check mb-0" hidden>
+                        <input type="checkbox" id="importCheckAll" class="form-check-input">
+                        <span class="form-check-label">选择全部可新增账号（含其他页）</span>
+                    </label>
                     <div class="table-responsive" role="region" tabindex="0" aria-label="导入明细">
                         <table class="table table-sm align-middle mb-0" id="importPreviewTable">
                             <thead>
