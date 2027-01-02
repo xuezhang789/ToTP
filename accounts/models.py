@@ -90,6 +90,16 @@ class LoginDevice(models.Model):
 class PWADevice(models.Model):
     """已登录独立窗口的最近一次观测。复用登录设备，退出时随会话清理。"""
 
+    class Kind(models.TextChoices):
+        PHONE = "phone", "手机"
+        TABLET = "tablet", "平板"
+        DESKTOP = "desktop", "电脑"
+
+    class DisplayMode(models.TextChoices):
+        STANDALONE = "standalone", "独立窗口"
+        MINIMAL_UI = "minimal-ui", "精简窗口"
+        OVERLAY = "window-controls-overlay", "标题栏叠加"
+
     class Status(models.TextChoices):
         CURRENT = "current", "已上报"
         DETECTED = "detected", "发现新版"
@@ -108,6 +118,11 @@ class PWADevice(models.Model):
         NAVIGATION = "navigation", "等待切换页面"
 
     device = models.OneToOneField(LoginDevice, primary_key=True, on_delete=models.CASCADE, related_name="pwa")
+    # 只保留分类结果。旧记录没有首次上报时间，不能用登录时间或本次升级时间代替。
+    runtime_name = models.CharField(max_length=64, null=True, blank=True)
+    device_kind = models.CharField(max_length=12, choices=Kind.choices, null=True, blank=True)
+    display_mode = models.CharField(max_length=24, choices=DisplayMode.choices, null=True, blank=True)
+    first_seen_at = models.DateTimeField(null=True)
     version = models.CharField(max_length=20, db_index=True)
     target_version = models.CharField(max_length=20, blank=True)
     status = models.CharField(max_length=12, choices=Status.choices, default=Status.CURRENT)

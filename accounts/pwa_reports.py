@@ -1,4 +1,4 @@
-"""独立窗口的版本观测。与 /sw.js 匿名探测分离，不续期，不接受设备或用户名。"""
+"""独立窗口的版本观测。与 /sw.js 匿名探测分离，不续期，不接受设备标识或用户名。"""
 
 import json
 import re
@@ -17,6 +17,7 @@ from django.views.decorators.http import require_POST
 from project import pwa
 
 from .models import LoginDevice, PWADevice
+from .pwa_runtime import runtime_changes
 
 Status = PWADevice.Status
 Reason = PWADevice.Reason
@@ -62,7 +63,7 @@ def _valid(data, latest):
     return False
 
 
-def _changes(row, data, latest, now):
+def _changes(row, data, latest, now, meta):
     version, target = data["version"], data["target"]
     status, reason, checked = data["status"], data["reason"], data["checked"]
     if reason == Reason.STALE and target != latest and (not row or row.target_version != target):
@@ -94,6 +95,10 @@ def _changes(row, data, latest, now):
             changes["last_success_at"] = now
     if checked and (not row or changes or not row.last_checked_at or now - row.last_checked_at >= HEARTBEAT):
         changes["last_checked_at"] = now
+    # 补充设备信息不代表版本发生变化，不改状态时间，也不产生升级事件。
+    changes.update(runtime_changes(row, meta))
+    if not row:
+        changes["first_seen_at"] = now
     if not row or changes or now - row.last_seen_at >= HEARTBEAT:
         changes["last_seen_at"] = now
     return changes
@@ -118,7 +123,7 @@ def _save(request, data, latest):
     if not device:
         return
     row = getattr(device, "pwa", None)
-    changes = _changes(row, data, latest, timezone.now())
+    changes = _changes(row, data, latest, timezone.now(), request.META)
     if not changes:
         return
     if "status" not in changes:
@@ -132,7 +137,7 @@ def _save(request, data, latest):
             return
         row = PWADevice.objects.filter(pk=device.pk).first()
         now = timezone.now()
-        changes = _changes(row, data, latest, now)
+        changes = _changes(row, data, latest, now, request.META)
         if not changes:
             return
         if row:

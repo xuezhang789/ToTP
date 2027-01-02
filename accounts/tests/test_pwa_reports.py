@@ -9,7 +9,7 @@ from django.contrib.auth import get_user_model
 from django.contrib.sessions.models import Session
 from django.core.management import call_command
 from django.db import OperationalError, connection, connections
-from django.test import Client, TestCase, TransactionTestCase, override_settings
+from django.test import Client, SimpleTestCase, TestCase, TransactionTestCase, override_settings
 from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 from django.utils import timezone
@@ -17,7 +17,48 @@ from django.utils import timezone
 from accounts.devices import _activity
 from accounts.models import LoginDevice, PWADevice, PWAEvent
 from accounts.pwa_reports import EVENT_LIMIT, _bursts
+from accounts.pwa_runtime import runtime_changes
 from project import pwa
+
+
+class RuntimeTests(SimpleTestCase):
+    def test_device_families_use_fixed_labels(self):
+        for agent, name, kind in (
+            ("(iPhone; CPU iPhone OS 18) AppleWebKit/605 Mobile/15", "iPhone (iOS) · WebKit", "phone"),
+            ("(iPhone) AppleWebKit/605 CriOS/137 Mobile/15 Safari/604", "iPhone (iOS) · Chrome", "phone"),
+            ("(iPad) AppleWebKit/605 EdgiOS/131 Mobile/15 Safari/604", "iPadOS · Edge", "tablet"),
+            ("(iPad) AppleWebKit/605 FxiOS/132 Mobile/15 Safari/604", "iPadOS · Firefox", "tablet"),
+            ("(Macintosh; Intel Mac OS X) Version/17 Safari/605", "macOS · Safari", "desktop"),
+            ("(Linux; Android 13) Chrome/122 Mobile Safari/537 EdgA/122", "Android · Edge", "phone"),
+            ("(Linux; Android 12) SamsungBrowser/23 Chrome/115 Safari/537", "Android · Samsung Internet", "tablet"),
+            ("(Android 13; Tablet) Firefox/121", "Android · Firefox", "tablet"),
+            ("(HarmonyOS 4) Chrome/100 Mobile HuaweiBrowser/14", "HarmonyOS · 华为浏览器", "phone"),
+            ("(X11; CrOS x86_64) Chrome/100 Safari/537", "ChromeOS · Chrome", "desktop"),
+            ("(Windows NT 10.0) Chrome/120 Safari/537 OPR/100", "Windows · Opera", "desktop"),
+            ("(X11; Linux x86_64) Firefox/128", "Linux · Firefox", "desktop"),
+        ):
+            with self.subTest(agent=agent):
+                result = runtime_changes(None, {"HTTP_USER_AGENT": "Mozilla/5.0 " + agent})
+                self.assertEqual(result, {"runtime_name": name, "device_kind": kind})
+
+    def test_reduced_agent_client_hints_and_unrecognized_values(self):
+        hints = {
+            "HTTP_SEC_CH_UA_PLATFORM": '"Android"',
+            "HTTP_SEC_CH_UA": '"Chromium";v="120", "Unknown";v="99", "Microsoft Edge";v="120"',
+            "HTTP_SEC_CH_UA_MOBILE": "?1",
+        }
+        self.assertEqual(runtime_changes(None, hints), {"runtime_name": "Android · Edge", "device_kind": "phone"})
+        hints["HTTP_SEC_CH_UA_MOBILE"] = "?0"
+        self.assertEqual(runtime_changes(None, hints)["device_kind"], "tablet")
+        del hints["HTTP_SEC_CH_UA"]
+        self.assertEqual(runtime_changes(PWADevice(runtime_name="Android · Edge"), hints), {"device_kind": "tablet"})
+        self.assertEqual(runtime_changes(None, {"HTTP_USER_AGENT": "Android"}), {"runtime_name": "Android"})
+        self.assertEqual(runtime_changes(None, {
+            "HTTP_USER_AGENT": "x" * 1000 + " iPhone",
+            "HTTP_SEC_CH_UA_PLATFORM": '"Custom OS"',
+            "HTTP_X_PWA_DEVICE": "ipad",
+            "HTTP_X_PWA_MODE": "fullscreen",
+        }), {})
 
 
 @override_settings(PWA_REPORTING_ENABLED=True)
@@ -110,6 +151,72 @@ class VersionReportTests(TestCase):
         self.assertEqual(sum(q["sql"].startswith("UPDATE") for q in queries), 1)
         self.assertGreater(PWADevice.objects.get().last_checked_at, then)
         self.assertFalse(PWAEvent.objects.exists())
+
+    def test_runtime_belongs_to_the_reporting_session_not_login_or_account(self):
+        self.client.defaults.update(
+            HTTP_USER_AGENT="(Linux; Android 15; PrivateModel) Chrome/123 Mobile Safari/537",
+            HTTP_X_PWA_MODE="standalone", HTTP_X_PWA_DEVICE="PrivateModel",
+        )
+        self.assertEqual(self.report().status_code, 204)
+        row = PWADevice.objects.get()
+        self.assertEqual(row.first_seen_at, row.last_seen_at)
+        self.assertEqual(row.runtime_name, "Android · Chrome")
+        self.assertEqual(row.device_kind, "phone")
+        self.assertEqual(row.display_mode, "standalone")
+        self.assertNotIn("PrivateModel", str(vars(row)))
+        self.assertEqual(row.device.name, self.device.name)
+        other = Client(HTTP_USER_AGENT="(Windows NT 10) Chrome/130 Edg/130")
+        other.force_login(self.user)
+        scope = pwa.report_scope(other.get(reverse("help")).wsgi_request)
+        response = other.post(self.url, dict(self.data, viewer=scope), content_type="application/json")
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(set(PWADevice.objects.values_list("runtime_name", "display_mode")), {
+            ("Windows · Edge", None), ("Android · Chrome", "standalone"),
+        })
+        self.client.logout()
+        self.assertEqual(PWADevice.objects.get().runtime_name, "Windows · Edge")
+
+    def test_legacy_device_enrichment_is_one_write_and_no_upgrade(self):
+        row = PWADevice.objects.create(device=self.device, version=self.current)
+        self.client.defaults.update(
+            HTTP_USER_AGENT="(Macintosh; Intel Mac OS X) AppleWebKit/605",
+            HTTP_X_PWA_DEVICE="ipad", HTTP_X_PWA_MODE="standalone",
+        )
+        with CaptureQueriesContext(connection) as queries:
+            self.assertEqual(self.report().status_code, 204)
+        self.assertEqual(sum(q["sql"].startswith("UPDATE") for q in queries), 1)
+        after = PWADevice.objects.get()
+        self.assertEqual((after.runtime_name, after.device_kind), ("iPadOS · WebKit", "tablet"))
+        self.assertIsNone(after.first_seen_at)
+        self.assertIsNone(after.last_checked_at)
+        self.assertEqual(after.updated_at, row.updated_at)
+        with CaptureQueriesContext(connection) as queries:
+            self.report()
+            del self.client.defaults["HTTP_X_PWA_DEVICE"]
+            for mode in ("", "browser", "private-mode"):
+                self.client.defaults["HTTP_X_PWA_MODE"] = mode
+                self.report()
+            del self.client.defaults["HTTP_X_PWA_MODE"]
+            self.report()
+        self.assertFalse(any(q["sql"].startswith(("BEGIN", "INSERT", "UPDATE", "DELETE")) for q in queries))
+        self.assertFalse(PWAEvent.objects.exists())
+
+    def test_mode_change_and_late_report_keep_upgrade_and_first_seen_time(self):
+        self.transition("detected")
+        before = PWADevice.objects.get().first_seen_at
+        self.client.defaults.update(HTTP_USER_AGENT="(Windows NT 10) Chrome/120", HTTP_X_PWA_MODE="standalone")
+        self.report(status="success", target=self.old)
+        success = PWADevice.objects.get()
+        self.client.defaults["HTTP_X_PWA_MODE"] = "window-controls-overlay"
+        self.report()
+        self.client.defaults.update(HTTP_USER_AGENT="(Linux; Android 14) Chrome/120 Mobile", HTTP_X_PWA_MODE="minimal-ui")
+        self.transition("reloading")
+        after = PWADevice.objects.get()
+        self.assertEqual((after.status, after.first_seen_at, after.updated_at), ("success", before, success.updated_at))
+        self.assertEqual(after.last_success_at, success.last_success_at)
+        self.assertEqual(after.display_mode, "window-controls-overlay")
+        self.assertEqual(after.runtime_name, "Windows · Chrome")
+        self.assertEqual(after.events.count(), 2)
 
     def test_pending_transitions_success_and_out_of_order_events(self):
         self.transition("detected")
