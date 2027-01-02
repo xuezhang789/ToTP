@@ -1,4 +1,5 @@
 import json
+import re
 from datetime import timedelta
 from hashlib import blake2s
 from importlib import import_module
@@ -89,6 +90,22 @@ def _purge_trash_throttled(user):
 def _page_revision(*values):
     """只比较当前用户可见的页面数据，不包含密钥，也不作为授权凭据。"""
     return blake2s(repr(values).encode(), digest_size=16).hexdigest()
+
+
+def _list_protocol(request, fragment, revision):
+    """仅旧列表首次正常同步时附带升级组件，不改变行版本或权限判断。"""
+    if not fragment or request.headers.get("X-List-Client") == "2":
+        return "2." + revision, False
+    previous = request.headers.get("X-List-Revision", "")
+    if previous == "2." + revision:
+        return previous, False
+    # 搜索和翻页没有旧摘要，编辑中的同步没有行清单。等下次完整同步再交接。
+    if (request.method == "GET" and request.headers.get("X-List-Viewer") == str(request.user.pk)
+            and request.headers.get("X-List-Page") and "X-List-Rows" in request.headers
+            and re.fullmatch(r"[0-9a-f]{32}", previous.removeprefix("2."))):
+        # 旧窗口暂缓更新期间如有数据变更，列表会重绘。新片段继续携带空闲检查。
+        return "2." + revision, True
+    return revision, False
 
 
 def _membership_options(memberships, invitations):
@@ -401,6 +418,7 @@ def list_view(request):
         rows.append(entry.row_revision)
     counts = {group.pk: group.entry_count for group in groups}
     revision = _page_revision(request.user.pk, space, q, smart, options, counts, paginator.count, page_obj.number, rows)
+    revision, pwa_transition = _list_protocol(request, fragment, revision)
     if fragment and request.headers.get("X-List-Revision") == revision:
         return HttpResponse(status=204)
 
@@ -415,6 +433,7 @@ def list_view(request):
             "saved_views": [] if fragment else SavedView.objects.filter(user=request.user).only("name", "is_default"),
             "favorites": favorites, "sort_mode": sort_mode,
             "fragment": fragment,
+            "pwa_transition": pwa_transition,
             "pagination_key": pagination_key,
             "keep_pagination": fragment and request.headers.get("X-List-Page") == pagination_key,
             "can_manage": can_manage,

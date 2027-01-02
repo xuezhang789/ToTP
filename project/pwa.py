@@ -27,7 +27,7 @@ def _build_version(root, manifest, external_tool):
         "accounts/*.py", "totp/*.py",
     ]
     if not manifest:
-        patterns.extend(["static/**/*.css", "static/**/*.js", "static/brand/app.webmanifest"])
+        patterns.extend(["static/**/*.css", "static/**/*.js", "static/pwa-transition.html", "static/brand/app.webmanifest"])
     for pattern in patterns:
         for path in sorted(root.glob(pattern)):
             if path.name.startswith("test_"):

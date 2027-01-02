@@ -21,6 +21,7 @@
         {% empty %}
         <tr class="no-data">
             <td colspan="3" class="text-center text-muted py-5">
+                {% if pwa_transition %}{% include 'pwa/list_transition.html' with masked=user.privacy.mask_codes only %}{% endif %}
                 <div class="token-empty">
                     {% if q or group_id or asset_id or favorites or smart %}
                         <i class="bi bi-search" aria-hidden="true"></i>
@@ -49,6 +50,9 @@
             </td>
         </tr>
         {% endfor %}
+        {% if pwa_transition and entries %}
+        <tr hidden aria-hidden="true"><td colspan="3">{% include 'pwa/list_transition.html' with masked=user.privacy.mask_codes only %}</td></tr>
+        {% endif %}
     </tbody>
 </table>
 {% if not keep_pagination %}{% include 'totp/_pagination.html' with pagination_label='密钥分页' %}{% endif %}
