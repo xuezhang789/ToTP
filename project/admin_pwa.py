@@ -1,4 +1,4 @@
-"""登录设备上报的 PWA 版本和升级记录，仅限已通过后台验证的授权管理员。"""
+"""按最近上报时间展示 PWA 版本和升级记录，仅限已通过后台验证的授权管理员。"""
 
 from django.conf import settings
 from django.core.exceptions import PermissionDenied
@@ -35,7 +35,7 @@ def _summary(devices, events, current, cutoff):
     active = Q(last_seen_at__gte=cutoff)
     counts = devices.aggregate(
         active=Count("pk", filter=active),
-        users=Count("device__user_id", distinct=True, filter=active),
+        users=Count("user_id", distinct=True, filter=active),
         latest=Count("pk", filter=active & Q(version=current)),
         waiting=Count("pk", filter=active & Q(status=PWADevice.Status.WAITING)),
         failed=Count("pk", filter=active & Q(status=PWADevice.Status.FAILED)),
@@ -62,8 +62,10 @@ def pwa_overview(request, site):
     now = timezone.now()
     cutoff = now - EVENT_TTL
     current = pwa.version()
-    devices = PWADevice.objects.filter(device__session__expire_date__gt=now, last_seen_at__gte=now - DEVICE_TTL)
-    events = PWAEvent.objects.filter(created_at__gte=cutoff, pwa__device__session__expire_date__gt=now)
+    # 登录状态与统计保留期独立。即使尚未执行定期清理，也不展示超过保留期的数据。
+    retained_since = now - DEVICE_TTL
+    devices = PWADevice.objects.filter(last_seen_at__gte=retained_since)
+    events = PWAEvent.objects.filter(created_at__gte=cutoff, pwa__last_seen_at__gte=retained_since)
     summary = _summary(devices, events, current, cutoff)
 
     tab = request.GET.get("tab")
@@ -78,7 +80,7 @@ def pwa_overview(request, site):
     kind = request.GET.get("kind", "")
     choices = list(PWADevice.Status.choices)
     device = None
-    # 仅投影展示所需的账号名和设备标签，避免加载用户档案、IP 或会话内容。
+    # 仅投影展示所需的字段，避免加载安装标识摘要、用户档案、IP 或会话内容。
     if tab == "events":
         choices = [(value, text) for value, text in choices if value != PWADevice.Status.CURRENT]
         choices.append(("reload_failed", "重载失败"))
@@ -95,7 +97,7 @@ def pwa_overview(request, site):
         rows = devices.filter(last_seen_at__lt=cutoff) if scope == "inactive" else devices.filter(last_seen_at__gte=cutoff)
         if tab == "versions":
             rows = rows.values("version").annotate(
-                devices=Count("pk"), users=Count("device__user_id", distinct=True),
+                devices=Count("pk"), users=Count("user_id", distinct=True),
             ).order_by("-devices", "version")
         else:
             if scope == "latest":
@@ -104,14 +106,19 @@ def pwa_overview(request, site):
                 rows = rows.exclude(version=current)
             if version:
                 rows = rows.filter(version=version) if VERSION.fullmatch(version) else rows.none()
-            rows = rows.order_by("-last_seen_at", "-pk")
+            rows = rows.only(
+                "runtime_name", "device_kind", "display_mode", "version", "status", "reason",
+                "first_seen_at", "last_seen_at", "last_checked_at", "last_success_at",
+            ).order_by("-last_seen_at", "-pk")
 
     if tab != "versions":
         # 升级记录与明细共用最近一次设备识别结果。历史数据只在缺少运行环境时回退到登录名称。
-        prefix = "pwa__device__" if tab == "events" else "device__"
+        prefix = "pwa__" if tab == "events" else ""
         rows = rows.annotate(
             username=F(prefix + "user__username"),
-            device_label=Coalesce(NullIf("runtime_name", Value("")), F(prefix + "name")),
+            device_label=Coalesce(
+                NullIf("runtime_name", Value("")), NullIf(prefix + "device__name", Value("")), Value("未知设备"),
+            ),
         )
         if kind == "unknown":
             rows = rows.filter(device_kind__isnull=True)

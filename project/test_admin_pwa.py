@@ -69,15 +69,16 @@ class PWAAdminTests(AdminLoginBase):
         _report(self.member, "Expired", version=self.current, expired=True)
         response = self.client.get(self.url)
         stats = response.context["summary"]
-        self.assertEqual((stats["users"], stats["active"], stats["latest"], stats["older"]), (1, 3, 2, 1))
+        self.assertEqual((stats["users"], stats["active"], stats["latest"], stats["older"]), (1, 4, 3, 1))
         self.assertEqual((stats["waiting"], stats["failed"], stats["inactive"]), (1, 1, 1))
-        self.assertContains(response, "66.7%")
+        self.assertContains(response, "75.0%")
         self.assertContains(response, "版本检测超时")
-        for value in ("Inactive", "Expired", self.member.email, item.device.session_id, item.device.login_ip):
+        self.assertContains(response, "Expired")
+        for value in ("Inactive", "Too old", self.member.email, item.device.session_id, item.device.login_ip):
             self.assertNotContains(response, value)
         self.assertContains(self.client.get(self.url, {"scope": "inactive"}), "Inactive")
         self.assertNotContains(self.client.get(self.url, {"scope": "inactive"}), "Too old")
-        self.assertEqual(self.client.get(self.url, {"version": self.current}).context["page"].paginator.count, 2)
+        self.assertEqual(self.client.get(self.url, {"version": self.current}).context["page"].paginator.count, 3)
         for params in ({"scope": "older"}, {"q": "android"}, {"q": PREVIOUS[:5]}, {"status": "waiting"}):
             result = self.client.get(self.url, params)
             self.assertContains(result, "等待操作结束")
@@ -85,8 +86,48 @@ class PWAAdminTests(AdminLoginBase):
         versions = self.client.get(self.url, {"tab": "versions"})
         rows = list(versions.context["page"])
         self.assertEqual([(r["version"], r["users"], r["devices"]) for r in rows], [
-            (self.current, 1, 2), (PREVIOUS, 1, 1),
+            (self.current, 1, 3), (PREVIOUS, 1, 1),
         ])
+
+    def test_retained_devices_keep_owner_filters_and_events_without_a_session(self):
+        self.submit()
+        mac = _report(
+            self.member, "Old login name", version=self.current, install_hash="b" * 64,
+            runtime_name="macOS · Chrome", device_kind="desktop", display_mode="standalone",
+        )
+        mac.events.create(version=PREVIOUS, target_version=self.current, status="success")
+        legacy = _report(self.member, "Old phone", version=PREVIOUS)
+        legacy.events.create(version=PREVIOUS, target_version=self.current, status="detected")
+        _report(self.user, "Desktop", version=self.current)
+        mac.device.session.delete()
+        legacy.device.session.delete()
+
+        result = self.client.get(self.url)
+        stats = result.context["summary"]
+        self.assertEqual((stats["users"], stats["active"], stats["succeeded"]), (2, 3, 1))
+        self.assertContains(result, "包含已退出登录的设备")
+        self.assertContains(result, f"device={mac.pk}#records")
+        versions = list(self.client.get(self.url, {"tab": "versions"}).context["page"])
+        self.assertEqual([(r["version"], r["users"], r["devices"]) for r in versions], [
+            (self.current, 2, 2), (PREVIOUS, 1, 1),
+        ])
+        for tab in ("devices", "events"):
+            with self.subTest(tab=tab):
+                response = self.client.get(self.url, {"tab": tab, "q": self.member.username, "kind": "desktop"})
+                self.assertEqual(response.context["page"].paginator.count, 1)
+                self.assertContains(response, "macOS · Chrome")
+                self.assertContains(response, "电脑 · 独立窗口")
+                for private in (mac.install_hash, self.member.email, "Old login name", "192.0.2.50"):
+                    self.assertNotContains(response, private)
+                legacy_row = self.client.get(self.url, {"tab": tab, "q": "未知设备"})
+                self.assertEqual(legacy_row.context["page"].paginator.count, 1)
+                self.assertContains(legacy_row, self.member.username)
+                self.assertNotContains(legacy_row, "未知设备（登录时）")
+                self.assertNotContains(legacy_row, "Old phone")
+        history = self.client.get(self.url, {"tab": "events", "device": mac.pk})
+        self.assertEqual(history.context["page"].paginator.count, 1)
+        self.assertContains(history, "macOS · Chrome")
+        self.assertNotContains(history, "未知设备")
 
     def test_events_count_only_verified_successes_and_distinguish_check_errors(self):
         self.submit()
@@ -96,11 +137,12 @@ class PWAAdminTests(AdminLoginBase):
         for status, reason in (("waiting", "busy"), ("reloading", ""), ("failed", "timeout")):
             second.events.create(version=PREVIOUS, target_version=self.current, status=status, reason=reason)
         self.assertIsNone(self.client.get(self.url).context["summary"]["success_rate"])
+        too_old = _report(self.member, "Outside retention", version=self.current, active_days=91)
         first.events.create(
             version="f" * 20, target_version=PREVIOUS, status="success", created_at=timezone.now() - timedelta(days=35),
         )
         for item, status, reason in (
-            (first, "success", ""), (expired, "success", ""),
+            (first, "success", ""), (expired, "success", ""), (too_old, "success", ""),
             (second, "failed", "stale"), (second, "failed", "network"), (second, "detected", ""),
         ):
             PWAEvent.objects.create(
@@ -108,10 +150,12 @@ class PWAAdminTests(AdminLoginBase):
             )
         results = self.client.get(self.url, {"tab": "events"})
         counts = results.context["summary"]
-        self.assertEqual((counts["succeeded"], counts["reload_failed"]), (1, 1))
-        self.assertEqual(counts["success_rate"], "50.0%")
-        self.assertContains(results, "自动升级成功率 <strong>50.0%</strong>")
-        self.assertEqual(results.context["page"].paginator.count, 7)
+        self.assertEqual((counts["succeeded"], counts["reload_failed"]), (2, 1))
+        self.assertEqual(counts["success_rate"], "66.7%")
+        self.assertContains(results, "自动升级成功率 <strong>66.7%</strong>")
+        self.assertContains(results, "Expired")
+        self.assertNotContains(results, "Outside retention")
+        self.assertEqual(results.context["page"].paginator.count, 8)
         failed = self.client.get(self.url, {"tab": "events", "status": "reload_failed"})
         self.assertContains(failed, "重载后版本未更新")
         self.assertNotContains(failed, "网络连接异常")
@@ -158,11 +202,17 @@ class PWAAdminTests(AdminLoginBase):
         for i in range(PAGE_SIZE + 1):
             item = _report(self.member, f"Mobile-{i}", version=PREVIOUS, device_kind="phone")
             PWAEvent.objects.create(pwa=item, version=PREVIOUS, target_version=self.current, status="waiting")
+            if i % 2:
+                item.device.session.delete()
         for tab in ("devices", "events", "versions"):
             with self.subTest(tab=tab), CaptureQueriesContext(connection) as sql:
                 response = self.client.get(self.url, {"tab": tab, "kind": "phone", "q": "member"})
                 self.assertEqual(response.status_code, 200)
-                self.assertLessEqual(len([q for q in sql if "accounts_pwa" in q["sql"]]), 4)
+                queries = [q["sql"] for q in sql if "accounts_pwa" in q["sql"]]
+                self.assertLessEqual(len(queries), 4)
+                for query in queries:
+                    for private in ("install_hash", "login_ip", "session_id", "django_session"):
+                        self.assertNotIn(private, query)
                 self.assertLessEqual(len(sql), 12)
                 if tab != "versions":
                     self.assertEqual(len(response.context["page"]), PAGE_SIZE)
@@ -185,6 +235,7 @@ class PWAAdminBrowserTests(BrowserLiveServerTestCase):
         PWAEvent.objects.create(
             pwa=waiting, version=PREVIOUS, target_version=pwa.version(), status="waiting", reason="busy",
         )
+        waiting.device.session.delete()
         page = self.page
         page.goto(reverse("admin:login"))
         page.fill("#id_username", "pwa_manager")
