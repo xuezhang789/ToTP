@@ -18,6 +18,9 @@ ADMIN_LOGIN_WINDOW_SECONDS=900
 # 登录、注册及找回密码的滑动拼图有效期（秒，允许 30 至 300）。通过后凭据仅可使用一次。
 AUTH_CAPTCHA_TTL_SECONDS=120
 
+# 仅统计已登录、通过独立应用窗口上报的 PWA 版本。关闭统计不影响自动更新。
+DJANGO_PWA_REPORTING_ENABLED=1
+
 # 免登录验证码工具。启用开关在各环境文件中，以下限制仅在工具开启时生效。
 # 每个 IP 同时受两组限制，默认每分钟 20 次、每 10 分钟 60 次。
 TOTP_EXTERNAL_TOTP_RATE_LIMIT=20
