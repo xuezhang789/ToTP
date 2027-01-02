@@ -22,7 +22,16 @@ class BrandPageTests(SimpleTestCase):
         self.assertContains(response, 'rel="apple-touch-icon"', count=1)
         self.assertContains(response, 'rel="manifest"', count=1)
         manifest = json.loads(Path(finders.find("brand/app.webmanifest")).read_text())
-        self.assertEqual(manifest["start_url"], "/")
+        self.assertEqual(manifest["display"], "standalone")
+        for key in ("id", "start_url", "scope"):
+            self.assertEqual(manifest[key], reverse("dashboard"))
+        self.assertEqual(
+            [entry["url"] for entry in manifest["shortcuts"]],
+            [reverse("totp:list"), reverse("totp:teams")],
+        )
+        regular = {icon["sizes"] for icon in manifest["icons"] if icon.get("purpose", "any") == "any"}
+        self.assertTrue({"192x192", "512x512"} <= regular)
+        self.assertTrue(any(icon.get("purpose") == "maskable" for icon in manifest["icons"]))
         for icon in manifest["icons"]:
             self.assertTrue(finders.find("brand/" + icon["src"]))
         for theme in ("light", "dark"):
