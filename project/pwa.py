@@ -8,6 +8,7 @@ from django.contrib.staticfiles.storage import staticfiles_storage
 from django.http import HttpResponse
 from django.template.loader import render_to_string
 from django.urls import reverse
+from django.utils.crypto import salted_hmac
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
@@ -45,9 +46,21 @@ def version():
     )
 
 
+def report_scope(request):
+    """隔离同一窗口中不同的登录会话。仅用于去重与校验，不能用于登录。"""
+    user = getattr(request, "user", None)
+    if not settings.PWA_REPORTING_ENABLED or not user or not user.is_authenticated:
+        return ""
+    key = request.session.session_key
+    if not key:
+        return ""
+    return salted_hmac("pwa.report", key, algorithm="sha256").hexdigest()[:16]
+
+
 def page_context(request):
     return {
         "pwa_version": version,
+        "pwa_scope": lambda: report_scope(request),
         "pwa_auto_refresh": (
             request.method == "GET" and getattr(request.resolver_match, "view_name", None) in REFRESH_VIEWS
         ),

@@ -254,6 +254,9 @@ LOGOUT_REDIRECT_URL = LOGIN_URL
 CSP_ENABLED = _env_bool("DJANGO_CSP", not DEBUG)
 CSP_REPORT_ONLY = _env_bool("DJANGO_CSP_REPORT_ONLY", DEBUG)
 
+# 可单独关闭已登录 PWA 的版本统计，匿名版本检查和自动更新不受影响。
+PWA_REPORTING_ENABLED = _env_bool("DJANGO_PWA_REPORTING_ENABLED", True)
+
 # 免登录验证码工具
 # 同时控制工具页面和生成接口。调试环境默认开启，生产环境默认关闭。
 EXTERNAL_TOOL_ENABLED = _env_bool("TOTP_EXTERNAL_TOOL_ENABLED", DEBUG)

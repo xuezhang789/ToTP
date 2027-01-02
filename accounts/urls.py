@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import captcha, devices, passkeys, privacy, recovery, views
+from . import captcha, devices, passkeys, privacy, pwa_reports, recovery, views
 
 app_name = "accounts"
 urlpatterns = [
@@ -23,6 +23,7 @@ urlpatterns = [
     path("recover/", recovery.recover, name="recovery_login"),
     path("privacy/", privacy.configure, name="privacy"),
     path("activity/", privacy.touch, name="touch"),
+    path("api/pwa/", pwa_reports.report, name="pwa_report"),
     path("devices/", devices.device_list, name="devices"),
     path("devices/revoke/", devices.revoke, name="device_revoke"),
     path("devices/notices/", devices.notices, name="device_notices"),

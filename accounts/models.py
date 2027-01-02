@@ -87,6 +87,56 @@ class LoginDevice(models.Model):
         ordering = ["-last_active_at", "-pk"]
 
 
+class PWADevice(models.Model):
+    """已登录独立窗口的最近一次观测。复用登录设备，退出时随会话清理。"""
+
+    class Status(models.TextChoices):
+        CURRENT = "current", "已上报"
+        DETECTED = "detected", "发现新版"
+        WAITING = "waiting", "等待更新"
+        RELOADING = "reloading", "正在重载"
+        SUCCESS = "success", "自动升级成功"
+        FAILED = "failed", "更新异常"
+
+    class Reason(models.TextChoices):
+        NETWORK = "network", "网络连接异常"
+        TIMEOUT = "timeout", "版本检测超时"
+        RESPONSE = "response", "版本响应异常"
+        RELOAD = "reload", "无法重载页面"
+        STALE = "stale", "重载后版本未更新"
+        BUSY = "busy", "等待操作结束"
+        NAVIGATION = "navigation", "等待切换页面"
+
+    device = models.OneToOneField(LoginDevice, primary_key=True, on_delete=models.CASCADE, related_name="pwa")
+    version = models.CharField(max_length=20, db_index=True)
+    target_version = models.CharField(max_length=20, blank=True)
+    status = models.CharField(max_length=12, choices=Status.choices, default=Status.CURRENT)
+    reason = models.CharField(max_length=12, choices=Reason.choices, blank=True)
+    last_seen_at = models.DateTimeField(default=timezone.now, db_index=True)
+    last_checked_at = models.DateTimeField(null=True)
+    last_success_at = models.DateTimeField(null=True)
+    updated_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        verbose_name = "PWA 版本管理"
+        default_permissions = ("view",)
+
+
+class PWAEvent(models.Model):
+    """只保留状态变化。版本方向始终为升级前 → 目标，时间取服务端接收时间。"""
+
+    pwa = models.ForeignKey(PWADevice, on_delete=models.CASCADE, related_name="events", db_index=False)
+    version = models.CharField(max_length=20)
+    target_version = models.CharField(max_length=20, blank=True)
+    status = models.CharField(max_length=12, choices=PWADevice.Status.choices)
+    reason = models.CharField(max_length=12, choices=PWADevice.Reason.choices, blank=True)
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        default_permissions = ()
+        indexes = [models.Index(fields=["pwa", "-created_at", "-id"])]
+
+
 class LoginNotice(models.Model):
     """用户开启新设备邮件提醒后创建，停用时移除。"""
 
