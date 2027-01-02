@@ -1,13 +1,21 @@
 // 页面内容仍由服务器提供。安装和更新都不缓存用户数据。
 (() => {
-  if (!window.isSecureContext || window.top !== window) return;
+  if (!window.isSecureContext) return;
 
-  const script = document.currentScript;
+  // 旧列表只合并服务端返回的表格行。过渡组件随行加载，仅服务同源的旧版顶层列表。
+  const transition = document.currentScript.hasAttribute('data-list-transition');
+  const app = transition ? window.parent : window;
+  if (app !== window.top) return;
+  if (transition && !window.frameElement?.matches('#tbody iframe[data-list-transition]')) return;
+  const doc = app.document;
+  const script = transition ? doc.querySelector('script[data-worker="/sw.js"]') : document.currentScript;
+  if (!script || (transition && (script.hasAttribute('data-periodic') ||
+      !['/', '/codes/'].includes(app.location.pathname)))) return;
   const { worker, version } = script.dataset;
-  const appWindow = window.matchMedia(
-    '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen), (display-mode: window-controls-overlay)'
-  );
-  const inApp = () => appWindow.matches || navigator.standalone === true;
+  // 普通浏览器进入全屏并不代表已安装应用。
+  const appModes = '(display-mode: standalone), (display-mode: minimal-ui), (display-mode: window-controls-overlay)';
+  const appWindow = app.matchMedia(appModes);
+  const inApp = () => appWindow.matches || app.navigator.standalone === true;
   let registration;
 
   async function register() {
@@ -19,49 +27,84 @@
       // 隐私窗口或存储策略可能禁用 Service Worker，网页操作仍然可用。
     }
   }
-  register();
 
   function canRefresh() {
-    if (document.body.hidden || !document.getElementById('appMain')) return false;
-    if (document.activeElement?.matches('input, textarea, select, [contenteditable]') ||
-        window.getSelection()?.isCollapsed === false) return false;
-    if (document.querySelector(
+    if (!doc.body || doc.body.hidden || !doc.getElementById('appMain')) return false;
+    if (doc.activeElement?.matches('input, textarea, select, [contenteditable]') ||
+        app.getSelection()?.isCollapsed === false) return false;
+    if (doc.querySelector(
       'dialog[open], .modal.show, .modal-backdrop, .offcanvas.show, .dropdown-menu.show, [aria-expanded="true"], ' +
       '.app-nav-busy, [aria-busy="true"], [data-app-submitting], .app-message, .toast.show, ' +
-      '#trashForm[data-has-selection], .team-inbox[open], .welcome-guide input:checked:not([checked])'
+      '#trashForm[data-has-selection], .team-inbox[open], .welcome-guide input:checked:not([checked]), ' +
+      '#tbody tr.is-open, #bulkBar:not([hidden]), .token-manage select:disabled'
     )) return false;
-    for (const input of document.querySelectorAll('main input[type="search"]')) {
+    for (const input of doc.querySelectorAll('main input[type="search"]')) {
       if (!input.closest('.modal') && (input.value || input.value !== input.defaultValue)) return false;
     }
-    // 列表等模块可根据各自的同步进度和未完成操作推迟刷新。
-    return document.dispatchEvent(new Event('pwa:beforerefresh', { cancelable: true }));
+    if (transition) {
+      // 最早的页面没有 pwa:beforerefresh，使用它已有的可见状态，保留临时遮罩和等待换码。
+      const list = doc.getElementById('tbody');
+      if (!list?.contains(window.frameElement) || doc.getElementById('q')?.value ||
+          (list.querySelector('tr[data-id]') && doc.getElementById('refreshStatus')?.dataset.state !== 'ok') ||
+          list.querySelector('.wait-code[data-next="waiting"], .wait-code[data-next="ready"], .reveal-code[aria-pressed="true"]')) return false;
+      if (doc.querySelector('#maskCodes[aria-pressed="true"]') && !window.frameElement.hasAttribute('data-default-mask')) {
+        try {
+          if (app.sessionStorage.getItem('totp:mask:' + list.dataset.viewer) !== '1') return false;
+        } catch { return false; }
+      }
+    }
+    return doc.dispatchEvent(new app.Event('pwa:beforerefresh', { cancelable: true }));
   }
 
   function watchUpdates() {
-    let current, nextCheck = 0, blurred = false;
-    let requestedVersion = version;
-    const available = () => inApp() && !document.hidden && !document.fullscreenElement && navigator.onLine;
+    const interval = 30 * 60 * 1000;
+    const retry = 30 * 1000;
+    const idleTime = 10000;
+    let current, timer, nextCheck = 0, blurred = false, offline = false;
+    let requestedVersion = version, lastActivity = -Infinity;
+    const available = () => inApp() && !doc.hidden && !doc.fullscreenElement &&
+      !blurred && !offline && app.navigator.onLine;
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
-
+    const lifetime = new AbortController();
+    const listen = (node, name, fn, capture = false) => {
+      node.addEventListener(name, fn, { signal: lifetime.signal, passive: true, capture });
+    };
     function suspend() {
+      clearTimeout(timer);
+      timer = null;
       current?.abort();
       current = null;
     }
+    // 只保留一个前台计时器。恢复、联网和定时探测共用节流窗口及在途请求。
+    function schedule(ms = interval) {
+      clearTimeout(timer);
+      timer = null;
+      if (!available()) return;
+      timer = setTimeout(() => {
+        timer = null;
+        if (!available()) return;
+        // 长时间编辑只在本地等待，恢复空闲后重新确认服务器版本。
+        if (ms === retry && (performance.now() - lastActivity < idleTime || !canRefresh())) {
+          schedule(retry);
+          return;
+        }
+        check(true);
+      }, ms);
+    }
 
-    async function check() {
-      if (!available() || current || Date.now() < nextCheck) return;
-      // 合并同一次恢复触发的多个事件。网络异常也不连续请求。
+    async function check(timed = false) {
+      if (!available() || current) return;
+      if (Date.now() < nextCheck) {
+        if (!timer) schedule();
+        return;
+      }
+      schedule();
       nextCheck = Date.now() + 3000;
       const attempt = new AbortController();
       current = attempt;
       const { signal } = attempt;
       const timeout = setTimeout(() => attempt.abort(), 8000);
-      // 即使手势或提交在请求完成前已结束，本轮也不要替用户刷新。
-      let interacted = false;
-      const markActive = () => { interacted = true; };
-      for (const name of ['pointerdown', 'touchstart', 'keydown', 'click', 'input', 'wheel', 'scroll', 'submit']) {
-        document.addEventListener(name, markActive, { signal, passive: true, capture: true });
-      }
+      const activity = lastActivity;
       try {
         const response = await fetch(worker, {
           method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
@@ -72,26 +115,36 @@
           nextCheck = Date.now() + 60000;
           return;
         }
-        // 新 Worker 可以先接管网络请求。已打开的文档只在安全时重新加载。
         if (registration && latest !== requestedVersion) {
           requestedVersion = latest;
           registration.update().catch(() => { requestedVersion = version; });
         }
-        if (interacted || !script.hasAttribute('data-auto-refresh')) return;
-        await delay(2000);
-        // 切回列表后，账号和验证码可能仍在顺序同步。只等待本轮同步，最多等到本轮超时。
-        while (!signal.aborted && !interacted && document.querySelector(
+        if (!script.hasAttribute('data-auto-refresh') && !(transition && !version)) return;
+        // 发现新版后，先等本轮操作与验证码同步结束。忙碌时推迟，不能直接重放旧的探测结果。
+        const quiet = timed || transition ? idleTime : 2000;
+        const interrupted = () => activity !== lastActivity || performance.now() - lastActivity < quiet;
+        await delay(transition ? 5000 : 2000);
+        while (!signal.aborted && !interrupted() && doc.querySelector(
           '.token-panel[aria-busy="true"], #manualRefreshBtn[aria-busy="true"]'
         )) await delay(250);
-        if (signal.aborted || interacted || !available() || !canRefresh()) return;
-        // 防止滚动发布期间不同进程短时返回不同版本，导致同一窗口连续重载。
+        if (current !== attempt || !available()) return;
+        if (signal.aborted || interrupted() || !canRefresh()) {
+          schedule(retry);
+          return;
+        }
+        // 滚动发布时避免连续重载。过渡成功后即由新页面接管，同一窗口不重复过渡。
+        const storage = app.sessionStorage;
         const key = 'totp:pwa:last-refresh';
-        const elapsed = Date.now() - Number(sessionStorage.getItem(key));
+        const elapsed = Date.now() - Number(storage.getItem(key));
         if (elapsed >= 0 && elapsed < 60000) return;
-        sessionStorage.setItem(key, String(Date.now()));
-        location.reload();
+        if (transition) {
+          if (storage.getItem('totp:pwa:list-transition') === latest) return;
+          storage.setItem('totp:pwa:list-transition', latest);
+        }
+        storage.setItem(key, String(Date.now()));
+        app.location.reload();
       } catch {
-        // 弱网、离线或禁用存储时保留当前页面，下次回到前台再检查。
+        // 弱网、离线或禁用存储时保留当前页面，等待下次检查。
       } finally {
         clearTimeout(timeout);
         attempt.abort();
@@ -99,26 +152,57 @@
       }
     }
 
-    document.addEventListener('visibilitychange', () => document.hidden ? suspend() : check());
-    window.addEventListener('pagehide', suspend);
-    window.addEventListener('pageshow', event => { if (event.persisted) check(); });
-    window.addEventListener('offline', () => {
+    function markActive() {
+      if (inApp()) lastActivity = performance.now();
+    }
+    for (const name of ['pointerdown', 'touchstart', 'keydown', 'click', 'input', 'wheel', 'scroll', 'submit']) {
+      listen(doc, name, markActive, true);
+    }
+    listen(doc, 'visibilitychange', () => doc.hidden ? suspend() : check());
+    listen(app, 'pagehide', suspend);
+    listen(app, 'pageshow', event => { if (event.persisted) check(); });
+    listen(app, 'offline', () => {
+      offline = true;
       nextCheck = 0;
       suspend();
     });
-    window.addEventListener('online', check);
-    window.addEventListener('blur', () => { blurred = true; suspend(); });
-    window.addEventListener('focus', () => {
-      if (blurred) check();
+    listen(app, 'online', () => { offline = false; check(); });
+    listen(app, 'blur', () => { blurred = true; suspend(); });
+    listen(app, 'focus', () => {
+      if (!blurred) return;
       blurred = false;
+      check();
     });
+    listen(doc, 'fullscreenchange', () => doc.fullscreenElement ? suspend() : check());
+    if (appWindow.addEventListener) listen(appWindow, 'change', () => inApp() ? schedule() : suspend());
+    if (transition) {
+      // 搜索、换页或重绘移除组件时，不在父窗口留下计时器或事件监听。
+      window.addEventListener('pagehide', event => {
+        if (!event.persisted) {
+          lifetime.abort();
+          suspend();
+        }
+      });
+      check();
+    } else schedule();
   }
-  if (version && typeof AbortController === 'function') watchUpdates();
+  if (transition) {
+    if (inApp() && typeof AbortController === 'function') watchUpdates();
+    return;
+  }
+  register();
+  if (version && typeof AbortController === 'function') {
+    // 普通标签页不安装交互监听器，用户将当前页面转为应用窗口后再启用。
+    if (inApp()) watchUpdates();
+    else appWindow.addEventListener?.('change', watchUpdates, { once: true });
+  }
 
   const trigger = document.querySelector('[data-install-app]');
   const dialog = document.getElementById('installApp');
   if (!trigger || !dialog?.showModal) return;
 
+  // 全屏浏览时仍收起安装引导，但不启动独立应用的版本检查。
+  const hideInstall = window.matchMedia(appModes + ', (display-mode: fullscreen)');
   const action = dialog.querySelector('[data-install-confirm]');
   const help = dialog.querySelector('[data-install-help]');
   const status = dialog.querySelector('[role="status"]');
@@ -139,7 +223,7 @@
   }
 
   function sync() {
-    trigger.hidden = installed || inApp();
+    trigger.hidden = installed || hideInstall.matches || navigator.standalone === true;
     if (trigger.hidden && dialog.open) dialog.close();
     action.hidden = !promptEvent && !prompting;
     action.disabled = prompting;
@@ -168,8 +252,8 @@
     promptEvent = null;
     sync();
   });
-  if (appWindow.addEventListener) appWindow.addEventListener('change', sync);
-  else appWindow.addListener?.(sync);
+  if (hideInstall.addEventListener) hideInstall.addEventListener('change', sync);
+  else hideInstall.addListener?.(sync);
   window.addEventListener('pageshow', sync);
   sync();
 
