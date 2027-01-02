@@ -509,6 +509,12 @@ textarea.form-control {
   align-items: center;
 }
 
+/* Google 的浅色按钮用负边距抵消 iframe 两侧的透明留白，压缩外框会裁掉右边缘。 */
+.auth-google-button iframe {
+  max-width: none;
+  color-scheme: light;
+}
+
 .auth-social-shell .text-danger { color: var(--app-danger) !important; }
 .auth-social-shell [role="status"]:empty { display: none; }
 .auth-social-shell [aria-busy="true"] { opacity: .6; }
