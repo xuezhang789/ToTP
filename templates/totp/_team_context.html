@@ -11,7 +11,7 @@
         <a href="{% url 'totp:list' %}?space=team:{{ team.id }}"{% if active == 'codes' %} aria-current="page"{% endif %}>
             <i class="bi bi-stopwatch" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>验证码</span>
         </a>
-        <a href="{% url 'totp:team_home' team.id %}"{% if active == 'members' %} aria-current="page"{% endif %}>
+        <a href="{% url 'totp:team_home' team.id %}"{% if active == 'members' or active == 'access' %} aria-current="page"{% endif %}>
             <i class="bi bi-people" aria-hidden="true"></i><span><span class="visually-hidden">团队</span>成员</span>
         </a>
         <a href="{% url 'totp:team_assets' team.id %}"{% if active == 'assets' %} aria-current="page"{% endif %}>

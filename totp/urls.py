@@ -1,6 +1,7 @@
 from django.urls import path
 
 from . import api, backup_center, bulk, preferences, saved_views, views
+from .member_access import member_access
 
 app_name = "totp"
 urlpatterns = [
@@ -51,6 +52,7 @@ urlpatterns = [
         name="team_revoke_all_share_links",
     ),
     # 成员与邀请。
+    path("members/<int:team_id>-<int:member_id>/", member_access, name="member_access"),
     path("members/<int:team_id>-add/", views.team_add_member, name="team_add_member"),
     path(
         "members/<int:team_id>-<int:member_id>-role/",

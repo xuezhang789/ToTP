@@ -1,0 +1,61 @@
+{% extends 'totp/_team_page.html' %}
+{% block title %}成员权限与交接{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='成员权限与交接' active='access' %}
+<div class="settings-grid">
+    <section class="account-panel">
+        <div class="team-panel-heading">
+            <h2 class="text-break"><i class="bi bi-person-check" aria-hidden="true"></i>{{ target.user.username }}</h2>
+            <span class="account-state role-{{ target.role }}">{{ target.get_role_display }}</span>
+        </div>
+        <p class="settings-note">可用资产 {{ page_obj.paginator.count }} 项。另有 {{ unassigned }} 个未归属账号和 {{ shared }} 个个人共享账号，团队全员可用。</p>
+        <ul class="settings-list">
+            {% for asset in page_obj %}
+            <li class="settings-row">
+                <i class="bi bi-folder2" aria-hidden="true"></i>
+                <div>
+                    <a href="{% url 'totp:team_asset_detail' team.id asset.pk %}"><strong>{{ asset.name }}</strong></a>
+                    <small>{{ asset.codes }} 个账号 · {{ asset.sources|join:"、" }}</small>
+                </div>
+                <span class="account-state">{{ asset.level }}</span>
+            </li>
+            {% empty %}<li class="settings-empty">暂无可用资产</li>{% endfor %}
+        </ul>
+        {% include 'totp/_pagination.html' with pagination_label='可用资产分页' %}
+        <a href="{% url 'totp:team_home' team.id %}#members">返回成员列表</a>
+    </section>
+    <div class="settings-column">
+        <section class="account-panel">
+            <h2><i class="bi bi-briefcase" aria-hidden="true"></i>负责的资产<span class="account-count">{{ owned|length }}</span></h2>
+            {% if owned %}
+            <div class="settings-inline text-break">{% for id,name,updated in owned %}<a href="{% url 'totp:team_asset_detail' team.id id %}">{{ name }}</a>{% endfor %}</div>
+            {% endif %}
+            <p class="settings-note">负责人仅标记分工，不授予访问权限。</p>
+        </section>
+        {% if can_remove %}
+        <section class="account-panel">
+            <h2><i class="bi bi-person-dash" aria-hidden="true"></i>离队影响</h2>
+            <p class="settings-note">移除时将撤销 {{ own_shares }} 个个人共享、{{ links.revoked }} 条发出或指定本人账号接收的有效链接，以及 {{ pending }} 个待确认邀请。团队账号将保留。</p>
+            {% if links.emails %}
+            <p class="alert alert-warning">还有 {{ links.emails }} 条团队邮箱链接不会随离队失效，请<a class="alert-link" href="{% url 'totp:one_time_team_audit' team.id %}">核对接收人</a>。</p>
+            {% endif %}
+            <form method="post" action="{% url 'totp:team_remove_member' team.id target.id %}" class="settings-column">
+                {% csrf_token %}
+                <input type="hidden" name="previous_role" value="{{ target.role }}">
+                <input type="hidden" name="handoff_version" value="{{ handoff_version }}">
+                {% if owned %}
+                <div>
+                    <label for="successor" class="form-label">转交全部负责的资产</label>
+                    <select class="form-select" id="successor" name="successor">
+                        <option value="">不转交，移除原负责人标记</option>
+                        {% for m in successors %}<option value="{{ m.pk }}">{{ m.user.username }}</option>{% endfor %}
+                    </select>
+                </div>
+                {% endif %}
+                <button type="submit" class="btn btn-outline-danger" data-confirm-title="确认离队" data-confirm="移除 {{ target.user.username }} 并按当前选择处理资产？" data-confirm-hint="成员将失去团队访问权限。请确认已检查分享链接和负责人。" data-confirm-ok="确认移除">移除成员</button>
+            </form>
+        </section>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

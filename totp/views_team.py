@@ -428,7 +428,7 @@ def _return_to_members(request, team_id):
 def team_remove_member(request, team_id: int, member_id: int):
     leaving = request.POST.get("action") == "leave"
     try:
-        membership = _get_team_membership(request.user, team_id)
+        membership = _get_team_membership(request.user, team_id, for_update=True)
     except Http404:
         if not leaving:
             raise
@@ -477,6 +477,14 @@ def team_remove_member(request, team_id: int, member_id: int):
         messages.info(request, "成员角色已变化，请核对后再移除。")
         return _return_to_members(request, team_id)
 
+    transferred = {}
+    if "handoff_version" in request.POST or "successor" in request.POST:
+        from .member_access import handoff
+        try:
+            transferred = handoff(target, request.POST)
+        except ValueError as error:
+            messages.warning(request, str(error))
+            return redirect("totp:member_access", team_id, member_id)
     _cleanup_team_asset_user_roles(team=membership.team, user_id=target.user_id)
     log_team_audit(
         membership.team,
@@ -484,7 +492,7 @@ def team_remove_member(request, team_id: int, member_id: int):
         TeamAudit.Action.MEMBER_REMOVED,
         target_user=target.user,
         old_value=target.role,
-        metadata={"membership_id": target.id, **_end_delegated_access(target, departing=True)},
+        metadata={"membership_id": target.id, **transferred, **_end_delegated_access(target, departing=True)},
     )
     target.delete()
     messages.success(request, f"{target.user} 已被移出团队")

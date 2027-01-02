@@ -19,7 +19,7 @@
                 <span class="team-monogram" aria-hidden="true">{{ m.user.username|slice:":1"|upper }}</span>
                 <div class="member-info">
                     <div class="settings-inline">
-                        <strong>{{ m.user.username }}</strong>
+                        {% if can_manage %}<a href="{% url 'totp:member_access' team.id m.pk %}" class="link-underline-opacity-0 link-underline-opacity-100-hover" title="查看成员权限"><strong>{{ m.user.username }}</strong></a>{% else %}<strong>{{ m.user.username }}</strong>{% endif %}
                         {% if m.user_id == user.id %}<span class="team-self">我</span>{% endif %}
                     </div>
                     {% if can_manage and m.user.email %}<small>{{ m.user.email }}</small>{% endif %}

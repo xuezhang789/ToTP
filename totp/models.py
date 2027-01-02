@@ -264,14 +264,40 @@ class TeamAssetQuerySet(models.QuerySet):
         managers = memberships.filter(role__in=TeamMembership.Role.manager_roles())
         # 用成员关系而非用户标识授权。成员离开团队时级联清理，重新加入不继承。
         grants = memberships.filter(team_id=models.OuterRef("team_id"))
+        groups = TeamMemberGroup.objects.filter(
+            team_id=models.OuterRef("team_id"), members__team_id=models.F("team_id"),
+            members__user=user, team__dissolved_at__isnull=True,
+        )
+        # 快速读取缓存编译后的 SQL，时间窗口必须在每次执行时由数据库判断。
+        temporary = TeamAccessRequest.objects.filter(
+            member__user=user, member__team_id=models.OuterRef("team_id"),
+            member__team__dissolved_at__isnull=True, asset_id=models.OuterRef("pk"),
+            state=TeamAccessRequest.State.APPROVED,
+            starts_at__lte=models.functions.Now(), ends_at__gt=models.functions.Now(),
+        )
         assigned = (
-            models.Exists(grants.filter(viewable_assets=models.OuterRef("pk")))
+            models.Exists(temporary)
+            | models.Exists(grants.filter(viewable_assets=models.OuterRef("pk")))
             | models.Exists(grants.filter(editable_assets=models.OuterRef("pk")))
+            | models.Exists(groups.filter(usable_assets=models.OuterRef("pk")))
+            | models.Exists(groups.filter(editable_assets=models.OuterRef("pk")))
         )
         return self.filter(
             Q(team_id__in=managers.values("team_id"))
             | Q(access=TeamAsset.Access.ALL, team_id__in=memberships.values("team_id"))
             | (Q(access=TeamAsset.Access.SELECTED) & assigned)
+        )
+
+    def delegated_editable(self, membership):
+        """普通成员的资料编辑权限。编辑页、后台复核和保存共用同一规则。"""
+        editors = membership.editable_assets.filter(pk=models.OuterRef("pk"))
+        groups = membership.access_groups.filter(
+            team_id=membership.team_id, editable_assets=models.OuterRef("pk"),
+        )
+        return self.filter(
+            models.Exists(editors) | models.Exists(groups),
+            team_id=membership.team_id, team__dissolved_at__isnull=True,
+            access__in=(TeamAsset.Access.ALL, TeamAsset.Access.SELECTED),
         )
 
 
@@ -307,8 +333,64 @@ class TeamAsset(models.Model):
     def can_edit_details(self, membership):
         return membership.team_id == self.team_id and (
             membership.can_manage_entries
-            or (self.access != self.Access.MANAGERS and self.editors.filter(pk=membership.pk).exists())
+            or TeamAsset.objects.delegated_editable(membership).filter(pk=self.pk).exists()
         )
+
+
+class TeamMemberGroup(models.Model):
+    """成员组和资产均属于同一团队。用成员关系承接授权，离队时自然移出组。"""
+
+    team = models.ForeignKey(Team, related_name="member_groups", on_delete=models.CASCADE)
+    name = models.CharField(max_length=48)
+    members = models.ManyToManyField(TeamMembership, related_name="access_groups", blank=True)
+    usable_assets = models.ManyToManyField(TeamAsset, related_name="viewer_groups", blank=True)
+    editable_assets = models.ManyToManyField(TeamAsset, related_name="editor_groups", blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["name"]
+        constraints = [
+            models.UniqueConstraint(fields=("team", "name"), name="unique_team_member_group"),
+        ]
+
+
+class TeamAccessRequest(models.Model):
+    """仅申请验证码使用权。提交时绑定目标资产，获批后在指定时段内生效。"""
+
+    class State(models.TextChoices):
+        PENDING = "pending", "待审批"
+        APPROVED = "approved", "已批准"
+        DENIED = "denied", "已拒绝"
+        REVOKED = "revoked", "已撤销"
+        WITHDRAWN = "withdrawn", "已撤回"
+
+    @classmethod
+    def cancel_open(cls, records, actor, *, pending_only=False):
+        now = timezone.now()
+        states = [cls.State.PENDING] if pending_only else [cls.State.PENDING, cls.State.APPROVED]
+        return records.filter(state__in=states, ends_at__gt=now).update(
+            state=cls.State.REVOKED, decided_by=actor, decided_at=now,
+        )
+
+    member = models.ForeignKey(TeamMembership, related_name="access_requests", on_delete=models.CASCADE)
+    asset_name = models.CharField(max_length=80)
+    asset = models.ForeignKey(TeamAsset, null=True, related_name="access_requests", on_delete=models.CASCADE)
+    reason = models.CharField(max_length=200)
+    state = models.CharField(max_length=12, choices=State.choices, default=State.PENDING)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.ForeignKey(User, null=True, on_delete=models.SET_NULL, related_name="+")
+    decided_at = models.DateTimeField(null=True)
+
+    class Meta:
+        ordering = ["-pk"]
+        indexes = [
+            models.Index(fields=["member", "asset", "state", "ends_at"], name="member_asset_window_idx"),
+        ]
+        constraints = [
+            models.CheckConstraint(condition=Q(ends_at__gt=models.F("starts_at")), name="access_valid_window"),
+        ]
 
 
 def _asset_scope(user):

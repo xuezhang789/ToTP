@@ -1,6 +1,7 @@
 <div class="dropdown">
     <button type="button" class="btn btn-outline-secondary dropdown-toggle team-member-menu" data-bs-toggle="dropdown" aria-expanded="false" aria-label="管理 {{ m.user.username }}"><i class="bi bi-three-dots" aria-hidden="true"></i></button>
     <div class="dropdown-menu dropdown-menu-end">
+        <a class="dropdown-item" href="{% url 'totp:member_access' team.id m.pk %}"><i class="bi bi-person-check" aria-hidden="true"></i>权限与交接</a>
         {% if membership.role == 'owner' %}
         <form method="post" action="{% url 'totp:team_member_role' team.id m.id %}?{{ request.GET.urlencode }}">
             {% csrf_token %}
@@ -26,7 +27,7 @@
         <form method="post" action="{% url 'totp:team_remove_member' team.id m.id %}?{{ request.GET.urlencode }}">
             {% csrf_token %}
             <input type="hidden" name="previous_role" value="{{ m.role }}">
-            <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="该成员将失去团队访问权限。在本团队中，其发出的共享、链接和待确认邀请，以及指定其本站账号接收的链接都会撤销。" data-confirm-ok="移除"><i class="bi bi-person-dash" aria-hidden="true"></i>移除成员</button>
+            <button class="dropdown-item text-danger" data-confirm="移除 {{ m.user.username }}？" data-confirm-title="移除成员" data-confirm-hint="直接移除将清除负责人标记。如需转交，请取消并选择「权限与交接」。该成员将失去团队访问权限。在本团队中，其发出的共享、链接和待确认邀请，以及指定其本站账号接收的链接都会撤销。" data-confirm-ok="移除"><i class="bi bi-person-dash" aria-hidden="true"></i>移除成员</button>
         </form>
     </div>
 </div>
