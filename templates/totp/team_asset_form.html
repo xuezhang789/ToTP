@@ -82,7 +82,12 @@
                 </select>
                 <p class="form-text" id="assetEditorsNote">可在资产详情中编辑资料，不能分享、删除或调整归属。无需在上方重复选择。</p>
             </div>
-            {% if asset %}<p class="settings-note asset-warning">更改访问范围或授权名单会撤销该资产的有效分享链接。</p>{% endif %}
+            <p class="settings-note">通过<a href="{% url 'totp:team_groups' team.id %}">成员组</a>批量授权，组权限与个人授权合并生效。</p>
+            {% if asset %}
+            {% for group in viewer_groups %}<a href="{% url 'totp:team_groups' team.id %}?group={{ group.pk }}">仅使用 · {{ group.name }}</a>{% endfor %}
+            {% for group in editor_groups %}<a href="{% url 'totp:team_groups' team.id %}?group={{ group.pk }}">使用及编辑 · {{ group.name }}</a>{% endfor %}
+            <p class="settings-note asset-warning">更改访问范围或授权名单会撤销该资产的有效分享链接。重命名会撤销待审批申请。离开「指定成员可用」时撤销临时授权和组的仅使用授权。改为仅管理员可用还会移除组编辑权限。</p>
+            {% endif %}
         </section>
     </div>
     <div class="team-form-actions">

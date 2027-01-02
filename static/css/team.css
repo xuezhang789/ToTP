@@ -266,3 +266,26 @@
   .member-list .member-info small { grid-column-start: 1; }
   .team-entry-links .bi-chevron-right { display: none; }
 }
+
+/* 成员组的多选列表在触屏上也可直接逐项勾选。 */
+#groupEditor .form-label { font-size: .94rem; font-weight: 550; }
+#groupEditor legend .account-count { margin-left: .45rem; vertical-align: middle; }
+#groupEditor fieldset { min-width: 0; }
+.access-choices {
+  margin-top: .6rem;
+  padding: .25rem .85rem;
+  border: 1px solid var(--app-border-color);
+  border-radius: var(--app-radius-lg);
+  max-height: 17rem;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+.access-option, .access-asset { display: flex; align-items: center; gap: .65rem; min-height: 44px; }
+.access-option { cursor: pointer; font-size: .92rem; }
+.access-option .form-check-input { margin-top: 0; flex-shrink: 0; }
+.access-asset { flex-wrap: wrap; row-gap: 0; padding-block: .25rem; }
+.access-asset strong { margin-right: auto; font-weight: 600; font-size: .94rem; }
+.access-asset:not([hidden]) ~ .access-asset { border-top: 1px solid var(--app-border-color); }
+@media (max-width: 520px) {
+  .access-asset strong { flex-basis: 100%; padding-top: .45rem; }
+}

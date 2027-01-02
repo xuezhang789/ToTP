@@ -1,0 +1,87 @@
+{% extends 'totp/_team_page.html' %}
+{% load static %}
+{% block title %}成员组{% endblock %}
+{% block team_content %}
+{% include 'totp/_team_header.html' with title='成员组' active='access' %}
+<div class="settings-grid">
+    <div class="settings-column">
+        {% if preview %}
+        <section class="account-panel" id="groupPreview" aria-labelledby="previewHeading">
+            <h2 class="text-break" id="previewHeading"><i class="bi bi-shield-check" aria-hidden="true"></i>{% if delete %}删除{% else %}保存{% endif %}「{{ name }}」</h2>
+            <ul class="settings-list">
+                {% for label,values in changes %}
+                <li class="settings-row"><span>{{ label }}</span><strong>{{ values|join:"、" }}</strong><span class="account-count">{{ values|length }}</span></li>
+                {% endfor %}
+            </ul>
+            {% if affected_names %}<p class="settings-note text-break">涉及资产 · {{ affected_names|join:"、" }}</p>{% endif %}
+            <p class="settings-note">涉及 {{ affected }} 项资产，将撤销 {{ links }} 条有效分享链接。其他来源的权限继续生效。</p>
+            <form method="post" class="settings-actions">
+                {% csrf_token %}
+                <input type="hidden" name="revision" value="{{ revision }}">
+                <input type="hidden" name="preview" value="{{ preview }}">
+                <input type="hidden" name="name" value="{{ name }}">
+                {% if delete %}
+                    <button class="btn btn-danger" name="action" value="delete">确认删除成员组</button>
+                {% else %}
+                    {% for key,values in selected.items %}{% for id in values %}<input type="hidden" name="{{ key }}" value="{{ id }}">{% endfor %}{% endfor %}
+                    <button class="btn btn-primary" name="action" value="save">确认保存</button>
+                {% endif %}
+                <a class="btn btn-outline-secondary" href="{% if delete %}?group={{ group.pk }}{% else %}#groupEditor{% endif %}">{% if delete %}取消{% else %}继续调整{% endif %}</a>
+            </form>
+        </section>
+        {% endif %}
+        {% if not delete %}
+        <form method="post" class="account-panel" id="groupEditor">
+            {% csrf_token %}
+            <input type="hidden" name="revision" value="{{ revision }}">
+            <h2><i class="bi bi-people" aria-hidden="true"></i>{% if group.pk %}编辑成员组{% else %}新建成员组{% endif %}</h2>
+            <div>
+                <label class="form-label" for="groupName">组名</label>
+                <input id="groupName" name="name" class="form-control" value="{{ name }}" maxlength="48" required placeholder="例如 运维组">
+            </div>
+            <fieldset>
+                <legend class="form-label">组内成员</legend>
+                <p class="settings-note">成员继承本组权限，移出后保留个人和其他成员组的授权。管理员始终保留管理权限。</p>
+                <div class="access-choices" data-filter="搜索成员">
+                    {% for m in members %}
+                    <label class="access-option"><input class="form-check-input" type="checkbox" name="members" value="{{ m.pk }}"{% if m.pk in selected.members %} checked{% endif %}><span>{{ m.user.username }}{% if m.can_manage_entries %} · {{ m.get_role_display }}{% endif %}</span></label>
+                    {% endfor %}
+                </div>
+            </fieldset>
+            <fieldset>
+                <legend class="form-label">批量授权</legend>
+                <p class="settings-note">可为多个资产分别选择权限。编辑权限包含使用权限，仅能修改账号资料。仅管理员可用的资产不参与授权。</p>
+                <div class="access-choices" data-filter="搜索资产">
+                    {% for asset in assets %}
+                    <div class="access-asset">
+                        <strong>{{ asset.name }}</strong>
+                        {% if asset.access == 'selected' %}
+                        <label class="access-option"><input class="form-check-input" type="checkbox" name="usable_assets" value="{{ asset.pk }}"{% if asset.pk in selected.usable_assets %} checked{% endif %} aria-label="{{ asset.name }} 仅使用">仅使用</label>
+                        {% else %}<small class="settings-note">全员可用</small>{% endif %}
+                        <label class="access-option"><input class="form-check-input" type="checkbox" name="editable_assets" value="{{ asset.pk }}"{% if asset.pk in selected.editable_assets %} checked{% endif %} aria-label="{{ asset.name }} 使用及编辑">使用及编辑</label>
+                    </div>
+                    {% empty %}<p class="settings-note">暂无可授权资产，可先保存成员组，之后再添加资产。</p>{% endfor %}
+                </div>
+            </fieldset>
+            <div class="settings-actions">
+                <button type="submit" class="btn btn-primary" name="action" value="preview">预览变更</button>
+                {% if group.pk %}<button type="submit" class="btn btn-outline-danger" name="action" value="preview_delete" formnovalidate>删除成员组</button>{% endif %}
+            </div>
+        </form>
+        {% endif %}
+    </div>
+    <section class="account-panel">
+        <div class="team-panel-heading">
+            <h2><i class="bi bi-collection" aria-hidden="true"></i>团队成员组<span class="account-count">{{ groups|length }}</span></h2>
+            {% if group.pk %}<a class="btn btn-outline-primary" href="{{ request.path }}">新建成员组</a>{% endif %}
+        </div>
+        <ul class="settings-list">
+            {% for item in groups %}
+            <li class="settings-row"><i class="bi bi-people" aria-hidden="true"></i><div><strong>{{ item.name }}</strong><small>{{ item.size }} 位成员</small></div><a class="btn btn-outline-secondary" href="?group={{ item.pk }}" aria-label="编辑 {{ item.name }}">编辑</a></li>
+            {% empty %}<li class="settings-empty">创建成员组后，即可为多名成员统一分配资产。</li>{% endfor %}
+        </ul>
+        <a href="{% url 'totp:team_home' team.id %}">返回成员列表</a>
+    </section>
+</div>
+{% endblock %}
+{% block scripts %}{% if not delete %}<script src="{% static 'js/team_groups.js' %}"></script>{% endif %}{% endblock %}

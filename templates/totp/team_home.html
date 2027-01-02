@@ -45,6 +45,7 @@
             <h2 id="teamControls"><i class="bi bi-sliders" aria-hidden="true"></i>团队操作</h2>
             <div class="settings-actions">
                 <a class="btn btn-outline-primary" href="{% url 'totp:list' %}?space=team:{{ team.id }}&amp;modal=add"><i class="bi bi-plus-lg" aria-hidden="true"></i>添加账号</a>
+                <a class="btn btn-outline-secondary" href="{% url 'totp:team_groups' team.id %}"><i class="bi bi-people" aria-hidden="true"></i>成员组</a>
                 <button class="btn btn-outline-secondary" type="button" data-bs-toggle="offcanvas" data-bs-target="#teamActionsOffcanvas" aria-controls="teamActionsOffcanvas"><i class="bi bi-shield-check" aria-hidden="true"></i>分享与安全</button>
             </div>
             {% else %}

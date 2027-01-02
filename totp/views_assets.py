@@ -13,6 +13,7 @@ from django.views.decorators.http import require_GET, require_http_methods, requ
 from .details import DETAIL_FIELDS, clean_details
 from .models import (
     OneTimeLink,
+    TeamAccessRequest,
     TeamAsset,
     TeamAudit,
     TeamMembership,
@@ -218,6 +219,8 @@ def _asset_form(request, team_id, asset_id=None):
                     return redirect("totp:team_asset_detail", team_id, saved.pk)
     return render(request, "totp/team_asset_form.html", {
         "team": team, "membership": membership, "members": members, "asset": asset, "form": form,
+        "viewer_groups": asset.viewer_groups.filter(team=team) if asset else (),
+        "editor_groups": asset.editor_groups.filter(team=team) if asset else (),
         "access_choices": TeamAsset.Access.choices,
         "revision": revision or (_asset_revision(asset) if asset else ""), "conflict": status == 409,
     }, status=status)
@@ -256,16 +259,32 @@ def _save_asset(team, actor, asset, form, members):
     asset.watchers.set(watchers)
     asset.viewers.set(viewers)
     asset.editors.set(editors)
+    cancelled_requests = 0
+    if before and before["access"] != access:
+        # 收紧范围时清除不再适用的授权，以免以后切回时恢复旧权限。
+        if access != TeamAsset.Access.SELECTED:
+            asset.viewer_groups.clear()
+            cancelled_requests = TeamAccessRequest.cancel_open(asset.access_requests, actor)
+        if access == TeamAsset.Access.MANAGERS:
+            asset.editor_groups.clear()
+    if before and old_name != asset.name:
+        cancelled_requests += TeamAccessRequest.cancel_open(asset.access_requests, actor, pending_only=True)
+        # 已批准的权限继续跟随同一资产，列表与重复申请校验同步使用新名称。原名仍保留在审计中。
+        asset.access_requests.filter(
+            member__team=team, state=TeamAccessRequest.State.APPROVED, ends_at__gt=timezone.now(),
+        ).update(asset_name=asset.name)
     if before and before != after:
         # 旧分享链接绕过成员登录。权限修改与撤销分享在同一事务中完成。
         revoked = OneTimeLink.active.filter(entry__asset=asset).update(revoked_at=timezone.now())
         log_team_audit(
             team, actor, TeamAudit.Action.ASSET_ACCESS, old_value=old_name, new_value=asset.name,
-            metadata={"asset_id": asset.pk, "before": before, "after": after, "revoked_links": revoked},
+            metadata={"asset_id": asset.pk, "before": before, "after": after, "revoked_links": revoked,
+                      "revoked_requests": cancelled_requests},
         )
     log_team_audit(
         team, actor, action, old_value=old_name, new_value=asset.name,
-        metadata={"asset_id": asset.pk, "owners": sorted(owners), "watchers": sorted(watchers), **after},
+        metadata={"asset_id": asset.pk, "owners": sorted(owners), "watchers": sorted(watchers), **after,
+                  **({"revoked_requests": cancelled_requests} if cancelled_requests else {})},
     )
     return asset
 
@@ -406,9 +425,7 @@ def team_asset_entry_edit(request, team_id, asset_id, entry_id):
         team__memberships__role=membership.role, team__memberships__user=request.user,
     )
     if not membership.can_manage_entries:
-        entries = entries.filter(
-            asset__editors=membership, asset__access__in=(TeamAsset.Access.ALL, TeamAsset.Access.SELECTED),
-        )
+        entries = entries.filter(asset__in=TeamAsset.objects.delegated_editable(membership))
     if request.headers.get("X-Requested-With") == "asset-entry-access":
         if request.headers.get("X-Team-Viewer") != str(request.user.pk) or not entries.exists():
             raise Http404
