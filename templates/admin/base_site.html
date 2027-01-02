@@ -2,6 +2,7 @@
 {% load static %}
 
 {% block userlinks %}
+{% if perms.accounts.view_pwadevice %}<a href="{% url 'admin:pwa' %}">PWA 版本管理</a> /{% endif %}
 <a href="{% url 'admin:totp_setup' %}">二次验证</a> /
 {{ block.super }}
 {% endblock %}

@@ -21,6 +21,7 @@ from accounts import admin_totp, auth_service, captcha
 from accounts.backends import find_login_user
 from accounts.models import AdminTOTP, AuthAudit
 
+from .admin_pwa import pwa_overview
 from .admin_totp_setup import setup_totp
 from .admin_urls import compact_admin_urls
 from .utils import client_ip
@@ -198,6 +199,7 @@ class ProtectedAdminSite(AdminSite):
 
     def get_urls(self):
         return [
+            path("pwa/", self.admin_view(pwa_overview), {"site": self}, name="pwa"),
             path("setup/", self.admin_view(setup_totp), {"site": self}, name="totp_setup"),
             path("captcha/", captcha.challenge, {"admin_only": True}, name="captcha"),
             path("verify/", verify_totp, name="totp"),

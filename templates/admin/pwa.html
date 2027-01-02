@@ -1,0 +1,151 @@
+{% extends "admin/base_site.html" %}
+{% load static %}
+
+{% block extrastyle %}
+{{ block.super }}
+<link rel="stylesheet" href="{% static 'css/admin-pwa.css' %}">
+{% endblock %}
+{% block breadcrumbs %}
+<div class="breadcrumbs"><a href="{% url 'admin:index' %}">首页</a> &rsaquo; {{ title }}</div>
+{% endblock %}
+{% block content_title %}{% endblock %}
+
+{% block content %}
+<div id="admin-pwa">
+  <div class="pwa-heading">
+    <h1>{{ title }}</h1>
+    <span>服务端版本 <code>{{ current }}</code></span>
+  </div>
+  {% if not reporting %}<p class="pwa-hint">版本上报已关闭，以下仅显示已保留的历史数据。PWA 自动更新照常运行。</p>{% endif %}
+  <section class="pwa-overview" aria-label="近 30 天概览">
+    <div class="pwa-stats">
+      <div class="pwa-coverage">
+        最新版覆盖率
+        <strong>{{ summary.coverage|default:"—" }}</strong>
+        <progress aria-label="最新版设备占比" max="{{ summary.active|default:1 }}" value="{{ summary.latest }}"></progress>
+      </div>
+      <div>活跃用户<strong>{{ summary.users }}</strong></div>
+      <a href="?tab=devices#records">活跃设备<strong>{{ summary.active }}</strong></a>
+      <a href="?scope=latest#records">最新版<strong>{{ summary.latest }}</strong></a>
+      <a href="?scope=older#records">旧版本<strong>{{ summary.older }}</strong></a>
+      <a href="?status=waiting#records">等待更新<strong>{{ summary.waiting }}</strong></a>
+      <a href="?status=failed#records">最近状态异常<strong>{{ summary.failed }}</strong></a>
+    </div>
+    <div class="pwa-notes">
+      <strong>近 30 天</strong>
+      <span>自动升级成功率 <strong>{{ summary.success_rate|default:"—" }}</strong></span>
+      <a href="?tab=events&amp;status=success#records">自动升级成功 {{ summary.succeeded }} 次</a>
+      <a href="?tab=events&amp;status=reload_failed#records">重载失败 {{ summary.reload_failed }} 次</a>
+      <a href="?scope=inactive#records">超过 30 天未上报 {{ summary.inactive }} 台</a>
+      <details>
+        <summary>统计说明</summary>
+        <p>仅统计在独立应用窗口上报过版本、登录会话未过期的设备。按登录会话区分设备，同一账号可有多台设备。旧版首次上报前和普通网页访问不计入统计，无法追溯全部历史安装。</p>
+        <p>活跃指近 30 天有上报。覆盖率为上报版本与当前服务端版本一致的设备占活跃设备的比例。用户按账号去重，同一用户可出现在多个版本中。</p>
+        <p>自动升级成功率按成功次数除以已确认结果的重载总次数计算。只有自动重载后确认运行目标版本才算成功。待确认、等待更新和版本检测异常均不计入分母。没有已确认结果时显示「—」。</p>
+        <p>同版常规检查约每 30 分钟合并上报一次，显示的是最后收到的时间。每台设备显示近 30 天最多 {{ event_limit }} 条状态变化，退出登录后移除。超过 90 天未上报的设备不再显示。</p>
+      </details>
+    </div>
+  </section>
+  <section id="records" aria-label="版本与升级详情">
+    <nav class="pwa-tabs" aria-label="查看方式">
+      <a href="?tab=devices#records"{% if tab == "devices" %} aria-current="page"{% endif %}>设备明细</a>
+      <a href="?tab=versions#records"{% if tab == "versions" %} aria-current="page"{% endif %}>版本分布</a>
+      <a href="?tab=events#records"{% if tab == "events" %} aria-current="page"{% endif %}>升级记录</a>
+    </nav>
+    {% if tab == 'versions' %}
+      <p class="pwa-hint">近 30 天活跃设备按运行版本分组。同一账号可使用多个版本。</p>
+    {% else %}
+      <form class="pwa-filters" method="get" action="{{ request.path }}#records" role="search">
+        <input type="hidden" name="tab" value="{{ tab }}">
+        {% if device != None %}<input type="hidden" name="device" value="{{ device }}">{% endif %}
+        {% if version %}<input type="hidden" name="version" value="{{ version }}">{% endif %}
+        <input type="search" name="q" value="{{ search }}" aria-label="搜索用户、设备或版本" placeholder="搜索用户、设备或版本" maxlength="150" autocomplete="off">
+        {% if tab == 'devices' %}
+          <select name="scope" aria-label="设备范围">
+            <option value="active">近 30 天活跃</option>
+            <option value="latest"{% if scope == "latest" %} selected{% endif %}>活跃 · 最新版</option>
+            <option value="older"{% if scope == "older" %} selected{% endif %}>活跃 · 旧版本</option>
+            <option value="inactive"{% if scope == "inactive" %} selected{% endif %}>超过 30 天未上报</option>
+          </select>
+        {% endif %}
+        <select name="status" aria-label="升级状态">
+          <option value="">全部状态</option>
+          {% for value, label in choices %}
+            <option value="{{ value }}"{% if value == status %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <button class="button default" type="submit">筛选</button>
+        <a href="?tab={{ tab }}#records">重置</a>
+      </form>
+      {% if device != None %}<p class="pwa-hint">仅查看此设备的升级记录　<a href="?tab=events#records">查看全部设备</a></p>{% endif %}
+      {% if version %}<p class="pwa-hint">运行版本 <code>{{ version }}</code>　<a href="?tab=versions#records">返回版本分布</a></p>{% endif %}
+    {% endif %}
+
+    {% if page %}
+      <table class="pwa-data">
+        <thead>
+          <tr>
+            {% if tab == "versions" %}
+              <th scope="col">运行版本</th><th scope="col">用户数</th><th scope="col">活跃设备</th>
+              <th scope="col">设备占比</th><th scope="col">明细</th>
+            {% else %}
+              <th scope="col">用户与设备</th>
+              {% if tab == "events" %}
+                <th scope="col">来源版本 → 目标版本</th><th scope="col">升级状态</th><th scope="col">记录时间</th>
+              {% else %}
+                <th scope="col">运行版本</th><th scope="col">最近状态</th><th scope="col">上报与检测时间</th><th scope="col">最近自动升级成功</th>
+              {% endif %}
+            {% endif %}
+          </tr>
+        </thead>
+        <tbody>
+        {% for row in page %}
+          <tr>
+            {% if tab == "versions" %}
+              <th scope="row" data-field="运行版本"><code>{{ row.version }}</code>{% if row.version == current %}<small>最新版</small>{% endif %}</th>
+              <td data-field="用户数">{{ row.users }}</td>
+              <td data-field="活跃设备">{{ row.devices }}</td>
+              <td data-field="设备占比"><progress aria-label="设备占比" max="{{ summary.active|default:1 }}" value="{{ row.devices }}"></progress> {{ row.share|default:"—" }}</td>
+              <td data-field="明细"><a href="?version={{ row.version|urlencode }}#records">查看设备</a></td>
+            {% else %}
+              <th scope="row" data-field="用户与设备">{{ row.username }}<small>{{ row.device_label }}</small></th>
+              {% if tab == "events" %}
+                <td data-field="版本变更"><code>{{ row.version }}</code>{% if row.target_version %} → <code>{{ row.target_version }}</code>{% endif %}</td>
+              {% else %}
+                <td data-field="运行版本"><code>{{ row.version }}</code><small>{% if row.version == current %}最新版{% else %}旧版本{% endif %}</small></td>
+              {% endif %}
+              <td data-field="状态">
+                <span class="pwa-state state-{{ row.status }}">{% if row.status == "reloading" and tab == "devices" %}重载待确认{% else %}{{ row.get_status_display }}{% endif %}</span>
+                {% if row.reason %}<small>{{ row.get_reason_display }}</small>{% endif %}
+              </td>
+              {% if tab == "events" %}
+                <td data-field="记录时间">{{ row.created_at|date:"Y-m-d H:i:s" }}</td>
+              {% else %}
+                <td data-field="上报与检测时间">{{ row.last_seen_at|date:"Y-m-d H:i" }}<small>检测 {{ row.last_checked_at|date:"Y-m-d H:i"|default:"—" }}</small></td>
+                <td data-field="最近自动升级成功">{{ row.last_success_at|date:"Y-m-d H:i"|default:"—" }}<small><a href="?tab=events&amp;device={{ row.pk }}#records">升级记录</a></small></td>
+              {% endif %}
+            {% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      <nav class="pwa-pages" aria-label="分页">
+        共 {{ page.paginator.count }} 条
+        {% if page.has_other_pages %}
+          {% for num in pages %}
+            {% if num == page.number %}<strong aria-current="page">{{ num }}</strong>
+            {% elif num == page.paginator.ELLIPSIS %}{{ num }}
+            {% else %}<a href="{% querystring page=num %}#records">{{ num }}</a>{% endif %}
+          {% endfor %}
+        {% endif %}
+      </nav>
+    {% elif not summary.active and not summary.inactive %}
+      <p class="pwa-empty">暂无版本上报。用户登录并在独立 PWA 窗口运行支持上报的版本后，设备将显示在这里。</p>
+    {% elif tab == 'events' %}
+      <p class="pwa-empty">近 30 天内暂无符合条件的升级记录。</p>
+    {% else %}
+      <p class="pwa-empty">暂无符合条件的设备。</p>
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,177 @@
+from datetime import timedelta
+from unittest import skipUnless
+
+from django.conf import settings
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.contrib.sessions.models import Session
+from django.db import connection
+from django.test import override_settings
+from django.test.utils import CaptureQueriesContext
+from django.urls import reverse
+from django.utils import timezone
+
+from accounts.models import LoginDevice, PWADevice, PWAEvent
+from totp.tests.test_browser_e2e import BrowserLiveServerTestCase
+
+from . import pwa
+from .admin_pwa import PAGE_SIZE, _percentage
+from .test_admin import AdminLoginBase
+
+PREVIOUS = "1a2b3c4d5e6f709182ab"
+
+
+def _report(user, label, *, active_days=0, expired=False, **kwargs):
+    now = timezone.now()
+    session = Session.objects.create(
+        session_key=f"test-activity-{user.pk}-{label}", session_data="private",
+        expire_date=now + timedelta(days=-1 if expired else 1),
+    )
+    device = LoginDevice.objects.create(user=user, session=session, name=label, login_ip="192.0.2.50")
+    return PWADevice.objects.create(device=device, last_seen_at=now - timedelta(days=active_days), **kwargs)
+
+
+class PWAAdminTests(AdminLoginBase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("admin:pwa")
+        self.current = pwa.version()
+        self.member = get_user_model().objects.create_user("member_a", email="hidden@example.org")
+
+    def test_protected_read_only_page_and_model_permission(self):
+        self.assertEqual(self.url, self.index + "pwa/")
+        self.assertRedirects(self.client.get(self.url), f"{self.login}?next={self.url}")
+        self.client.force_login(self.user)
+        self.assertRedirects(self.client.get(self.url), f"{self.login}?next={self.url}")
+        self.user.is_superuser = False
+        self.user.save()
+        self.assertRedirects(self.submit(), self.index)
+        self.assertNotContains(self.client.get(self.index), self.url)
+        self.assertEqual(self.client.get(self.url).status_code, 403)
+        self.user.user_permissions.add(Permission.objects.get(codename="view_pwadevice"))
+        self.assertContains(self.client.get(self.index), self.url)
+        response = self.client.get(self.url)
+        self.assertContains(response, "暂无版本上报")
+        self.assertIsNone(response.context["summary"]["coverage"])
+        self.assertIsNone(response.context["summary"]["success_rate"])
+        self.assertIn("no-store", response["Cache-Control"])
+        self.assertEqual(self.client.post(self.url).status_code, 405)
+        with self.settings(PWA_REPORTING_ENABLED=False):
+            self.assertContains(self.client.get(self.url), "版本上报已关闭")
+
+    def test_active_users_devices_distribution_and_exclusions(self):
+        self.submit()
+        item = _report(self.member, "Android · Chrome", version=PREVIOUS, status="waiting", reason="busy")
+        _report(self.member, "Laptop", version=self.current)
+        _report(self.member, "Tablet", version=self.current, status="failed", reason="timeout")
+        _report(self.member, "Inactive", version=PREVIOUS, active_days=31)
+        _report(self.member, "Too old", version=PREVIOUS, active_days=91)
+        _report(self.member, "Expired", version=self.current, expired=True)
+        response = self.client.get(self.url)
+        stats = response.context["summary"]
+        self.assertEqual((stats["users"], stats["active"], stats["latest"], stats["older"]), (1, 3, 2, 1))
+        self.assertEqual((stats["waiting"], stats["failed"], stats["inactive"]), (1, 1, 1))
+        self.assertContains(response, "66.7%")
+        self.assertContains(response, "版本检测超时")
+        for value in ("Inactive", "Expired", self.member.email, item.device.session_id, item.device.login_ip):
+            self.assertNotContains(response, value)
+        self.assertContains(self.client.get(self.url, {"scope": "inactive"}), "Inactive")
+        self.assertNotContains(self.client.get(self.url, {"scope": "inactive"}), "Too old")
+        self.assertEqual(self.client.get(self.url, {"version": self.current}).context["page"].paginator.count, 2)
+        for params in ({"scope": "older"}, {"q": "android"}, {"q": PREVIOUS[:5]}, {"status": "waiting"}):
+            result = self.client.get(self.url, params)
+            self.assertContains(result, "等待操作结束")
+            self.assertNotContains(result, "Laptop")
+        versions = self.client.get(self.url, {"tab": "versions"})
+        rows = list(versions.context["page"])
+        self.assertEqual([(r["version"], r["users"], r["devices"]) for r in rows], [
+            (self.current, 1, 2), (PREVIOUS, 1, 1),
+        ])
+
+    def test_events_count_only_verified_successes_and_distinguish_check_errors(self):
+        self.submit()
+        first = _report(self.member, "Desktop", version=self.current)
+        second = _report(self.user, "Mobile", version=PREVIOUS)
+        expired = _report(self.member, "Expired", expired=True, version=self.current)
+        for status, reason in (("waiting", "busy"), ("reloading", ""), ("failed", "timeout")):
+            second.events.create(version=PREVIOUS, target_version=self.current, status=status, reason=reason)
+        self.assertIsNone(self.client.get(self.url).context["summary"]["success_rate"])
+        for item, status, reason, days in (
+            (first, "success", "", 0), (first, "success", "", 35), (expired, "success", "", 0),
+            (second, "failed", "stale", 0), (second, "failed", "network", 0), (second, "detected", "", 0),
+        ):
+            PWAEvent.objects.create(
+                pwa=item, version=PREVIOUS, target_version=self.current, status=status, reason=reason,
+                created_at=timezone.now() - timedelta(days=days),
+            )
+        results = self.client.get(self.url, {"tab": "events"})
+        counts = results.context["summary"]
+        self.assertEqual((counts["succeeded"], counts["reload_failed"]), (1, 1))
+        self.assertEqual(counts["success_rate"], "50.0%")
+        self.assertContains(results, "自动升级成功率 <strong>50.0%</strong>")
+        self.assertEqual(results.context["page"].paginator.count, 7)
+        failed = self.client.get(self.url, {"tab": "events", "status": "reload_failed"})
+        self.assertContains(failed, "重载后版本未更新")
+        self.assertNotContains(failed, "网络连接异常")
+        result = self.client.get(self.url, {"tab": "events", "device": first.pk, "q": self.current})
+        self.assertContains(result, "Desktop")
+        self.assertNotContains(result, "Mobile")
+        self.assertContains(self.client.get(self.url, {"tab": "events", "device": "x"}), "暂无符合条件")
+
+    def test_small_nonzero_proportions_are_not_rounded_to_zero_or_full_coverage(self):
+        self.assertEqual(_percentage(1, 10000), "<0.1%")
+        self.assertEqual(_percentage(9999, 10000), ">99.9%")
+        self.assertEqual(_percentage(10000, 10000), "100.0%")
+
+    def test_bounded_queries_and_pagination(self):
+        self.submit()
+        for i in range(PAGE_SIZE + 1):
+            item = _report(self.member, f"Mobile-{i}", version=PREVIOUS)
+            PWAEvent.objects.create(pwa=item, version=PREVIOUS, target_version=self.current, status="waiting")
+        for tab in ("devices", "events", "versions"):
+            with self.subTest(tab=tab), CaptureQueriesContext(connection) as sql:
+                response = self.client.get(self.url, {"tab": tab, "q": "member"})
+                self.assertEqual(response.status_code, 200)
+                self.assertLessEqual(len([q for q in sql if "accounts_pwa" in q["sql"]]), 4)
+                self.assertLessEqual(len(sql), 12)
+                if tab != "versions":
+                    self.assertEqual(len(response.context["page"]), PAGE_SIZE)
+                    self.assertContains(response, "q=member&amp;page=2")
+        self.assertEqual(len(self.client.get(self.url, {"page": 2}).context["page"]), 1)
+
+
+@skipUnless(settings.ADMIN_PATH, "管理后台未挂载")
+@override_settings(ADMIN_TOTP_ENABLED=False, PASSWORD_HASHERS=["django.contrib.auth.hashers.MD5PasswordHasher"])
+class PWAAdminBrowserTests(BrowserLiveServerTestCase):
+    def test_dashboard_navigation_filters_and_small_screens(self):
+        self.user_model.objects.create_superuser("pwa_manager", password="Test-login-409!")
+        member = self.user_model.objects.create_user("example_" + "x" * 140)
+        _report(member, "Android · Chrome", version=pwa.version())
+        waiting = _report(member, "macOS · Safari", version=PREVIOUS, status="waiting", reason="busy")
+        PWAEvent.objects.create(
+            pwa=waiting, version=PREVIOUS, target_version=pwa.version(), status="waiting", reason="busy",
+        )
+        page = self.page
+        page.goto(reverse("admin:login"))
+        page.fill("#id_username", "pwa_manager")
+        page.fill("#id_password", "Test-login-409!")
+        page.click("#login-form [type=submit]")
+        self._slide(page)
+        page.wait_for_url(self._absolute_url(reverse("admin:index")))
+        page.click('#user-tools a[href="' + reverse("admin:pwa") + '"]')
+        page.locator(".pwa-data").wait_for()
+        for width, mode in ((1440, "light"), (1024, "dark"), (768, "light"), (390, "dark"), (320, "light")):
+            page.set_viewport_size({"width": width, "height": 820})
+            page.evaluate("theme => document.documentElement.dataset.theme = theme", mode)
+            self.assertTrue(page.evaluate("document.documentElement.scrollWidth <= innerWidth"), (width, mode))
+            self.assertTrue(page.locator("#records").evaluate("e => e.scrollWidth <= e.clientWidth"), (width, mode))
+        page.fill('.pwa-filters [name="q"]', "Safari")
+        page.click(".pwa-filters button")
+        self.assertEqual(page.locator(".pwa-data tbody tr").count(), 1)
+        page.click(".pwa-data tbody a")
+        page.get_by_text("仅查看此设备的升级记录", exact=False).wait_for()
+        self.assertIn("等待操作结束", page.locator(".pwa-data tbody").inner_text())
+        page.get_by_role("link", name="版本分布").click()
+        self.assertEqual(page.locator(".pwa-data tbody tr").count(), 2)
+        page.locator(".pwa-data tbody a").first.click()
+        self.assertEqual(page.locator(".pwa-data tbody tr").count(), 1)
