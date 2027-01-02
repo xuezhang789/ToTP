@@ -25,12 +25,38 @@ class AppUpdateTests(BrowserLiveServerTestCase):
     def installed(self):
         self.page.add_init_script("Object.defineProperty(navigator, 'standalone', { value: true });")
 
+    def open_desktop_app(self):
+        # Mac 独立窗口通过 display-mode 识别，不依赖 iOS 的 navigator.standalone。
+        self.page.add_init_script("""
+            const match = window.matchMedia.bind(window);
+            window.matchMedia = query => match(query.includes('(display-mode: standalone)') ? 'all' : query);
+        """)
+        self.page.goto("/help/")
+        self.page.evaluate("""() => new Promise((resolve, reject) => {
+            if (navigator.serviceWorker.controller) return resolve(true);
+            navigator.serviceWorker.addEventListener('controllerchange', () => resolve(true), {once: true});
+            setTimeout(() => reject(Error('worker timeout')), 5000);
+        })""")
+        self.assertFalse(self.probes)
+
     def background(self):
         self.page.evaluate("""() => {
             Object.defineProperty(document, 'hidden', { configurable: true, value: true });
             document.dispatchEvent(new Event('visibilitychange'));
             delete document.hidden;
         }""")
+
+    def set_paused(self, reason, paused):
+        # 合成事件不会改变浏览器状态。单独控制这两项，才能模拟恢复时事件缺失。
+        self.page.evaluate("""([reason, paused]) => {
+            if (reason === 'blur') {
+                if (paused) document.hasFocus = () => false;
+                else delete document.hasFocus;
+            } else if (reason === 'offline') {
+                if (paused) Object.defineProperty(navigator, 'onLine', { configurable: true, value: false });
+                else delete navigator.onLine;
+            }
+        }""", [reason, paused])
 
     def open_home(self):
         self.page.goto("/?source=installed#guide")
@@ -41,7 +67,9 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         self.page.evaluate("""event => {
             if (event === 'pageshow') {
                 window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
-            } else if (event === 'visibilitychange') {
+            } else if (event === 'controllerchange') {
+                navigator.serviceWorker.dispatchEvent(new Event(event));
+            } else if (['visibilitychange', 'resume', 'sessionverified'].includes(event)) {
                 document.dispatchEvent(new Event(event));
             } else {
                 window.dispatchEvent(new Event(event));
@@ -95,8 +123,100 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         self.resume()
         self.resume("pageshow")
         self.resume("online")
+        self.resume("focus")
+        self.resume("resume")
+        self.resume("controllerchange")
         page.clock.fast_forward(2 * self.period_ms)
         self.assertFalse(self.probes)
+
+    def test_desktop_app_recovers_when_wake_events_are_missing(self):
+        self.open_desktop_app()
+        page = self.page
+        for pause, wake in (
+            (None, "focus"), ("blur", "visibilitychange"), ("blur", "pageshow"),
+            ("blur", "resume"), ("offline", "visibilitychange"),
+        ):
+            with self.subTest(pause=pause, wake=wake):
+                page.clock.fast_forward(61000)
+                before = len(self.probes)
+                if pause:
+                    self.set_paused(pause, True)
+                    self.resume(pause)
+                    self.set_paused(pause, False)
+                self.probe(wake)
+                self.resume("focus")
+                self.resume()
+                self.resume("pageshow")
+                self.resume("resume")
+                page.clock.fast_forward(4000)
+                self.assertEqual(len(self.probes), before + 1)
+
+    def test_desktop_app_recovers_even_without_any_wake_event(self):
+        self.open_desktop_app()
+        for count, reason in enumerate(("blur", "offline"), 1):
+            with self.subTest(reason=reason):
+                self.set_paused(reason, True)
+                self.resume(reason)
+                self.page.clock.fast_forward(61000)
+                self.assertEqual(len(self.probes), count - 1)
+                self.set_paused(reason, False)
+                self.probe(after_ms=16000)
+                self.page.clock.fast_forward(16000)
+                self.assertEqual(len(self.probes), count)
+
+    def test_desktop_wake_retries_a_temporary_network_failure_only_once(self):
+        self.open_desktop_app()
+        self.page.route("**/sw.js", lambda route: route.fulfill(status=503) if self.is_probe(route.request)
+                        else route.continue_())
+        self.assertEqual(self.probe("focus").status, 503)
+        self.assertEqual(self.probe(after_ms=31000).status, 503)
+        self.page.clock.fast_forward(120000)
+        self.assertEqual(len(self.probes), 2)
+        self.page.unroute("**/sw.js")
+        self.assertEqual(self.probe("focus").status, 200)
+
+    def test_desktop_wake_waits_for_session_verification(self):
+        self.open_desktop_app()
+        self.page.evaluate("document.body.hidden = true")
+        self.resume()
+        self.page.clock.fast_forward(16000)
+        self.assertFalse(self.probes)
+        self.page.evaluate("document.body.hidden = false")
+        self.probe("sessionverified")
+        self.resume("sessionverified")
+        self.assertEqual(len(self.probes), 1)
+
+    def test_desktop_rapid_return_rechecks_after_the_remaining_throttle(self):
+        self.open_desktop_app()
+        self.probe()
+        # 失焦会取消周期定时器。20 秒后切回前台，应只等待剩余的 40 秒。
+        self.set_paused("blur", True)
+        self.resume("blur")
+        self.page.clock.fast_forward(20000)
+        self.set_paused("blur", False)
+        self.resume("focus")
+        self.resume()
+        self.page.clock.fast_forward(30000)
+        self.assertEqual(len(self.probes), 1)
+        self.probe(after_ms=11000)
+        self.page.clock.fast_forward(61000)
+        self.assertEqual(len(self.probes), 2)
+
+    def test_desktop_worker_change_preserves_a_busy_page(self):
+        self.open_desktop_app()
+        page = self.page
+        search = page.locator("#helpSearch")
+        search.fill("批量导入")
+        search.blur()
+        with patch("project.pwa.version", new=lambda: self.new_version):
+            # 真正安装新版 Worker，验证自动接管后即使没有页面唤醒事件也会探测。
+            with page.expect_response(lambda response: self.is_probe(response.request)) as probe:
+                page.evaluate("navigator.serviceWorker.ready.then(registration => registration.update())")
+            self.assertEqual(probe.value.headers["x-pwa-version"], self.new_version)
+            page.clock.fast_forward(4000)
+            self.assertEqual(len(self.probes), 1)
+            self.assertEqual(search.input_value(), "批量导入")
+            self.assertNotEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.new_version)
 
     def test_periodic_checks_repeat_and_share_the_resume_throttle(self):
         page = self.page
@@ -130,9 +250,11 @@ class AppUpdateTests(BrowserLiveServerTestCase):
         transitions = (("offline", "online"), ("blur", "focus"), ("pagehide", "pageshow"))
         for count, (pause, wake) in enumerate(transitions, 1):
             with self.subTest(pause=pause):
+                self.set_paused(pause, True)
                 self.resume(pause)
                 page.clock.fast_forward(2 * self.period_ms)
                 self.assertEqual(len(self.probes), count)
+                self.set_paused(pause, False)
                 self.probe(wake)
         self.probe(after_ms=self.period_ms + 1000)
         self.assertEqual(len(self.probes), len(transitions) + 2)

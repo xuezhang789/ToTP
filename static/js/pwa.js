@@ -9,7 +9,7 @@
   if (transition && !window.frameElement?.matches('#tbody iframe[data-list-transition]')) return;
   const doc = app.document;
   const script = transition ? doc.querySelector('script[data-worker="/sw.js"]') : document.currentScript;
-  if (!script || (transition && (script.hasAttribute('data-periodic') ||
+  if (!script || (transition && (script.hasAttribute('data-wake-check') ||
       !['/', '/codes/'].includes(app.location.pathname)))) return;
   const { worker, version } = script.dataset;
   const isVersion = value => typeof value === 'string' && /^[a-f0-9]{20}$/.test(value);
@@ -21,13 +21,12 @@
   const inApp = () => appWindow.matches || app.navigator.standalone === true;
   // 部分 iPad 默认请求桌面网站。安装指引和独立窗口识别共用此判断。
   const desktopIPad = () => /Macintosh/.test(app.navigator.userAgent) && app.navigator.maxTouchPoints > 1;
-  let registration;
+  let workers, registration;
 
   async function register() {
     try {
-      if ('serviceWorker' in navigator) {
-        registration = await navigator.serviceWorker.register(worker, { updateViaCache: 'none' });
-      }
+      workers = navigator.serviceWorker;
+      if (workers) registration = await workers.register(worker, { updateViaCache: 'none' });
     } catch {
       // 隐私窗口或存储策略可能禁用 Service Worker，网页操作仍然可用。
     }
@@ -63,7 +62,7 @@
 
   function createReporter(available, interval) {
     const { report, viewer } = script.dataset;
-    if (transition || !report || !viewer || !isVersion(version)) return () => {};
+    if (report !== '/api/pwa/' || !/^[a-f0-9]{16}$/.test(viewer) || !isVersion(version)) return () => {};
     const csrf = doc.getElementById('navbarLogoutButton')?.form?.elements.csrfmiddlewaretoken?.value;
     if (!csrf) return () => {};
 
@@ -71,7 +70,8 @@
     const key = 'totp:pwa:report';
     let started = false;
     return async function send(status, target = '', reason = '') {
-      if (!available() || doc.body?.hidden || (!status && started)) return;
+      // 旧文档不能用过渡组件的加载冒充新版启动，也不能消耗新页的重载回执。
+      if (!available() || (!status && (started || transition))) return;
       try {
         const storage = app.sessionStorage;
         let last;
@@ -83,6 +83,8 @@
         const samePage = recent && last.version === version;
         const retry = samePage && last.pending && age >= 60000;
         let checked = Boolean(status);
+        // 启动时窗口仍在后台，第一次能上报时可能已经完成了前台探测。
+        if (!started && !transition && status === 'current' && last?.status === 'reloading') checked = false;
         if (!checked) {
           started = true;
           // 只有本窗口发起重载且新页面已运行时才确认成功。手动导航只记录实际版本。
@@ -103,6 +105,7 @@
           }
         } else if (samePage && !retry && last.target === target && last.checked) {
           // 空闲重试和前台切换共用节流窗口，避免在等待与发现新版之间反复切换。
+          if (last.status === 'reloading' && age < 60000 && status !== 'failed') return;
           if (last.status === status && last.reason === reason) return;
           if (status === 'detected' && last.status === 'waiting') return;
         }
@@ -121,7 +124,7 @@
         const pending = JSON.stringify({ ...payload, at: now, pending: true });
         storage.setItem(key, pending);
         // 不等待上报结果，不额外轮询。保留原有版本检查的匿名请求。
-        const response = await fetch(report, {
+        const response = await app.fetch(report, {
           method: 'POST', cache: 'no-store', credentials: 'same-origin', redirect: 'error',
           referrerPolicy: 'no-referrer', keepalive: true, signal: app.appTimeoutSignal?.(8000),
           headers, body: JSON.stringify(payload),
@@ -136,14 +139,16 @@
     };
   }
 
-  function watchUpdates() {
+  function watchUpdates(resumed = false) {
     const interval = 30 * 60 * 1000;
     const retry = 30 * 1000;
     const idleTime = 10000;
-    let current, timer, nextCheck = 0, blurred = false, offline = false;
+    let current, timer, nextCheck = 0, paused = false;
+    let shown = transition || doc.readyState === 'complete';
     let requestedVersion = version, lastActivity = -Infinity;
-    const available = () => inApp() && !doc.hidden && !doc.fullscreenElement &&
-      !blurred && !offline && app.navigator.onLine;
+    const visible = () => inApp() && !doc.hidden && !doc.fullscreenElement;
+    const ready = () => visible() && !doc.body?.hidden && doc.hasFocus() && app.navigator.onLine;
+    const available = () => !paused && ready();
     const report = createReporter(available, interval);
     const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
     const lifetime = new AbortController();
@@ -151,22 +156,46 @@
       node.addEventListener(name, fn, { signal: lifetime.signal, passive: true, capture });
     };
     function suspend() {
+      paused = true;
       clearTimeout(timer);
       timer = null;
+      if (current) nextCheck = 0;
       current?.abort();
       current = null;
     }
+    // macOS 切换应用或桌面时，blur / focus、offline / online 不一定成对到达。
+    // 以顶层窗口的实时状态为准。可见性先恢复时只在本地等焦点，后台不发请求。
+    function waitForWindow() {
+      suspend();
+      if (visible() && !doc.body?.hidden) timer = setTimeout(wake, 15000);
+    }
+    function wake() {
+      if (lifetime.signal.aborted) return;
+      if (!ready()) return waitForWindow();
+      if (paused) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      paused = false;
+      check();
+    }
+    function start() {
+      if (!visible() || !doc.hasFocus() || !app.navigator.onLine) return waitForWindow();
+      paused = false;
+      report();
+      schedule();
+    }
     // 只保留一个前台计时器。恢复、联网和定时探测共用节流窗口及在途请求。
-    function schedule(ms = interval) {
+    function schedule(ms = interval, waitForIdle = false) {
       clearTimeout(timer);
       timer = null;
       if (!available()) return;
       timer = setTimeout(() => {
         timer = null;
-        if (!available()) return;
+        if (!available()) return wake();
         // 长时间编辑只在本地等待，恢复空闲后重新确认服务器版本。
-        if (ms === retry && (performance.now() - lastActivity < idleTime || !canRefresh())) {
-          schedule(retry);
+        if (waitForIdle && (performance.now() - lastActivity < idleTime || !canRefresh())) {
+          schedule(retry, true);
           return;
         }
         check(true);
@@ -175,9 +204,10 @@
 
     async function check(timed = false) {
       if (!available() || current) return;
-      report();
-      if (Date.now() < nextCheck) {
-        if (!timer) schedule();
+      const remaining = nextCheck - Date.now();
+      if (remaining > 0) {
+        // 暂停期间定时器已被清理，短暂离开后在节流结束时补检。
+        if (!timer) schedule(remaining);
         return;
       }
       schedule();
@@ -189,13 +219,14 @@
       const activity = lastActivity;
       let latest;
       try {
-        const response = await fetch(worker, {
+        const response = await app.fetch(worker, {
           method: 'HEAD', cache: 'no-store', credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', signal,
         });
         latest = response.headers.get('X-PWA-Version');
-        if (signal.aborted) return;
+        if (signal.aborted || !available()) return;
         if (response.status !== 200 || !isVersion(latest)) {
           report('failed', '', 'response');
+          if (!timed && response.status >= 500) schedule(retry);
           return;
         }
         if (latest === version) {
@@ -222,17 +253,16 @@
         if (current !== attempt || !available()) return;
         if (signal.aborted || interrupted() || !canRefresh()) {
           report('waiting', latest, 'busy');
-          schedule(retry);
+          schedule(retry, true);
           return;
         }
-        // 滚动发布时避免连续重载。过渡成功后即由新页面接管，同一窗口不重复过渡。
+        // 与旧页面可能仍在运行的检查器共用重载锁，允许滚动发布暂时命中旧进程后重试。
         const storage = app.sessionStorage;
         const key = 'totp:pwa:last-refresh';
         const elapsed = Date.now() - Number(storage.getItem(key));
-        if (elapsed >= 0 && elapsed < 60000) return;
-        if (transition) {
-          if (storage.getItem('totp:pwa:list-transition') === latest) return;
-          storage.setItem('totp:pwa:list-transition', latest);
+        if (elapsed >= 0 && elapsed < 60000) {
+          schedule(retry, true);
+          return;
         }
         storage.setItem(key, String(Date.now()));
         report('reloading', latest);
@@ -241,7 +271,11 @@
         // 弱网、离线或禁用存储时保留当前页面，等待下次检查。
         if (current === attempt) {
           if (latest) report('failed', latest, 'reload');
-          else report('failed', '', signal.aborted ? 'timeout' : 'network');
+          else {
+            report('failed', '', signal.aborted ? 'timeout' : 'network');
+            // 系统刚唤醒时网络接口可能先于实际连接恢复。只补试一次。
+            if (!timed) schedule(retry);
+          }
         }
       } finally {
         clearTimeout(timeout);
@@ -250,34 +284,48 @@
       }
     }
 
-    function markActive() {
-      if (inApp()) lastActivity = performance.now();
+    function markActive(event) {
+      if (!inApp()) return;
+      lastActivity = performance.now();
+      if (paused && event.isTrusted && ['pointerdown', 'touchstart', 'keydown'].includes(event.type)) wake();
     }
     for (const name of ['pointerdown', 'touchstart', 'keydown', 'click', 'input', 'wheel', 'scroll', 'submit']) {
       listen(doc, name, markActive, true);
     }
-    listen(doc, 'visibilitychange', () => doc.hidden ? suspend() : check());
+    listen(doc, 'visibilitychange', wake);
+    listen(doc, 'freeze', suspend);
+    listen(doc, 'resume', wake);
     // 初次显示时可能仍在核对空闲锁定，核对通过后补发被推迟的首次上报。
-    listen(doc, 'sessionverified', () => report());
-    listen(app, 'pagehide', suspend);
-    listen(app, 'pageshow', event => { if (event.persisted) check(); });
-    listen(app, 'offline', () => {
-      offline = true;
-      nextCheck = 0;
-      suspend();
-    });
-    listen(app, 'online', () => { offline = false; check(); });
-    listen(app, 'blur', () => { blurred = true; suspend(); });
-    listen(app, 'focus', () => {
-      if (!blurred) return;
-      blurred = false;
-      check();
-    });
-    listen(doc, 'fullscreenchange', () => doc.fullscreenElement ? suspend() : check());
-    if (appWindow.addEventListener) listen(appWindow, 'change', () => {
-      if (!inApp()) return suspend();
+    listen(doc, 'sessionverified', () => {
+      if (paused || !ready()) return wake();
       report();
-      schedule();
+      if (!timer) schedule();
+    });
+    listen(app, 'pagehide', suspend);
+    listen(app, 'pageshow', event => {
+      shown = true;
+      if (event.persisted) wake();
+      else if (paused) start();
+    });
+    listen(app, 'offline', () => {
+      nextCheck = 0;
+      waitForWindow();
+    });
+    listen(app, 'online', wake);
+    listen(app, 'blur', waitForWindow);
+    // Firefox 首次渲染时也可能产生窗口 focus，此时页面本身已是刚取回的版本。
+    listen(app, 'focus', () => { if (shown) wake(); });
+    listen(doc, 'fullscreenchange', wake);
+    if (appWindow.addEventListener) listen(appWindow, 'change', wake);
+    // 首次安装时接管页面不代表有新版。已受控窗口更换 Worker 时立即复核。
+    let controlled = Boolean(workers?.controller);
+    if (workers) listen(workers, 'controllerchange', () => {
+      const changed = controlled && workers.controller;
+      controlled = Boolean(workers.controller);
+      if (changed && !current) {
+        nextCheck = 0;
+        wake();
+      }
     });
     if (transition) {
       // 搜索、换页或重绘移除组件时，不在父窗口留下计时器或事件监听。
@@ -287,10 +335,13 @@
           suspend();
         }
       });
-      check();
+      // v2 仍可能正常处理本次前台切换。先让它完成两秒的空闲确认，未重载再接手。
+      if (script.hasAttribute('data-periodic')) nextCheck = Date.now() + 3000;
+      wake();
+    } else if (resumed) {
+      wake();
     } else {
-      report();
-      schedule();
+      start();
     }
   }
   if (transition) {
@@ -299,9 +350,22 @@
   }
   register();
   if (version && typeof AbortController === 'function') {
-    // 普通标签页不安装交互监听器，用户将当前页面转为应用窗口后再启用。
-    if (inApp()) watchUpdates();
-    else appWindow.addEventListener?.('change', watchUpdates, { once: true });
+    script.dataset.wakeCheck = '1';
+    if (inApp()) {
+      watchUpdates();
+    } else {
+      // 首屏可能尚未切入应用窗口。恢复焦点时也复核显示模式，普通标签页不启动定时器。
+      const pending = new AbortController();
+      const activate = () => {
+        if (!inApp()) return;
+        pending.abort();
+        watchUpdates(true);
+      };
+      const options = { signal: pending.signal };
+      appWindow.addEventListener?.('change', activate, options);
+      app.addEventListener('focus', activate, options);
+      doc.addEventListener('visibilitychange', activate, options);
+    }
   }
 
   const trigger = document.querySelector('[data-install-app]');

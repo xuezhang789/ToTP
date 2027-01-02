@@ -65,6 +65,54 @@ class AppReportingTests(BrowserLiveServerTestCase):
         self.assertEqual(self.reports, [])
         self.assertFalse(PWADevice.objects.exists())
 
+    def test_mac_resume_without_focus_event_records_one_confirmed_upgrade(self):
+        # 使用真正的重载导航。模拟时钟会替换浏览器提供的 PerformanceNavigationTiming。
+        page = self.page
+        self.context.new_cdp_session(page).send("Emulation.setUserAgentOverride", {
+            "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0 Safari/537.36",
+        })
+        self.login()
+        page.add_init_script("""
+            const match = window.matchMedia.bind(window);
+            window.matchMedia = query => match(query.includes('(display-mode: standalone)') ? 'all' : query);
+        """)
+        probes = []
+        page.on("request", lambda r: probes.append(r) if r.method == "HEAD" and r.url == self.worker else None)
+        with self.expect_report("current") as first:
+            page.goto("/help/")
+        self.assertEqual(first.value.status, 204)
+        device = PWADevice.objects.get(device__user=self.user)
+        self.assertEqual((device.runtime_name, device.device_kind, device.display_mode),
+                         ("macOS · Chrome", "desktop", "standalone"))
+        previous = device.version
+        # 恢复可见时尚未获焦，之后只收到缓存页面恢复事件。
+        page.evaluate("""() => {
+            document.hasFocus = () => false;
+            window.dispatchEvent(new Event('blur'));
+            document.dispatchEvent(new Event('visibilitychange'));
+        }""")
+        self.assertFalse(probes)
+        with patch("project.pwa.version", new=lambda: self.target):
+            with self.expect_report("detected") as detected:
+                page.evaluate("""() => {
+                    delete document.hasFocus;
+                    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+                }""")
+            self.assertEqual(detected.value.status, 204)
+            device.refresh_from_db()
+            self.assertIsNotNone(device.last_checked_at)
+            self.assertIsNone(device.last_success_at)
+            with self.expect_report("success") as upgraded, page.expect_navigation(wait_until="load"):
+                page.evaluate("document.dispatchEvent(new Event('resume'))")
+            self.assertEqual(upgraded.value.status, 204)
+            self.assertEqual(len(probes), 1)
+            self.assertEqual(page.locator("script[data-worker]").get_attribute("data-version"), self.target)
+        device.refresh_from_db()
+        self.assertEqual(device.version, self.target)
+        self.assertIsNotNone(device.last_success_at)
+        event = device.events.get(status="success")
+        self.assertEqual((event.version, event.target_version), (previous, self.target))
+
     @override_settings(PWA_REPORTING_ENABLED=False)
     def test_disabled_reporting_keeps_anonymous_update_checks(self):
         self.login()
@@ -140,6 +188,42 @@ class AppReportingTests(BrowserLiveServerTestCase):
         device = PWADevice.objects.get()
         self.assertEqual((device.runtime_name, device.device_kind, device.display_mode),
                          ("iPadOS · WebKit", "tablet", "standalone"))
+
+    def test_late_app_mode_is_detected_on_focus_without_media_change(self):
+        self.login()
+        page = self.page
+        page.add_init_script("""
+            const match = window.matchMedia.bind(window);
+            window.matchMedia = query => {
+                if (!query.includes('(display-mode: standalone)')) return match(query);
+                const media = new EventTarget();
+                Object.defineProperty(media, 'matches', {get: () => Boolean(window.isApp)});
+                return media;
+            };
+        """)
+        page.goto("/help/")
+        page.evaluate("window.dispatchEvent(new Event('focus'))")
+        self.assertFalse(self.reports)
+        with self.expect_report("current") as checked:
+            page.evaluate("window.isApp = true; window.dispatchEvent(new Event('focus'))")
+        self.assertEqual(checked.value.status, 204)
+        self.assertTrue(checked.value.request.post_data_json["checked"])
+        self.assertEqual(len(self.reports), 1)
+        self.assertEqual(PWADevice.objects.get().display_mode, "standalone")
+
+    def test_reloaded_window_confirms_when_focus_finally_returns(self):
+        self.open_app()
+        page = self.page
+        page.add_init_script("document.hasFocus = () => false")
+        with patch("project.pwa.version", new=lambda: self.target):
+            with page.expect_navigation(wait_until="load"):
+                self.resume()
+            self.assertEqual(self.reports[-1]["status"], "reloading")
+            self.assertIsNone(PWADevice.objects.get().last_success_at)
+            with self.expect_report("success") as loaded:
+                page.evaluate("delete document.hasFocus; window.dispatchEvent(new Event('focus'))")
+            self.assertEqual(loaded.value.status, 204)
+        self.assertEqual(PWAEvent.objects.filter(status="success").count(), 1)
 
     def test_first_load_and_throttled_checks_do_not_include_page_details(self):
         self.page.clock.install()
